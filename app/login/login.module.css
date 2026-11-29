@@ -1,0 +1,16 @@
+/* Google 品牌色獨立為 token，不隨應用程式品牌色改色。 */
+.googleButton {
+  --google-surface: #fff;
+  --google-ink: #1f1f1f;
+  --google-border: #747775;
+  background: var(--google-surface);
+  color: var(--google-ink);
+  border: 1px solid var(--google-border);
+  font-family: Arial, sans-serif;
+}
+
+:global(html[data-app-theme='aurora']) .googleButton {
+  --google-surface: #131314;
+  --google-ink: #e3e3e3;
+  --google-border: #8e918f;
+}

@@ -8,6 +8,35 @@
 
 ---
 
+## 2026-11-30 — Google 登入
+
+- `/login` 以「使用 Google 帳號登入」為主要入口，使用多色 Google G inline SVG、淺色／aurora 深色品牌按鈕；
+  「或」下方保留預設收合的「用 Email 登入連結」表單。Google 導向期間顯示載入文字並停用重複操作。
+- `authApi.signInWithGoogle()` 使用 Supabase Google OAuth，`redirectTo` 為目前網站 origin + `/`，
+  `prompt=select_account` 讓使用者選擇帳號。沿用既有 session，不新增依賴或要求額外 Google scopes。
+- OAuth 回站時，全站元件只檢查一次 URL query／hash 的 `error`／`error_description`，
+  轉成友善繁中 toast，並以 `history.replaceState` 清除錯誤欄位（含 `error_code`）；保留其他參數、錨點與成功登入 token。
+  未啟用 provider 顯示「Google 登入尚未在後台啟用」。錯誤映射／網址解析為純函式，新增 node:test 測試。
+- 側欄登入狀態支援 `user_metadata.avatar_url` 圓形頭像，使用 `referrerPolicy="no-referrer"`、空 alt，
+  缺少／無效網址或圖片失敗時回退既有圖示。AuthBridge 的 user_id → email 自動綁定 → PIN 認領流程完全保留。
+- **使用者手動設定（本次未操作遠端服務）**：
+  1. Google Cloud OAuth consent screen：Audience 選 **External**，並發布為正式狀態（Published／In production）。
+  2. 建立 OAuth client，類型選 **Web application**。Authorized JavaScript origins 加入
+     `https://trip-record-app.vercel.app` 與 `http://localhost:3000`；Authorized redirect URIs 填入
+     **Supabase Auth → Providers → Google 顯示的 Callback URL**（不是本站首頁）。
+  3. Supabase Auth → Providers → Google：啟用並填入上述 client ID／client secret。
+     **Secret 只存於 Supabase 後台，不放進程式碼、前端環境變數或本機檔案。**
+  4. Supabase Auth → URL Configuration → Redirect URLs 加入 `http://localhost:3000/**`，保留既有正式站設定。
+  官方參考：[Supabase Google OAuth](https://supabase.com/docs/guides/auth/social-sign-in/auth-google)、
+  [Google 登入按鈕品牌規範](https://developers.google.com/identity/branding-guidelines)。
+- **RLS 未啟用、P2b 仍擱置**：本次不執行 SQL、不新增登入閘門、不部署、不提交／推送；未修改受限設定目錄與 docs/。
+- 本機驗證：`npm run typecheck` 通過；`npm test` 全部 16 個測試檔通過（新增錯誤 helper 的 8 個測試案例）；
+  新增案例另以 TypeScript stripping 直接執行，8 個案例皆通過。指定修改 TS／TSX 的 ESLint 零診斷（修改前亦為零），
+  登入 CSS 解析與 `git diff --check` 通過。`npm run build` 僅因沙箱無法下載 Google Fonts 的 Geist／Geist Mono／Noto Sans TC 失敗。
+  未完成瀏覽器三主題視覺／互動或實際 OAuth 驗收，未操作 Google／Supabase 後台。
+
+---
+
 ## 2026-11-30 — 地圖改用 Google Maps
 
 - 原本 CARTO raster tiles 現在回傳「API KEY REQUIRED」圖像，導致正式環境所有底圖失效。

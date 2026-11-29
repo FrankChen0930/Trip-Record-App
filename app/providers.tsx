@@ -7,6 +7,7 @@ import { ToastProvider } from '@/components/Toast';
 import { ConfirmProvider } from '@/components/ConfirmDialog';
 import { TransitionProvider } from '@/features/transitions/TransitionProvider';
 import { AuthBridge } from '@/features/auth/AuthBridge';
+import { OAuthErrorToast } from '@/features/auth/components/OAuthErrorToast';
 
 // 全站 Provider 組裝層。集中管理 QueryClient 與既有的 Toast / Confirm。
 export function Providers({ children }: { children: React.ReactNode }) {
@@ -18,6 +19,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
       <ToastProvider>
         <ConfirmProvider>
           <TransitionProvider>
+            <OAuthErrorToast />
             <AuthBridge />
             {children}
           </TransitionProvider>

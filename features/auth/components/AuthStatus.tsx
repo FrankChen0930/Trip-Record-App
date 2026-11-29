@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { useState } from 'react';
 import { LogIn, LogOut, UserCircle } from 'lucide-react';
 import { useToast } from '@/components/Toast';
 import { useMembers } from '@/features/members/hooks/useMembers';
@@ -13,6 +14,7 @@ export function AuthStatus({ onNavigate }: { onNavigate?: () => void }) {
   const { session, loading } = useSession();
   const { data: members = [] } = useMembers();
   const { toast } = useToast();
+  const [failedAvatar, setFailedAvatar] = useState<string | null>(null);
 
   if (loading) return null;
 
@@ -34,6 +36,8 @@ export function AuthStatus({ onNavigate }: { onNavigate?: () => void }) {
 
   const me = members.find((m) => m.user_id === session.user.id);
   const displayName = me?.nickname ?? session.user.email ?? '已登入';
+  const avatarUrl = session.user.user_metadata?.avatar_url;
+  const showAvatar = typeof avatarUrl === 'string' && /^https?:\/\//i.test(avatarUrl) && avatarUrl !== failedAvatar;
 
   const handleSignOut = async () => {
     const { error } = await authApi.signOut();
@@ -48,7 +52,14 @@ export function AuthStatus({ onNavigate }: { onNavigate?: () => void }) {
 
   return (
     <div className="flex items-center gap-3 py-3 px-4 rounded-2xl bg-[var(--color-bg-page)]">
-      <UserCircle className="w-5 h-5 flex-shrink-0" style={{ color: 'var(--color-primary)' }} />
+      {showAvatar ? (
+        // 外部頭像沿用原生圖片，以支援各 Google 帳號的圖片網址。
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={avatarUrl} alt="" referrerPolicy="no-referrer" width={24} height={24}
+          className="w-6 h-6 rounded-full object-cover flex-shrink-0" onError={() => setFailedAvatar(avatarUrl)} />
+      ) : (
+        <UserCircle className="w-5 h-5 flex-shrink-0" style={{ color: 'var(--color-primary)' }} />
+      )}
       <div className="flex-1 min-w-0">
         <span className="text-sm font-bold block truncate" style={{ color: 'var(--color-ink)' }}>{displayName}</span>
         <span className="text-[11px] font-medium block truncate" style={{ color: 'var(--color-ink-muted)' }}>{session.user.email}</span>
