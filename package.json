@@ -7,8 +7,9 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "node --experimental-strip-types --test \"features/**/*.test.ts\"",
-    "typecheck": "tsc --noEmit -p tsconfig.check.json"
+    "test": "node --experimental-strip-types --test \"features/**/*.test.ts\" \"lib/**/*.test.ts\"",
+    "typecheck": "tsc --noEmit -p tsconfig.check.json",
+    "backfill:thumbs": "node --experimental-strip-types scripts/backfill-thumbs.mjs"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1087.0",

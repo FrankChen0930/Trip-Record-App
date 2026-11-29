@@ -10,7 +10,7 @@ import { useConfirm } from '@/components/ConfirmDialog';
 import { useTrip } from '@/features/trips/hooks/useTrip';
 import { usePhotos } from '@/features/photos/hooks/usePhotos';
 import { useUploadPhotos, useAddPhotoLink, useDeletePhoto } from '@/features/photos/hooks/usePhotoMutations';
-import { photoDisplayUrl, isVideoPath } from '@/features/photos/api';
+import { photoDisplayUrl, photoThumbUrl, isVideoPath } from '@/features/photos/api';
 import type { Photo } from '@/lib/types';
 import { Folder, Play, Trash2, ImagePlus } from 'lucide-react';
 
@@ -131,10 +131,10 @@ export default function PhotoArchivePage() {
 
       <div className="pt-24 px-6 max-w-6xl mx-auto">
         <h1 className="text-4xl font-black tracking-tighter mb-2">PHOTO ARCHIVE</h1>
-        <p className="text-[10px] font-bold uppercase tracking-[0.3em] mb-2" style={{ color: 'var(--color-ink-muted)' }}>
+        <p className="text-xs font-bold tracking-normal mb-2" style={{ color: 'var(--color-ink-muted)' }}>
           {tripInfo?.name || '載入中...'}
         </p>
-        <p className="text-[9px] font-bold uppercase tracking-[0.2em] mb-8" style={{ color: 'var(--color-ink-muted)', opacity: 0.7 }}>
+        <p className="text-[11px] font-bold tracking-normal mb-8" style={{ color: 'var(--color-ink-muted)' }}>
           {statusText}
         </p>
 
@@ -153,14 +153,14 @@ export default function PhotoArchivePage() {
                       opacity: 1 - visualAbsDiff * 0.2,
                       transition: 'all 0.5s ease',
                     }}
-                    className={`flex-none w-20 h-16 rounded-xl font-black shadow-lg border-2 flex flex-col items-center justify-center ${
+                    className={`flex-none w-20 h-16 rounded-xl font-bold shadow-lg border-2 flex flex-col items-center justify-center ${
                       activeDay === d
                         ? 'bg-[var(--color-primary)] text-white border-[var(--color-accent2)] scale-110 z-20'
-                        : 'bg-white text-[var(--color-ink-muted)] border-[var(--color-border-hairline)] hover:border-[#9BDCC4]'
+                        : 'bg-white text-[var(--color-ink-muted)] border-[var(--color-border-hairline)] hover:border-[var(--color-border-brand)]'
                     }`}
                   >
-                    <span className="text-[10px]">D{d}</span>
-                    <span className={`text-[9px] ${activeDay === d ? 'text-[#CDEEE2]' : 'text-[#B6C6BF]'}`}>{getDayDate(d)}</span>
+                    <span className="text-xs">D{d}</span>
+                    <span className={`text-[11px] ${activeDay === d ? 'text-white' : 'text-[var(--color-ink-muted)]'}`}>{getDayDate(d)}</span>
                   </button>
                 );
               })}
@@ -173,7 +173,7 @@ export default function PhotoArchivePage() {
           <div className="empty-state pb-48">
             <div className="empty-state-icon">📸</div>
             <h3 className="text-lg font-bold mb-2" style={{ color: 'var(--color-ink-muted)' }}>這天還沒有照片</h3>
-            <p className="text-sm" style={{ color: 'var(--color-ink-muted)', opacity: 0.7 }}>使用底部控制列上傳或貼上連結！</p>
+            <p className="text-sm" style={{ color: 'var(--color-ink-muted)' }}>使用底部控制列上傳或貼上連結！</p>
           </div>
         ) : (
           <div className="columns-2 md:columns-3 lg:columns-4 gap-4 space-y-4 pb-48">
@@ -188,7 +188,7 @@ export default function PhotoArchivePage() {
 
               if (isGenericLink) {
                 return (
-                  <div key={photo.id} className="relative group break-inside-avoid rounded-xl overflow-hidden shadow-sm border border-[var(--color-border-hairline)] bg-white hover:border-[#9BDCC4] transition-colors">
+                  <div key={photo.id} className="relative group break-inside-avoid rounded-xl overflow-hidden shadow-sm border border-[var(--color-border-hairline)] bg-white hover:border-[var(--color-border-brand)] transition-colors">
                     <a href={photo.url} target="_blank" rel="noopener noreferrer" className="flex flex-col items-center justify-center p-8 text-center h-48">
                       <Folder className="w-12 h-12 mb-3 group-hover:scale-110 transition-transform" style={{ color: 'var(--color-accent2)' }} />
                       <span className="text-xs font-bold break-all line-clamp-2 leading-relaxed" style={{ color: 'var(--color-ink-muted)' }}>外部雲端相簿連結</span>
@@ -200,7 +200,7 @@ export default function PhotoArchivePage() {
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
                     <div className="absolute bottom-3 left-3">
-                      <span className="text-[9px] font-black px-2 py-1 rounded-lg uppercase" style={{ background: 'var(--color-primary-soft)', color: 'var(--color-primary-strong)' }}>外部連結</span>
+                      <span className="text-[11px] font-bold px-2 py-1 rounded-lg" style={{ background: 'var(--color-primary-soft)', color: 'var(--color-primary-strong)' }}>外部連結</span>
                     </div>
                   </div>
                 );
@@ -223,10 +223,18 @@ export default function PhotoArchivePage() {
                     </>
                   ) : (
                     <img
-                      src={src}
+                      key={photo.storage_path ?? photo.url}
+                      loading="lazy"
+                      decoding="async"
+                      onError={(event) => {
+                        const image = event.currentTarget;
+                        if (image.dataset.originalFallback) return;
+                        image.dataset.originalFallback = 'true';
+                        image.src = src;
+                      }}
+                      src={photoThumbUrl(photo)}
                       alt="trip"
                       className="w-full h-auto grayscale-[0.15] group-hover:grayscale-0 transition-all duration-700 group-hover:scale-105"
-                      loading="lazy"
                     />
                   )}
 
@@ -238,7 +246,7 @@ export default function PhotoArchivePage() {
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
                     <div className="w-full mt-2">
-                      <p className="text-white text-[9px] font-black uppercase tracking-widest bg-black/30 inline-block px-2 py-1 rounded-lg backdrop-blur-sm">
+                      <p className="text-white text-[11px] font-bold tracking-normal bg-black/30 inline-block px-2 py-1 rounded-lg backdrop-blur-sm">
                         {new Date(photo.created_at).toLocaleDateString()}{isVideo ? ' · 影片' : ''}
                       </p>
                     </div>
@@ -263,14 +271,14 @@ export default function PhotoArchivePage() {
             <button
               onClick={handleAddLink}
               disabled={!inputUrl || busy}
-              className="bg-[var(--color-primary)] text-white px-5 py-3 rounded-xl text-[10px] font-black uppercase tracking-widest active:scale-95 transition-all disabled:opacity-30 hover:bg-[var(--color-primary-strong)]"
+              className="bg-[var(--color-primary)] text-white px-5 py-3 rounded-xl text-xs font-bold uppercase tracking-widest active:scale-95 transition-all disabled:opacity-30 hover:bg-[var(--color-primary-strong)]"
             >
               Add
             </button>
           </div>
           <div className="h-[1px] bg-white/5 mx-4" />
           <div className="flex items-center justify-between px-4">
-            <span className="text-[9px] font-bold text-gray-400 uppercase tracking-widest">
+            <span className="text-[11px] font-bold text-white tracking-normal">
               {upload.progress ? `上傳中 ${upload.progress.done}/${upload.progress.total}` : '上傳照片 / 影片（可多選）'}
             </span>
             <button

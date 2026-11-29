@@ -1,3 +1,4 @@
+import { checkOrigin } from '@/lib/apiGuard';
 import { NextRequest, NextResponse } from 'next/server';
 import { placesFetch } from '@/lib/places';
 
@@ -5,6 +6,8 @@ import { placesFetch } from '@/lib/places';
 // body: { query: string, lat?: number, lng?: number }
 // 有座標時以其為中心做 locationBias，讓「在台南搜咖啡」優先回台南的結果。
 export async function POST(req: NextRequest) {
+  const denied = checkOrigin(req);
+  if (denied) return denied;
   try {
     const { query, lat, lng } = await req.json();
     if (typeof query !== 'string' || !query.trim() || query.length > 100) {

@@ -1,3 +1,5 @@
+import { thumbKeyFor, isVideoPath } from './lib/keys';
+export { thumbKeyFor, isVideoPath } from './lib/keys';
 import { supabase } from '@/lib/supabase/client';
 import type { Photo } from '@/lib/types';
 
@@ -13,8 +15,11 @@ export function photoDisplayUrl(photo: Photo): string {
   return photo.url;
 }
 
-export function isVideoPath(path: string | null | undefined): boolean {
-  return /\.(mp4|mov)$/i.test(path ?? '');
+export function photoThumbUrl(photo: Photo): string {
+  if (photo.is_storage && photo.storage_path && R2_PUBLIC_URL && !isVideoPath(photo.storage_path)) {
+    return `${R2_PUBLIC_URL}/${thumbKeyFor(photo.storage_path)}`;
+  }
+  return photoDisplayUrl(photo);
 }
 
 export const photosApi = {
@@ -29,15 +34,15 @@ export const photosApi = {
     supabase.from('trip_photos').delete().eq('id', id),
 
   // 跟後端要 presigned PUT URL
-  presign: async (tripId: string, day: number, ext: string) => {
+  presign: async (tripId: string, day: number, ext: string, withThumb = false) => {
     const res = await fetch('/api/photos/presign', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ tripId, day, ext }),
+      body: JSON.stringify({ tripId, day, ext, withThumb }),
     });
     const json = await res.json();
     if (!res.ok) throw new Error(json.error ?? `presign 失敗（${res.status}）`);
-    return json as { key: string; uploadUrl: string; contentType: string };
+    return json as { key: string; uploadUrl: string; contentType: string; thumbUploadUrl?: string; thumbKey?: string };
   },
 
   uploadToR2: async (uploadUrl: string, blob: Blob, contentType: string) => {

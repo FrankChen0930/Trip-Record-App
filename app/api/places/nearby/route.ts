@@ -1,3 +1,4 @@
+import { checkOrigin } from '@/lib/apiGuard';
 import { NextRequest, NextResponse } from 'next/server';
 import { placesFetch } from '@/lib/places';
 
@@ -10,6 +11,8 @@ const KIND_TYPES: Record<string, string[]> = {
 };
 
 export async function POST(req: NextRequest) {
+  const denied = checkOrigin(req);
+  if (denied) return denied;
   try {
     const { lat, lng, kind } = await req.json();
     if (typeof lat !== 'number' || typeof lng !== 'number') {

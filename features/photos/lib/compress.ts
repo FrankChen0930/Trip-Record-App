@@ -14,10 +14,10 @@ export function isVideoFile(file: File): boolean {
   return file.type.startsWith('video/') || VIDEO_EXTS.includes(fileExt(file.name));
 }
 
-export async function compressToWebp(file: File): Promise<Blob> {
+async function resizeWebp(file: File, maxEdge: number, quality: number): Promise<Blob> {
   const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
   try {
-    const scale = Math.min(1, MAX_EDGE / Math.max(bitmap.width, bitmap.height));
+    const scale = Math.min(1, maxEdge / Math.max(bitmap.width, bitmap.height));
     const w = Math.round(bitmap.width * scale);
     const h = Math.round(bitmap.height * scale);
 
@@ -29,12 +29,22 @@ export async function compressToWebp(file: File): Promise<Blob> {
     ctx.drawImage(bitmap, 0, 0, w, h);
 
     const blob = await new Promise<Blob | null>((resolve) =>
-      canvas.toBlob(resolve, 'image/webp', QUALITY)
+      canvas.toBlob(resolve, 'image/webp', quality)
     );
     if (!blob) throw new Error('WebP 轉檔失敗');
-    // 極少數情況（小圖、已高度壓縮）轉出來反而更大，就用原檔
-    return blob.size < file.size ? blob : file;
+    if (blob.type !== 'image/webp') throw new Error('瀏覽器不支援 WebP 編碼');
+    return blob;
   } finally {
     bitmap.close();
   }
+}
+
+export async function compressToWebp(file: File): Promise<Blob> {
+  const blob = await resizeWebp(file, MAX_EDGE, QUALITY);
+  // 原圖壓縮後更大時保留原檔；縮圖則一律輸出 WebP。
+  return blob.size < file.size ? blob : file;
+}
+
+export function makeThumbnail(file: File): Promise<Blob> {
+  return resizeWebp(file, 480, 0.75);
 }
