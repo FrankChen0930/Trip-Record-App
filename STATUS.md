@@ -8,6 +8,31 @@
 
 ---
 
+## 2026-11-29 — 主題系統 Phase 2
+
+- 首頁改由 `useAppTheme()` 組裝三種主題版面，桌面使用最大 1440px 容器；lg 以下維持單欄。
+  sky 為 40/60 雙欄、可捲動 sticky 精選摘要／倒數／統計／足跡地圖，右側精選寬卡與 2／3 欄旅程網格；
+  postcard 為 3／4 欄明信片、固定 ID 旋轉、膠帶、郵戳統計及新增入口；
+  aurora 為漸層標題、玻璃統計與橫向公路，提供吸附、滾輪、前後按鈕與方向鍵／Home／End。
+  連續滾輪暫停強制吸附，兩端釋放垂直捲動；道路虛線涵蓋完整卡片軌道。
+- `features/home/` 集中日期狀態、含首尾日天數、統計、精選排序、時段問候、明信片旋轉與原有可見性規則，
+  純函式測試涵蓋未驗證／成員／管理員、群組篩選、日期邊界、閏年與大量旅程。
+  頁面保留 state、mutation、上傳與 Modal；共用 TripCard／TripActions，所有尺寸均直接顯示編輯／刪除。
+- 新增僅針對可見旅程的照片 HEAD exact count 與快取足跡查詢；空清單不送請求，照片載入／失敗顯示「—」。
+  座標以一千筆分頁且驗證經緯度；只有 sky 桌面查詢／掛載既有 dynamic Leaflet，isolate 容器，無座標不顯示地圖。
+- 首次 render 與 hydration 先顯示既有 skeleton，掛載與資料就緒後才顯示主題版面，避免 sky 閃現。
+  保留群組、跳轉、自動定位進行中旅程、狀態與身分空狀態、FAB、Sidebar、BottomTabs、回頂端及原有操作權限。
+  缺少／失敗封面提供本機 token 漸層備援；卡片使用普通 Link、穩定 data-trip-card 與封面 wrapper／轉場預留變數。
+  新動效遵守 reduced-motion；左下切換器與頁尾預留空間，未加入 Phase 3 頁面轉場。
+- 驗證：typecheck 通過；npm test 共 9 個測試檔通過（新增首頁 2 檔，既有 glob 已涵蓋）；
+  指定 ESLint 無新增診斷，從 2 errors／4 warnings 降為原有 1 error／2 warnings（身分初始化 effect、Modal 預覽 img）。
+  三種版面各以 0／1／4／40 筆資料做本機靜態渲染檢查，卡片／封面唯一性、操作按鈕與空狀態通過；PostCSS 編譯通過。
+  build 因無法下載 Google Fonts 的 Geist／Geist Mono／Noto Sans TC 失敗；Chromium 缺 libnss3.so，
+  尚未完成瀏覽器視覺、hydration 與滾動手感實測。獨立唯讀程式審查提出的手機隱藏地圖與滾輪吸附問題已修正。
+- 未新增依賴、未提交／推送、未操作 Supabase／R2 等遠端服務、未跑 SQL／部署，未修改受限設定目錄與 docs/；保留原有工作樹。
+
+---
+
 ## 2026-11-29 — 主題系統 Phase 1
 
 - `html[data-app-theme]` 支援 `sky` 晴空公路／`postcard` 明信片牆／`aurora` 夜行極光。

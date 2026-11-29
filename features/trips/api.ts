@@ -16,6 +16,13 @@ export const tripsApi = {
   list: () =>
     supabase.from('trips').select('*').order('start_date', { ascending: false }),
 
+  photoCount: (tripIds: string[]) =>
+    supabase.from('trip_photos').select('id', { count: 'exact', head: true }).in('trip_id', tripIds),
+
+  footprints: (tripIds: string[], from: number, to: number) =>
+    supabase.from('trip_itinerary').select('trip_id, lat, lng').in('trip_id', tripIds)
+      .not('lat', 'is', null).order('id').range(from, to),
+
   create: (payload: TripPayload) =>
     supabase.from('trips').insert([payload]).select().single(),
 
