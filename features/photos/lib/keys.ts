@@ -9,7 +9,7 @@ export function isVideoPath(path: string | null | undefined): boolean {
 
 export function isPhotoObjectKey(key: unknown): key is string {
   return typeof key === 'string' && key.startsWith('trips/') && !key.includes('..') &&
-    /^trips\/[\w-]{1,64}\/day(?:0|[1-9]\d?)\/[A-Za-z0-9-]+(?:_thumb)?\.(?:webp|jpg|jpeg|png|gif|mp4|mov)$/i.test(key);
+    /^trips\/[\w-]{1,64}\/day(?:0|[1-9]\d?)\/[A-Za-z0-9_-]+(?:_thumb)?\.(?:webp|jpg|jpeg|png|gif|mp4|mov)$/i.test(key);
 }
 
 // 舊原圖可能是 JPG/PNG；縮圖 key 不保留原副檔名，因此全部檢查。
