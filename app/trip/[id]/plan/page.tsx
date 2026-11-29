@@ -20,6 +20,8 @@ import type { WishPlace } from '@/lib/types';
 import { useWishPlaces, wishStatus } from '@/features/wishlist/hooks/useWishPlaces';
 import Modal from '@/components/Modal';
 import PlanMapPanel from '@/features/map/components/PlanMapPanel';
+import ResizeHandle from '@/components/ui/ResizeHandle';
+import { usePanelSizes, type PanelName } from '@/features/plan/hooks/usePanelSizes';
 
 // --- DND Draggable Item（備選池卡：可拖、點擊編輯、定位/刪除鈕常駐） ---
 function DraggableBucketItem({ item, onLocate, onEdit, onDelete }: {
@@ -221,6 +223,21 @@ function AccommodationCell({ day, data, tripId }: { day: number, data?: TripAcco
 
 // --- Main Page ---
 export default function PlanPage() {
+  const panels = usePanelSizes();
+  const resizeHandle = (panel: PanelName) => (
+    <ResizeHandle
+      orientation={panel === 'mobile' ? 'horizontal' : 'vertical'}
+      label={panel === 'bucket' ? '調整備選池寬度' : panel === 'mobile' ? '調整地圖高度' : '調整地圖寬度'}
+      value={panels.values[panel] * (panel === 'map' ? 100 : 1)}
+      min={panels.limits[panel].min * (panel === 'map' ? 100 : 1)}
+      max={panels.limits[panel].max * (panel === 'map' ? 100 : 1)}
+      step={panel === 'bucket' ? panels.width * 0.02 : 2}
+      unitsPerPixel={panel === 'map' ? 100 / panels.width : panel === 'bucket' ? -1 : 100 / (typeof window === 'undefined' ? 800 : window.innerHeight)}
+      onChange={value => panels.change(panel, panel === 'map' ? value / 100 : value)}
+      onReset={() => panels.reset(panel)}
+      className={panel === 'mobile' ? 'lg:!hidden' : '!hidden lg:!flex'}
+    />
+  );
   const params = useParams();
   const tripId = Array.isArray(params.id) ? params.id[0] : params.id;
   const router = useRouter();
@@ -622,10 +639,11 @@ export default function PlanPage() {
       </div>
 
       <DndContext sensors={sensors} onDragStart={handleDragStart} onDragEnd={handleDragEnd}>
-        <div className="flex-1 flex flex-col lg:flex-row overflow-hidden">
+        <div ref={panels.containerRef} className="flex-1 min-h-0 overflow-x-auto flex">
+        <div style={panels.style} className="plan-panels flex-1 min-w-0 flex flex-col lg:flex-row overflow-hidden">
 
-          {/* P5e: 常駐地圖（左 2/3）——搜尋 / 探索附近 / 定位都在這張圖上 */}
-          <div className="relative h-[38vh] lg:h-auto lg:flex-[2] min-w-0 border-b lg:border-b-0 lg:border-r border-[var(--color-border)]">
+          {/* 常駐地圖：可調整寬高，搜尋／探索附近／定位維持原有行為。 */}
+          <div data-plan-map className="plan-map-panel relative min-w-0">
             <PlanMapPanel
               tripId={tripId as string}
               itinerary={itinerary}
@@ -635,8 +653,11 @@ export default function PlanPage() {
             />
           </div>
 
+          {resizeHandle('map')}
+          {resizeHandle('mobile')}
+
           {/* Spreadsheet Board（右側視窗化，內部捲動） */}
-          <div className="flex-1 lg:flex-[1] min-h-0 min-w-0 overflow-auto custom-scrollbar bg-[var(--color-bg-page)] p-3">
+          <div className="flex-1 min-h-0 min-w-0 lg:min-w-[320px] overflow-auto custom-scrollbar bg-[var(--color-bg-page)] p-3">
             
             <div className="bg-white border text-[var(--color-ink)] border-[var(--color-border)] rounded-xl shadow-sm flex flex-col w-max">
               
@@ -699,8 +720,10 @@ export default function PlanPage() {
 
           </div>
 
+          {resizeHandle('bucket')}
+
           {/* Bucket List Sidebar (Right) */}
-          <div className="w-full h-56 lg:h-auto lg:w-64 bg-[var(--color-bg-page)] border-t lg:border-t-0 lg:border-l border-[var(--color-border)] flex flex-col flex-shrink-0 shadow-[-10px_0_30px_rgba(0,0,0,0.02)] z-10">
+          <div className="plan-bucket-panel w-full h-56 lg:h-auto bg-[var(--color-bg-page)] border-t lg:border-t-0 lg:border-l border-[var(--color-border)] flex flex-col flex-shrink-0 shadow-[-10px_0_30px_rgba(0,0,0,0.02)] z-10">
             <div className="p-4 border-b border-[var(--color-border)] bg-white flex justify-between items-center z-10 shadow-sm relative">
               <div>
                 <h3 className="font-bold text-[var(--color-ink)] flex items-center gap-2"><Navigation className="w-4 h-4 text-[var(--color-primary)]" /> 備選池</h3>
@@ -735,6 +758,8 @@ export default function PlanPage() {
               </div>
             </BucketPoolDropZone>
           </div>
+
+        </div>
 
         </div>
 

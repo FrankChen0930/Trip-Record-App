@@ -669,3 +669,46 @@ body {
   0%, 100% { box-shadow: 0 0 0 0 rgba(29, 158, 117, 0.3); }
   50% { box-shadow: 0 0 12px 4px rgba(29, 158, 117, 0.15); }
 }
+
+/* 規劃頁縮放把手：保留細線，互動時顯示品牌色握柄。 */
+.plan-panels { --plan-map-width: 66.666667%; --plan-bucket-width: 256px; --plan-map-height: 38vh; }
+.plan-map-panel { height: var(--plan-map-height); flex-shrink: 0; }
+.plan-resize-handle {
+  position: relative;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  touch-action: none;
+  outline: none;
+  background: var(--color-bg-page);
+}
+.plan-resize-handle::before { content: ''; position: absolute; background: var(--color-border); }
+.plan-resize-vertical { width: 12px; cursor: col-resize; }
+.plan-resize-vertical::before { width: 1px; height: 100%; }
+.plan-resize-horizontal { height: 24px; width: 100%; cursor: row-resize; }
+.plan-resize-horizontal::before { height: 1px; width: 100%; }
+.plan-resize-grip {
+  position: relative;
+  display: flex;
+  gap: 3px;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-pill);
+  background: var(--color-primary);
+  opacity: 0;
+}
+.plan-resize-vertical .plan-resize-grip { width: 8px; height: 40px; flex-direction: column; }
+.plan-resize-horizontal .plan-resize-grip { width: 40px; height: 8px; }
+.plan-resize-grip i { width: 2px; height: 2px; border-radius: var(--radius-pill); background: var(--color-surface); }
+.plan-resize-handle:hover .plan-resize-grip,
+.plan-resize-handle:focus-visible .plan-resize-grip,
+.plan-resize-handle[data-active='true'] .plan-resize-grip { opacity: 1; }
+.plan-resize-handle:focus-visible { box-shadow: inset 0 0 0 2px var(--color-primary-strong); }
+body[data-plan-resizing='true'] [data-plan-map],
+body[data-plan-resizing='true'] [data-plan-map] * { pointer-events: none !important; }
+@media (min-width: 64rem) {
+  .plan-panels { min-width: 726px; }
+  .plan-map-panel { height: auto; width: var(--plan-map-width); flex: 0 0 var(--plan-map-width); }
+  .plan-bucket-panel { width: var(--plan-bucket-width); }
+}

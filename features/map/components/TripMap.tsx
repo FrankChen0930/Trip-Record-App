@@ -26,6 +26,7 @@ interface TripMapProps {
   focus?: { lat: number; lng: number } | null; // 指定時 flyTo
   onViewChange?: (center: { lat: number; lng: number }) => void;
   className?: string;
+  minHeight?: number;
 }
 
 const TILE_URL = 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png';
@@ -46,6 +47,20 @@ function markerIcon(color: string, number?: number) {
 function MapController({ points, fitKey, focus, onViewChange }: Pick<TripMapProps, 'points' | 'fitKey' | 'focus' | 'onViewChange'>) {
   const lastFit = useRef<string | undefined>(undefined);
   const map = useMap();
+
+  useEffect(() => {
+    // 容器縮放含拖曳最後一幀都重新計算，避免地圖留下灰色區域。
+    let frame = 0;
+    const observer = new ResizeObserver(() => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => map.invalidateSize({ pan: false, debounceMoveend: true }));
+    });
+    observer.observe(map.getContainer());
+    return () => {
+      observer.disconnect();
+      cancelAnimationFrame(frame);
+    };
+  }, [map]);
 
   useMapEvents({
     moveend: () => {
@@ -69,14 +84,14 @@ function MapController({ points, fitKey, focus, onViewChange }: Pick<TripMapProp
   return null;
 }
 
-export default function TripMap({ points, route, fitKey, focus, onViewChange, className }: TripMapProps) {
+export default function TripMap({ points, route, fitKey, focus, onViewChange, className, minHeight = 200 }: TripMapProps) {
   return (
     <MapContainer
       center={[23.75, 120.95]}
       zoom={8}
       scrollWheelZoom
       className={className ?? 'w-full h-full'}
-      style={{ minHeight: 200 }}
+      style={{ minHeight }}
     >
       <TileLayer url={TILE_URL} attribution={TILE_ATTRIBUTION} subdomains="abcd" maxZoom={19} />
       <MapController points={points} fitKey={fitKey} focus={focus} onViewChange={onViewChange} />

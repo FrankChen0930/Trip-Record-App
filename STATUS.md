@@ -8,6 +8,17 @@
 
 ---
 
+## 2026-11-29 — 規劃頁面板縮放
+
+- 桌面加入地圖／行程與行程／備選池縮放把手；地圖比例 25–75%、行程至少 320px、備選池 200–420px，視窗變動重算限制，容器不足時水平捲動。
+- 手機地圖高度可調為 20–70vh；支援 Pointer Capture、鍵盤方向鍵 2%／Home／End、雙擊重設與 localStorage 還原，保留 sticky 時間欄、地圖 isolate 及卡片拖放設定。
+- Leaflet 以 ResizeObserver + requestAnimationFrame 更新尺寸；縮放時暫停地圖指標互動，結束／取消／卸載時還原游標與文字選取。
+- 驗證：typecheck 與 npm test（6 個測試檔，含新增尺寸邊界／步進／儲存解析測試）通過；指定 TypeScript 檔 ESLint 維持原有 1 error，無新增問題。
+  build 僅因 Google Fonts 三種字體無法下載失敗。瀏覽器缺少 libnss3.so，尚未完成拖放回歸及灰色圖磚區域的畫面實測。
+- 未新增 npm 套件、未提交／推送、未操作遠端服務或修改代理設定目錄。
+
+---
+
 ## 2026-11-29 — Batch 1 穩定性修正 + Batch 2 縮圖與 API 保護
 
 **Batch 1（本機工作樹，尚未提交）**：
