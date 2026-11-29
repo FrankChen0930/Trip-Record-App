@@ -185,7 +185,7 @@ export default function PlanMapPanel({ tripId, itinerary, bucketList, locateTarg
   return (
     // isolate：把 Leaflet 內部的高 z-index 關在本容器的 stacking context 裡，避免蓋過側欄/Modal
     <div className="relative isolate w-full h-full">
-      <TripMap minHeight={0}
+      <TripMap minHeight={0} gestureHandling="greedy"
         points={allPoints}
         fitKey={fitKey}
         focus={focus}

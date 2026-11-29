@@ -974,3 +974,26 @@ html[data-vt="trip-open"]::view-transition-new(trip-tiles) { animation: vt-rise 
 /* 行程地圖標記與時間軸同步；僅調整內部圖示，保留 Leaflet 的定位變形。 */
 .trip-map-marker.is-highlighted > div { outline: 3px solid var(--color-primary); outline-offset: 3px; transform: scale(1.18); }
 .trip-map-marker:focus-visible { outline: 3px solid var(--color-primary); outline-offset: 5px; border-radius: 50%; }
+
+/* OSM 備援只調整圖磚，標記與控制項維持原色。 */
+.trip-map-osm-dark .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness(.8) contrast(.9); }
+.trip-map-google { background: var(--color-surface-muted); }
+.trip-map-google-marker { appearance: none; padding: 0; border: 0; background: transparent; cursor: pointer; pointer-events: auto; border-radius: 50%; transform: translateY(50%); }
+.trip-map-google-marker > div {
+  border-radius: 50%; border: 2px solid #fff; box-shadow: 0 2px 8px rgba(0,0,0,.35);
+  color: #fff; font: 700 12px/1 ui-monospace, monospace;
+  display: flex; align-items: center; justify-content: center;
+}
+.trip-map-google .gm-style .gm-style-iw-c,
+.trip-map-google .gm-style .gm-style-iw-d { background: var(--color-surface); color: var(--color-ink); }
+.trip-map-google .gm-style .gm-style-iw-tc::after { background: var(--color-surface); }
+html[data-app-theme="aurora"] .trip-map-google .gm-ui-hover-effect > span { filter: invert(1); }
+.trip-map-popup { min-width: 140px; font-family: inherit; }
+.trip-map-popup-name { font-weight: 900; font-size: 13px; }
+.trip-map-popup-sub { font-size: 11px; color: var(--color-ink-muted); margin-top: 2px; white-space: pre-line; }
+.trip-map-popup-action {
+  margin-top: 8px; width: 100%; padding: 6px 10px; border-radius: 8px; border: none;
+  background: var(--color-primary); color: var(--color-on-primary); font-weight: 700; font-size: 12px; cursor: pointer;
+}
+.trip-map-popup-action:disabled { background: var(--color-primary-soft); color: var(--color-primary-strong); cursor: default; }
+.trip-map-popup-action:focus-visible { outline: 3px solid var(--color-primary); outline-offset: 2px; }

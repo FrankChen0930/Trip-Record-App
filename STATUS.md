@@ -8,6 +8,34 @@
 
 ---
 
+## 2026-11-30 — 地圖改用 Google Maps
+
+- 原本 CARTO raster tiles 現在回傳「API KEY REQUIRED」圖像，導致正式環境所有底圖失效。
+  TripMap 改為供應商入口；有瀏覽器金鑰時使用 Google Maps JavaScript API，依官方 inline dynamic library import
+  bootstrap 單次載入 maps／marker（weekly、zh-TW、TW），不增加載入器套件。
+- 新增 `NEXT_PUBLIC_GOOGLE_MAPS_KEY`：使用獨立瀏覽器金鑰，HTTP referrer 限制為
+  `https://trip-record-app.vercel.app/*` 與本機開發網址（例如 `http://localhost:3000/*`；其他埠需明列），
+  API 限制為 **Maps JavaScript API**；建議設定每日配額上限。這是建置時的公開環境變數，設定後需重新建置。
+- 選填 `NEXT_PUBLIC_GOOGLE_MAP_ID`；未設定時使用 `DEMO_MAP_ID`。
+  正式環境請在 Google Cloud Console 建立自己的 JavaScript Map ID，供 AdvancedMarkerElement 使用。
+  aurora 使用 Google 深色配置，sky／postcard 使用淺色配置；主題改變時重建地圖並清理舊資源。
+- **伺服器專用的 `GOOGLE_PLACES_API_KEY` 保持在伺服器端，不得沿用作瀏覽器金鑰**，不更動既有 Places 搜尋流程。
+- 缺少瀏覽器金鑰、程式庫載入失敗／逾時或 `gm_authFailure`（包含載入成功後才回報的驗證失敗）時，
+  全部地圖回退 Leaflet + OpenStreetMap 標準圖磚，保留 OSM attribution；aurora 只在圖磚層套用深色濾鏡。
+  已移除應用程式中的 CARTO 圖磚網址。
+- 保留 MapPoint 與 TripMap 原有呼叫介面、編號／顏色／高亮、hover／focus／click、資訊視窗與已加入按鈕、
+  路線、fitKey、focus、idle 中心回呼及容器尺寸設定。新增 gestureHandling，規劃頁設 greedy，其餘 Google 地圖預設 cooperative。
+  標記使用原生按鈕支援鍵盤，文字以 DOM textContent 寫入；資訊視窗隨即時資料更新，卸載清理事件、標記與路線。
+- 驗證：`npm run typecheck` 通過；`npm test` 全部 15 個測試檔通過；新增純函式測試涵蓋供應商選擇、
+  單點／多點視野、編號零與標記顏色／讀屏名稱，另直接執行確認 3 個案例通過。
+  離線載入器檢查涵蓋單一 script／快取 Promise／載入參數、成功、載入中與成功後的驗證失敗、網路失敗、逾時與缺金鑰；不呼叫 Google API。
+  指定修改 TS／TSX 的 ESLint 零診斷；現有 ESLint 設定不檢查 CSS，另以 Tailwind／PostCSS 編譯通過。
+  `git diff --check` 通過。`npm run build` 僅因沙箱無法連線 Google Fonts 下載 Geist／Geist Mono／Noto Sans TC 失敗。
+  未以真實瀏覽器金鑰連線驗收 Google 地圖或 OSM 圖磚；本機檢查不代表正式環境 API／計費／referrer 設定已驗證。
+- 未新增依賴（保留使用者已加入的 `@types/google.maps`）、未提交／推送、未修改受限設定目錄或 docs/，未操作遠端服務或部署。
+
+---
+
 ## 2026-11-30 — 行程細節頁重設計
 
 - 依核准 trip-detail-mockup 重做短封面（桌面 220px／手機 190px）、旅行進度、群組與五個 TransitionLink 快速入口；
