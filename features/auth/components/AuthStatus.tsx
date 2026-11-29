@@ -26,7 +26,7 @@ export function AuthStatus({ onNavigate }: { onNavigate?: () => void }) {
         <LogIn className="w-5 h-5 flex-shrink-0" />
         <div>
           <span className="text-sm font-bold block">登入</span>
-          <span className="text-[9px] opacity-50 font-medium">Sign in</span>
+          <span className="text-[11px] font-medium">Sign in</span>
         </div>
       </Link>
     );
@@ -51,7 +51,7 @@ export function AuthStatus({ onNavigate }: { onNavigate?: () => void }) {
       <UserCircle className="w-5 h-5 flex-shrink-0" style={{ color: 'var(--color-primary)' }} />
       <div className="flex-1 min-w-0">
         <span className="text-sm font-bold block truncate" style={{ color: 'var(--color-ink)' }}>{displayName}</span>
-        <span className="text-[9px] font-medium block truncate" style={{ color: 'var(--color-ink-muted)' }}>{session.user.email}</span>
+        <span className="text-[11px] font-medium block truncate" style={{ color: 'var(--color-ink-muted)' }}>{session.user.email}</span>
       </div>
       <button
         onClick={handleSignOut}

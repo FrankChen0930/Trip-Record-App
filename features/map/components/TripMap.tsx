@@ -37,7 +37,7 @@ function markerIcon(color: string, number?: number) {
   const label = number !== undefined ? String(number) : '';
   return L.divIcon({
     className: '',
-    html: `<div style="width:${size}px;height:${size}px;border-radius:9999px;background:${color};border:2px solid #fff;box-shadow:0 2px 8px rgba(0,0,0,.35);color:#fff;font-weight:900;font-size:12px;line-height:1;display:flex;align-items:center;justify-content:center;font-family:ui-monospace,monospace;">${label}</div>`,
+    html: `<div style="width:${size}px;height:${size}px;border-radius:9999px;background:${color};border:2px solid #fff;box-shadow:0 2px 8px rgba(0,0,0,.35);color:#fff;font-weight:700;font-size:12px;line-height:1;display:flex;align-items:center;justify-content:center;font-family:ui-monospace,monospace;">${label}</div>`,
     iconSize: [size, size],
     iconAnchor: [size / 2, size / 2],
   });
@@ -90,7 +90,7 @@ export default function TripMap({ points, route, fitKey, focus, onViewChange, cl
           <Popup>
             <div style={{ minWidth: 140 }}>
               <div style={{ fontWeight: 900, fontSize: 13 }}>{p.name}</div>
-              {p.sub && <div style={{ fontSize: 11, color: '#6B7C77', marginTop: 2 }}>{p.sub}</div>}
+              {p.sub && <div style={{ fontSize: 11, color: 'var(--color-ink-muted)', marginTop: 2 }}>{p.sub}</div>}
               {p.action && (
                 <button
                   onClick={p.action.onClick}

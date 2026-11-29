@@ -187,7 +187,7 @@ export default function PlacesPage() {
           <Compass className="w-5 h-5 text-[var(--color-primary)]" />
           <div>
             <h1 className="font-black text-lg tracking-tight leading-none">探索清單</h1>
-            <p className="text-[9px] font-bold text-[var(--color-ink-muted)] uppercase tracking-widest mt-0.5">Wish Places・{places.length} 個地點</p>
+            <p className="text-[11px] font-bold text-[var(--color-ink-muted)] tracking-normal mt-0.5">Wish Places・{places.length} 個地點</p>
           </div>
         </div>
         <button onClick={openAdd} className="ml-auto flex items-center gap-1 px-4 py-2 bg-[var(--color-primary)] text-white rounded-xl font-bold text-xs shadow-sm hover:bg-[var(--color-primary-strong)] active:scale-95 transition-all">
@@ -207,14 +207,14 @@ export default function PlacesPage() {
         <div className="flex flex-wrap items-center gap-1.5 mt-4">
           {([['all', '全部'], ['instagram', 'IG'], ['youtube', 'YT'], ['friend', '朋友推薦'], ['visited', '去過想再去'], ['other', '其他']] as [SourceFilter, string][]).map(([key, label]) => (
             <button key={key} onClick={() => setSourceFilter(key)}
-              className={`px-3 py-1.5 rounded-pill text-[11px] font-black rounded-full transition-all ${sourceFilter === key ? 'bg-[var(--color-primary)] text-white shadow-sm' : 'bg-white text-[var(--color-ink-muted)] border border-[var(--color-border-hairline)] hover:border-[#9BDCC4]'}`}>
+              className={`px-3 py-1.5 rounded-pill text-[11px] font-bold rounded-full transition-all ${sourceFilter === key ? 'bg-[var(--color-primary)] text-white shadow-sm' : 'bg-white text-[var(--color-ink-muted)] border border-[var(--color-border-hairline)] hover:border-[var(--color-border-brand)]'}`}>
               {label}
             </button>
           ))}
           <div className="w-px h-5 bg-[var(--color-border-hairline)] mx-1" />
           {([['all', '全部狀態'], ['ok', '可去'], ['limited', '限時'], ['gone', '已結束/歇業']] as [StatusFilter, string][]).map(([key, label]) => (
             <button key={key} onClick={() => setStatusFilter(key)}
-              className={`px-3 py-1.5 text-[11px] font-black rounded-full transition-all ${statusFilter === key ? 'bg-[var(--color-ink)] text-white shadow-sm' : 'bg-white text-[var(--color-ink-muted)] border border-[var(--color-border-hairline)] hover:border-[#9BDCC4]'}`}>
+              className={`px-3 py-1.5 text-[11px] font-bold rounded-full transition-all ${statusFilter === key ? 'bg-[var(--color-ink)] text-white shadow-sm' : 'bg-white text-[var(--color-ink-muted)] border border-[var(--color-border-hairline)] hover:border-[var(--color-border-brand)]'}`}>
               {label}
             </button>
           ))}
@@ -229,7 +229,7 @@ export default function PlacesPage() {
           <div className="text-center pt-20 pb-10">
             <Compass className="w-12 h-12 mx-auto text-[var(--color-ink-muted)] opacity-30 mb-4" />
             <h3 className="text-lg font-bold text-[var(--color-ink-muted)]">{places.length === 0 ? '還沒有收藏任何地點' : '沒有符合篩選的地點'}</h3>
-            <p className="text-sm text-[var(--color-ink-muted)] opacity-70 mt-1">在 IG 看到有興趣的店，就把它存進來吧</p>
+            <p className="text-sm text-[var(--color-ink-muted)] mt-1">在 IG 看到有興趣的店，就把它存進來吧</p>
           </div>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 mt-4">
@@ -242,24 +242,24 @@ export default function PlacesPage() {
                   onClick={() => p.lat != null && p.lng != null && setFocus({ lat: p.lat, lng: p.lng })}
                   className={`bg-white rounded-xl border border-[var(--color-border-hairline)] shadow-sm hover:shadow-md transition-all p-4 flex flex-col gap-2 ${stMeta ? 'opacity-80' : ''} ${p.lat != null ? 'cursor-pointer' : ''}`}>
                   <div className="flex items-start justify-between gap-2">
-                    <h3 className="font-black text-sm leading-tight flex-1 min-w-0">{p.title}</h3>
+                    <h3 className="font-bold text-sm leading-tight flex-1 min-w-0">{p.title}</h3>
                     {p.rating != null && (
-                      <span className="flex items-center gap-0.5 text-[11px] text-amber-600 font-black flex-shrink-0">
+                      <span className="flex items-center gap-0.5 text-[11px] text-amber-700 font-bold flex-shrink-0">
                         <Star className="w-3 h-3 fill-amber-400 text-amber-400" />{p.rating}
                       </span>
                     )}
                   </div>
 
                   <div className="flex flex-wrap items-center gap-1">
-                    <span className={`text-[9px] font-black px-2 py-0.5 rounded-full ${SOURCE_META[p.source_type].badge}`}>{SOURCE_META[p.source_type].label}</span>
-                    {founder && <span className="text-[9px] font-bold px-2 py-0.5 rounded-full bg-[var(--color-primary-soft)] text-[var(--color-primary-strong)]">by {founder}</span>}
+                    <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${SOURCE_META[p.source_type].badge}`}>{SOURCE_META[p.source_type].label}</span>
+                    {founder && <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-[var(--color-primary-soft)] text-[var(--color-primary-strong)]">by {founder}</span>}
                     {p.expires_at && st !== 'expired' && (
-                      <span className="text-[9px] font-black px-2 py-0.5 rounded-full bg-violet-100 text-violet-700 flex items-center gap-0.5"><Clock className="w-2.5 h-2.5" />限時至 {p.expires_at}</span>
+                      <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-violet-100 text-violet-700 flex items-center gap-0.5"><Clock className="w-2.5 h-2.5" />限時至 {p.expires_at}</span>
                     )}
-                    {stMeta && <span className={`text-[9px] font-black px-2 py-0.5 rounded-full ${stMeta.badge}`}>{stMeta.label}</span>}
+                    {stMeta && <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${stMeta.badge}`}>{stMeta.label}</span>}
                   </div>
 
-                  {p.address && <p className="text-[10px] text-[var(--color-ink-muted)] flex items-center gap-1 line-clamp-1"><MapPin className="w-3 h-3 flex-shrink-0" />{p.address}</p>}
+                  {p.address && <p className="text-xs text-[var(--color-ink-muted)] flex items-center gap-1 line-clamp-1"><MapPin className="w-3 h-3 flex-shrink-0" />{p.address}</p>}
                   {p.note && <p className="text-[11px] text-[var(--color-ink-muted)] line-clamp-2 leading-relaxed">{p.note}</p>}
 
                   <div className="flex items-center gap-1 mt-auto pt-2 border-t border-[var(--color-border-hairline)]">
@@ -275,12 +275,12 @@ export default function PlacesPage() {
                         {checkStatus.isPending && checkStatus.variables?.id === p.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}
                       </button>
                     )}
-                    <span className="text-[8px] text-[var(--color-ink-muted)] opacity-50 font-bold ml-1">
+                    <span className="text-[11px] text-[var(--color-ink-muted)] font-bold ml-1">
                       {p.status_checked_at ? `檢查於 ${p.status_checked_at.substring(0, 10)}` : p.place_id ? '未檢查' : '未定位'}
                     </span>
                     <div className="ml-auto flex gap-1">
                       <button onClick={(e) => { e.stopPropagation(); openEdit(p); }} className="p-1.5 rounded-lg text-[var(--color-ink-muted)] hover:bg-[var(--color-primary-soft)] hover:text-[var(--color-primary-strong)] transition-all" title="編輯"><Edit2 className="w-3.5 h-3.5" /></button>
-                      <button onClick={(e) => { e.stopPropagation(); handleDelete(p); }} className="p-1.5 rounded-lg text-[#C4CFC9] hover:bg-red-50 hover:text-red-500 transition-all" title="刪除"><Trash2 className="w-3.5 h-3.5" /></button>
+                      <button onClick={(e) => { e.stopPropagation(); handleDelete(p); }} className="p-1.5 rounded-lg text-[var(--color-ink-subtle)] hover:bg-red-50 hover:text-red-500 transition-all" title="刪除"><Trash2 className="w-3.5 h-3.5" /></button>
                     </div>
                   </div>
                 </div>
@@ -295,14 +295,14 @@ export default function PlacesPage() {
         <form onSubmit={submitForm}>
           <div className="space-y-4">
             <input value={fTitle} onChange={(e) => setFTitle(e.target.value)} placeholder="地點名稱（例：綠町抹茶）" autoFocus
-              className="w-full bg-[var(--color-bg-page)] p-4 rounded-xl outline-none font-black focus:ring-2 focus:ring-[var(--color-primary)] transition-all" />
+              className="w-full bg-[var(--color-bg-page)] p-4 rounded-xl outline-none font-bold focus:ring-2 focus:ring-[var(--color-primary)] transition-all" />
 
             <PlaceLocateField query={fTitle} value={fCoord} onChange={(v) => { setFCoord(v); setFAddress(v?.address ?? null); setFRating(v?.rating ?? null); }} />
 
             <div className="flex flex-wrap gap-1.5">
               {(Object.keys(SOURCE_META) as WishSourceType[]).map((key) => (
                 <button key={key} type="button" onClick={() => setFSource(key)}
-                  className={`px-3 py-2 rounded-xl text-xs font-bold transition-all ${fSource === key ? 'bg-[var(--color-primary)] text-white shadow-sm' : 'bg-[#EEF1F0] text-[var(--color-ink-muted)]'}`}>
+                  className={`px-3 py-2 rounded-xl text-xs font-bold transition-all ${fSource === key ? 'bg-[var(--color-primary)] text-white shadow-sm' : 'bg-[var(--color-surface-muted)] text-[var(--color-ink-muted)]'}`}>
                   {SOURCE_META[key].label}
                 </button>
               ))}
@@ -320,7 +320,7 @@ export default function PlacesPage() {
               <div className="w-1/2 relative">
                 <input type="date" value={fExpires} onChange={(e) => setFExpires(e.target.value)} title="限時活動截止日（可選）"
                   className="w-full bg-[var(--color-bg-page)] p-3 rounded-xl outline-none font-bold text-xs" />
-                {!fExpires && <span className="absolute right-3 top-1/2 -translate-y-1/2 text-[9px] font-bold text-[var(--color-ink-muted)] pointer-events-none opacity-60">限時截止日</span>}
+                {!fExpires && <span className="absolute right-3 top-1/2 -translate-y-1/2 text-[11px] font-bold text-[var(--color-ink-muted)] pointer-events-none">限時截止日</span>}
               </div>
             </div>
 

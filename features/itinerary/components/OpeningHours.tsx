@@ -18,18 +18,18 @@ export default function OpeningHours({ item }: { item: ItineraryItem }) {
   return (
     <div className="mt-3 pt-3 border-t border-black/5">
       {/* 手機：一行今日營業時間，點擊展開整週 */}
-      <button type="button" onClick={() => setExpanded(v => !v)} className="md:hidden w-full flex items-center gap-1.5 text-[10px] font-bold text-[var(--color-ink-muted)]">
+      <button type="button" onClick={() => setExpanded(v => !v)} className="md:hidden w-full flex items-center gap-1.5 text-xs font-bold text-[var(--color-ink-muted)]">
         <Clock className="w-3 h-3 flex-shrink-0 text-[var(--color-primary)]" />
         <span className="flex-1 text-left truncate">{today}</span>
         <ChevronDown className={`w-3.5 h-3.5 flex-shrink-0 transition-transform ${expanded ? 'rotate-180' : ''}`} />
       </button>
 
       <div className={`${expanded ? 'block mt-2' : 'hidden'} md:block space-y-0.5`}>
-        <div className="hidden md:flex items-center gap-1.5 text-[10px] font-black text-[var(--color-ink-muted)] uppercase tracking-widest mb-1">
+        <div className="hidden md:flex items-center gap-1.5 text-xs font-bold text-[var(--color-ink-muted)] tracking-normal mb-1">
           <Clock className="w-3 h-3 text-[var(--color-primary)]" /> 營業時間
         </div>
         {hours.map((line, i) => (
-          <p key={i} className={`text-[10px] leading-relaxed ${i === todayIdx ? 'font-black text-[var(--color-primary-strong)]' : 'text-[var(--color-ink-muted)]'}`}>{line}</p>
+          <p key={i} className={`text-xs leading-relaxed ${i === todayIdx ? 'font-bold text-[var(--color-primary-strong)]' : 'text-[var(--color-ink-muted)]'}`}>{line}</p>
         ))}
       </div>
     </div>

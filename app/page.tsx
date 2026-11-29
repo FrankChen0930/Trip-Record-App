@@ -188,24 +188,24 @@ export default function HomePage() {
         <div className="max-w-xl mx-auto px-6 pt-20 pb-16 relative z-10">
           <div className="flex items-center justify-between mb-12">
             <button onClick={() => setSidebarOpen(true)} className="sidebar-hamburger w-10 h-10 flex items-center justify-center rounded-xl bg-white/10 hover:bg-white/20 backdrop-blur-sm transition-all text-sm">☰</button>
-            <select onChange={(e) => handleJump(e.target.value)} className="bg-white/10 backdrop-blur-sm border border-white/10 rounded-xl px-4 py-2 text-xs font-medium outline-none appearance-none text-white/70 max-w-[200px]">
+            <select onChange={(e) => handleJump(e.target.value)} className="bg-white/10 backdrop-blur-sm border border-white/10 rounded-xl px-4 py-2 text-xs font-medium outline-none appearance-none text-white max-w-[200px]">
               <option value="">🔍 跳轉旅程...</option>
               {filteredTrips.map(t => <option key={t.id} value={t.id}>{t.start_date} - {t.name}</option>)}
             </select>
           </div>
           <h1 className="text-5xl font-black tracking-tighter mb-3 italic leading-none">TRAVEL<br />ARCHIVE</h1>
-          <p className="text-white/30 text-[10px] font-bold uppercase tracking-[0.4em] mb-8">公路旅行數位紀錄資料庫</p>
+          <p className="text-white text-xs font-bold tracking-normal mb-8">公路旅行數位紀錄資料庫</p>
           <div className="flex gap-3">
             <div className="glass-dark rounded-2xl px-5 py-3 flex-1">
-              <p className="text-[9px] text-white/40 font-bold uppercase tracking-widest">Trips</p>
+              <p className="text-[11px] text-white font-bold uppercase tracking-widest">Trips</p>
               <p className="text-2xl font-black">{totalTrips}</p>
             </div>
             <div className="glass-dark rounded-2xl px-5 py-3 flex-1">
-              <p className="text-[9px] text-white/40 font-bold uppercase tracking-widest">Days</p>
+              <p className="text-[11px] text-white font-bold uppercase tracking-widest">Days</p>
               <p className="text-2xl font-black">{totalDays}</p>
             </div>
             <div className="glass-dark rounded-2xl px-5 py-3 flex-1">
-              <p className="text-[9px] text-white/40 font-bold uppercase tracking-widest">Memories</p>
+              <p className="text-[11px] text-white font-bold uppercase tracking-widest">Memories</p>
               <p className="text-2xl font-black">∞</p>
             </div>
           </div>
@@ -242,7 +242,7 @@ export default function HomePage() {
       {/* 旅程列表 */}
       <div className="max-w-xl mx-auto px-6 pb-32 page-content-mobile">
         <div className="relative">
-          <div className="absolute left-2 top-0 bottom-0 w-[1px] bg-[#D8EBE3]" />
+          <div className="absolute left-2 top-0 bottom-0 w-[1px] bg-[var(--color-border)]" />
           <div className="space-y-10">
             {loading ? (
               <><TripCardSkeleton /><TripCardSkeleton /><TripCardSkeleton /></>
@@ -250,7 +250,7 @@ export default function HomePage() {
               <div className="empty-state">
                 <div className="empty-state-icon">🌍</div>
                 <h3 className="text-lg font-bold mb-2" style={{ color: 'var(--color-ink-muted)' }}>{!myId && !isAdmin ? '請先驗證身分' : activeGroupFilter ? '此群組還沒有旅程' : '還沒有旅程紀錄'}</h3>
-                <p className="text-sm mb-6" style={{ color: 'var(--color-ink-muted)', opacity: 0.7 }}>{!myId && !isAdmin ? '到「成員名冊」輸入你的 PIN 碼（或側欄登入）後，就會看到你的旅程' : '點擊右下角的 + 按鈕開始你的冒險！'}</p>
+                <p className="text-sm mb-6" style={{ color: 'var(--color-ink-muted)' }}>{!myId && !isAdmin ? '到「成員名冊」輸入你的 PIN 碼（或側欄登入）後，就會看到你的旅程' : '點擊右下角的 + 按鈕開始你的冒險！'}</p>
               </div>
             ) : filteredTrips.map((trip) => {
               const status = getTripStatus(trip);
@@ -261,12 +261,12 @@ export default function HomePage() {
                     status.type === 'active' ? 'bg-[var(--color-primary)] shadow-[0_0_12px_rgba(29,158,117,0.5)]' : 'bg-[var(--color-ink)] group-hover:bg-[var(--color-primary)]'
                   }`} />
                   <div className={`card-hover bg-white border rounded-xl shadow-sm overflow-hidden ${
-                    status.type === 'active' ? 'border-[#9BDCC4] shadow-[0_4px_24px_rgba(29,158,117,0.10)]' : 'border-[var(--color-border-hairline)]'
+                    status.type === 'active' ? 'border-[var(--color-border-brand)] shadow-[0_4px_24px_rgba(29,158,117,0.10)]' : 'border-[var(--color-border-hairline)]'
                   }`}>
                     <div className="p-6">
                       <div className="flex justify-between items-start mb-3">
                         <Link href={`/trip/${trip.id}`} className="flex-1">
-                          <h2 className="text-xl font-black text-[var(--color-ink)] hover:text-[var(--color-primary-strong)] transition-colors uppercase italic tracking-tight">{trip.name}</h2>
+                          <h2 className="text-xl font-black text-[var(--color-ink)] hover:text-[var(--color-primary-strong)] transition-colors italic tracking-tight">{trip.name}</h2>
                         </Link>
                         <div className="flex gap-1.5 opacity-0 group-hover:opacity-100 transition-opacity duration-300">
                           <button onClick={() => openEditModal(trip)} className="w-8 h-8 rounded-xl flex items-center justify-center text-[var(--color-ink-muted)] hover:text-[var(--color-primary-strong)] hover:bg-[var(--color-primary-soft)] transition-all">
@@ -290,14 +290,14 @@ export default function HomePage() {
                         )}
                       </div>
 
-                      <p className="text-[10px] text-[var(--color-ink-muted)] font-bold tracking-widest uppercase mt-2">{trip.start_date} — {trip.end_date || 'ONGOING'}</p>
+                      <p className="text-xs text-[var(--color-ink-muted)] font-bold tracking-widest uppercase mt-2">{trip.start_date} — {trip.end_date || 'ONGOING'}</p>
                     </div>
                     <Link href={`/trip/${trip.id}`}>
-                      <div className="h-52 w-full bg-[#E8F3EE] border-t border-[var(--color-border-hairline)] overflow-hidden relative">
+                      <div className="h-52 w-full bg-[var(--color-border)] border-t border-[var(--color-border-hairline)] overflow-hidden relative">
                         <img src={trip.cover_url || ''} className="w-full h-full object-cover grayscale-[0.2] group-hover:grayscale-0 group-hover:scale-105 transition-all duration-700" />
                         <div className="absolute inset-0 bg-gradient-to-t from-black/20 via-transparent to-transparent group-hover:from-transparent transition-all duration-500" />
                         {status.type === 'active' && (
-                          <div className="absolute top-3 right-3 bg-[var(--color-primary)] text-white px-3 py-1 rounded-lg text-[10px] font-bold shadow-lg">
+                          <div className="absolute top-3 right-3 bg-[var(--color-primary)] text-white px-3 py-1 rounded-lg text-xs font-bold shadow-lg">
                             🔥 進行中
                           </div>
                         )}
@@ -319,16 +319,16 @@ export default function HomePage() {
         <form onSubmit={handleSaveTrip}>
           <div className="space-y-6">
             <div>
-              <label className="text-[9px] font-black text-[var(--color-ink-muted)] uppercase tracking-[0.2em] ml-1 mb-2 block">旅程名稱</label>
+              <label className="text-[11px] font-bold text-[var(--color-ink-muted)] tracking-normal ml-1 mb-2 block">旅程名稱</label>
               <input value={name} onChange={e => setName(e.target.value)} className="w-full bg-[var(--color-bg-page)] border-none p-4 rounded-xl outline-none font-bold focus:ring-2 focus:ring-[var(--color-primary)] transition-all" placeholder="2026 畢業環島" />
             </div>
             <div className="grid grid-cols-2 gap-4">
               <div>
-                <label className="text-[9px] font-black text-[var(--color-ink-muted)] uppercase tracking-[0.2em] ml-1 mb-2 block">開始日期</label>
+                <label className="text-[11px] font-bold text-[var(--color-ink-muted)] tracking-normal ml-1 mb-2 block">開始日期</label>
                 <input type="date" value={startDate} onChange={e => setStartDate(e.target.value)} className="w-full bg-[var(--color-bg-page)] border-none p-4 rounded-xl outline-none text-xs font-bold" />
               </div>
               <div>
-                <label className="text-[9px] font-black text-[var(--color-ink-muted)] uppercase tracking-[0.2em] ml-1 mb-2 block">結束日期</label>
+                <label className="text-[11px] font-bold text-[var(--color-ink-muted)] tracking-normal ml-1 mb-2 block">結束日期</label>
                 <input type="date" value={endDate} onChange={e => setEndDate(e.target.value)} className="w-full bg-[var(--color-bg-page)] border-none p-4 rounded-xl outline-none text-xs font-bold" />
               </div>
             </div>
@@ -336,15 +336,15 @@ export default function HomePage() {
             {/* 群組選擇 */}
             {groups.length > 0 && (
               <div>
-                <label className="text-[9px] font-black text-[var(--color-ink-muted)] uppercase tracking-[0.2em] ml-1 mb-2 block">所屬群組（可選）</label>
+                <label className="text-[11px] font-bold text-[var(--color-ink-muted)] tracking-normal ml-1 mb-2 block">所屬群組（可選）</label>
                 <div className="flex flex-wrap gap-2">
                   <button type="button" onClick={() => setSelectedGroupId(null)}
-                    className={`px-3 py-2 rounded-xl text-xs font-bold transition-all ${!selectedGroupId ? 'bg-[var(--color-primary)] text-white shadow-md' : 'bg-[#EEF1F0] text-[var(--color-ink-muted)]'}`}
+                    className={`px-3 py-2 rounded-xl text-xs font-bold transition-all ${!selectedGroupId ? 'bg-[var(--color-primary)] text-white shadow-md' : 'bg-[var(--color-surface-muted)] text-[var(--color-ink-muted)]'}`}
                   >不設群組</button>
                   {groups.map(g => (
                     <button key={g.id} type="button" onClick={() => setSelectedGroupId(g.id)}
                       className={`px-3 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-1 ${
-                        selectedGroupId === g.id ? 'text-white shadow-md' : 'bg-[#EEF1F0] text-[var(--color-ink-muted)]'
+                        selectedGroupId === g.id ? 'text-white shadow-md' : 'bg-[var(--color-surface-muted)] text-[var(--color-ink-muted)]'
                       }`}
                       style={selectedGroupId === g.id ? { backgroundColor: g.color } : {}}
                     >{g.icon} {g.name}</button>
@@ -354,20 +354,20 @@ export default function HomePage() {
             )}
 
             <div>
-              <label className="text-[9px] font-black text-[var(--color-ink-muted)] uppercase tracking-[0.2em] ml-1 mb-2 block">封面圖片</label>
+              <label className="text-[11px] font-bold text-[var(--color-ink-muted)] tracking-normal ml-1 mb-2 block">封面圖片</label>
               <div className="relative">
                 <input type="file" accept="image/*" onChange={handleFileUpload} className="hidden" id="file-upload" />
-                <label htmlFor="file-upload" className="w-full bg-[var(--color-bg-page)] border-2 border-dashed border-[#C4DED3] p-6 rounded-xl flex flex-col items-center justify-center cursor-pointer hover:bg-[var(--color-primary-soft)] hover:border-[var(--color-primary)] transition-all">
+                <label htmlFor="file-upload" className="w-full bg-[var(--color-bg-page)] border-2 border-dashed border-[var(--color-border-strong)] p-6 rounded-xl flex flex-col items-center justify-center cursor-pointer hover:bg-[var(--color-primary-soft)] hover:border-[var(--color-primary)] transition-all">
                   {isUploading ? <span className="text-xs animate-pulse font-bold text-[var(--color-primary-strong)]">UPLOADING...</span> :
                   coverUrl ? <img src={coverUrl} className="h-24 w-full object-cover rounded-2xl" /> :
-                  <div className="text-center"><span className="text-2xl block mb-2">📷</span><span className="text-[10px] text-[var(--color-ink-muted)] font-bold">點擊上傳封面照片</span></div>}
+                  <div className="text-center"><span className="text-2xl block mb-2">📷</span><span className="text-xs text-[var(--color-ink-muted)] font-bold">點擊上傳封面照片</span></div>}
                 </label>
               </div>
             </div>
           </div>
           <div className="flex gap-4 mt-10">
-            <button type="button" onClick={closeModal} className="flex-1 py-4 bg-[#EEF1F0] text-[var(--color-ink)] rounded-xl font-black text-xs hover:bg-[#E1E7E4] transition-colors">CANCEL</button>
-            <button type="submit" className="flex-1 py-4 bg-[var(--color-primary)] text-white rounded-xl font-black text-xs shadow-lg active:scale-95 transition-all hover:bg-[var(--color-primary-strong)]">{editingId ? 'SAVE CHANGES' : 'CREATE ARCHIVE'}</button>
+            <button type="button" onClick={closeModal} className="flex-1 py-4 bg-[var(--color-surface-muted)] text-[var(--color-ink)] rounded-xl font-bold text-xs hover:bg-[var(--color-surface-hover)] transition-colors">CANCEL</button>
+            <button type="submit" className="flex-1 py-4 bg-[var(--color-primary)] text-white rounded-xl font-bold text-xs shadow-lg active:scale-95 transition-all hover:bg-[var(--color-primary-strong)]">{editingId ? 'SAVE CHANGES' : 'CREATE ARCHIVE'}</button>
           </div>
         </form>
       </Modal>

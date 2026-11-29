@@ -31,7 +31,7 @@ export default function Sidebar({ isOpen, onClose, currentPage }: SidebarProps) 
               <X className="w-4 h-4" />
             </button>
           </div>
-          <p className="text-[9px] font-bold uppercase tracking-[0.3em]" style={{ color: 'var(--color-ink-muted)', opacity: 0.6 }}>Navigation System</p>
+          <p className="text-[11px] font-bold uppercase tracking-[0.3em]" style={{ color: 'var(--color-ink-muted)' }}>Navigation System</p>
         </div>
 
         <nav className="flex-1 px-4 space-y-1 overflow-y-auto">
@@ -45,7 +45,7 @@ export default function Sidebar({ isOpen, onClose, currentPage }: SidebarProps) 
 
           {tripId && (
             <div className="mt-4 pt-4 border-t border-gray-100 space-y-1">
-              <p className="text-[9px] font-bold text-gray-300 uppercase tracking-[0.2em] mb-3 px-4">CURRENT TRIP</p>
+              <p className="text-[11px] font-bold text-[var(--color-ink-muted)] uppercase tracking-[0.2em] mb-3 px-4">CURRENT TRIP</p>
               <NavLink href={`/trip/${tripId}`} onClick={onClose} icon={<Map className="w-5 h-5" />} label="行程細節" sub="Itinerary" active={currentPage === 'itinerary'} color="blue" />
               <NavLink href={`/trip/${tripId}/plan`} onClick={onClose} icon={<LayoutDashboard className="w-5 h-5" />} label="行程規劃" sub="Planning Mode" active={currentPage === 'plan'} color="indigo" />
               <NavLink href={`/trip/${tripId}/memo`} onClick={onClose} icon={<FileText className="w-5 h-5" />} label="注意事項" sub="Memo" active={currentPage === 'memo'} color="rose" />
@@ -61,8 +61,8 @@ export default function Sidebar({ isOpen, onClose, currentPage }: SidebarProps) 
         </div>
 
         <div className="p-6 pt-3 border-t border-gray-100">
-          <p className="text-[9px] font-bold uppercase tracking-widest" style={{ color: 'var(--color-ink-muted)', opacity: 0.7 }}>Trip Record App</p>
-          <p className="text-[8px] font-mono mt-1" style={{ color: 'var(--color-ink-muted)', opacity: 0.45 }}>v0.4.0 — Lagoon Teal</p>
+          <p className="text-[11px] font-bold uppercase tracking-widest" style={{ color: 'var(--color-ink-muted)' }}>Trip Record App</p>
+          <p className="text-[11px] font-mono mt-1" style={{ color: 'var(--color-ink-muted)' }}>v0.4.0 — Lagoon Teal</p>
         </div>
       </div>
     </>
@@ -85,7 +85,7 @@ function NavLink({ href, onClick, icon, label, sub, active }: {
       <span className="flex-shrink-0 group-hover:scale-110 transition-transform">{icon}</span>
       <div>
         <span className="text-sm font-bold block">{label}</span>
-        <span className="text-[9px] opacity-50 font-medium">{sub}</span>
+        <span className="text-[11px] font-medium">{sub}</span>
       </div>
     </Link>
   );

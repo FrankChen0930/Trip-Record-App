@@ -48,7 +48,7 @@ export default function PlaceLocateField({ query, value, onChange }: PlaceLocate
 
   if (value) {
     return (
-      <div className="flex items-center justify-between bg-[#E4F5EE] p-3 rounded-xl border border-[#C4DED3]">
+      <div className="flex items-center justify-between bg-[var(--color-surface-tinted)] p-3 rounded-xl border border-[var(--color-border-strong)]">
         <span className="flex items-center gap-1.5 text-xs font-bold text-[var(--color-primary-strong)] min-w-0">
           <MapPin className="w-4 h-4 flex-shrink-0" />
           <span className="truncate">已定位{value.name ? `：${value.name}` : ''}</span>
@@ -72,27 +72,27 @@ export default function PlaceLocateField({ query, value, onChange }: PlaceLocate
         用 Google 定位「{query.trim() || '地點'}」（供地圖顯示）
       </button>
 
-      {error && <p className="text-[10px] text-red-500 font-bold px-1">{error}</p>}
+      {error && <p className="text-xs text-red-700 font-bold px-1">{error}</p>}
 
       {results && (
         <div className="space-y-1.5 bg-[var(--color-bg-page)] p-2 rounded-xl border border-[var(--color-border-hairline)] max-h-48 overflow-y-auto custom-scrollbar">
-          {results.length === 0 && <p className="text-[10px] text-[var(--color-ink-muted)] font-bold p-2">找不到結果</p>}
+          {results.length === 0 && <p className="text-xs text-[var(--color-ink-muted)] font-bold p-2">找不到結果</p>}
           {results.map((p) => (
             <button
               key={p.placeId}
               type="button"
               onClick={() => pick(p)}
-              className="w-full text-left p-2.5 bg-white rounded-lg border border-[var(--color-border-hairline)] hover:border-[#9BDCC4] hover:shadow-sm transition-all"
+              className="w-full text-left p-2.5 bg-white rounded-lg border border-[var(--color-border-hairline)] hover:border-[var(--color-border-brand)] hover:shadow-sm transition-all"
             >
               <div className="text-xs font-bold text-[var(--color-ink)] flex items-center gap-1.5">
                 {p.name}
                 {p.rating != null && (
-                  <span className="flex items-center gap-0.5 text-[10px] text-amber-600 font-bold">
+                  <span className="flex items-center gap-0.5 text-xs text-amber-700 font-bold">
                     <Star className="w-3 h-3 fill-amber-400 text-amber-400" />{p.rating}
                   </span>
                 )}
               </div>
-              <div className="text-[10px] text-[var(--color-ink-muted)] mt-0.5 line-clamp-1">{p.address}</div>
+              <div className="text-xs text-[var(--color-ink-muted)] mt-0.5 line-clamp-1">{p.address}</div>
             </button>
           ))}
         </div>

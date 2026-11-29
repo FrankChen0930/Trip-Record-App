@@ -40,7 +40,7 @@ export default function DayRouteMap({ items }: { items: ItineraryItem[] }) {
       <TripMap points={points} route={route} fitKey={fitKey} className="w-full h-full" />
       <div className="absolute top-3 left-3 z-[500] flex items-center gap-1.5 bg-white/90 backdrop-blur px-3 py-1.5 rounded-xl shadow-sm border border-[var(--color-border-hairline)]">
         <MapPin className="w-3.5 h-3.5 text-[var(--color-primary)]" />
-        <span className="text-[10px] font-black text-[var(--color-ink)] tracking-widest">當日路線・{points.length} 個定位點</span>
+        <span className="text-xs font-bold text-[var(--color-ink)] tracking-normal">當日路線・{points.length} 個定位點</span>
       </div>
     </div>
   );

@@ -98,8 +98,8 @@ export default function MembersPage() {
         {!myId ? (
           <div className="hero-gradient text-white p-8 rounded-[2rem] relative overflow-hidden">
             <div className="relative z-10">
-              <h2 className="text-sm font-bold mb-2 uppercase tracking-widest text-white/60">身分驗證</h2>
-              <p className="text-xs text-white/40 mb-6">請輸入你的 4 位數 PIN 碼以同步個人資料</p>
+              <h2 className="text-sm font-bold mb-2 tracking-normal text-white">身分驗證</h2>
+              <p className="text-xs text-white mb-6">請輸入你的 4 位數 PIN 碼以同步個人資料</p>
               <input
                 type="password" placeholder="• • • •" value={pinInput} onChange={e => setPinInput(e.target.value)}
                 className="w-full bg-white/10 border border-white/10 p-4 mb-6 text-center text-3xl tracking-[1em] outline-none rounded-2xl backdrop-blur-sm text-white placeholder:text-white/20 focus:border-white/30 transition-all"
@@ -111,7 +111,7 @@ export default function MembersPage() {
         ) : (
           <div className="flex justify-between items-end bg-white p-6 rounded-xl shadow-sm border border-[var(--color-border-hairline)]">
             <div>
-              <p className="text-[10px] text-[var(--color-primary-strong)] font-bold uppercase tracking-widest mb-1">✓ Authenticated</p>
+              <p className="text-xs text-[var(--color-primary-strong)] font-bold uppercase tracking-widest mb-1">✓ Authenticated</p>
               <h2 className="text-2xl font-black">{currentUser?.nickname}</h2>
               <p className="text-xs text-[var(--color-ink-muted)] mt-0.5">{currentUser?.real_name}</p>
             </div>
@@ -121,7 +121,7 @@ export default function MembersPage() {
 
         {/* 成員列表 */}
         <div className="relative">
-          <div className="absolute left-2 top-0 bottom-0 w-[1px] bg-[#D8EBE3] z-0" />
+          <div className="absolute left-2 top-0 bottom-0 w-[1px] bg-[var(--color-border)] z-0" />
 
           {loading ? <MemberSkeleton /> : (
             <div className="space-y-6">
@@ -135,24 +135,24 @@ export default function MembersPage() {
                 <div key={m.id} className="relative pl-10 group">
                   <div className={`absolute left-0 top-6 -translate-x-1/2 w-3.5 h-3.5 rounded-full border-[3px] border-[var(--color-bg-page)] z-10 transition-all duration-300 group-hover:scale-125 ${m.id === myId ? 'bg-[var(--color-primary)]' : 'bg-[var(--color-ink)]'}`} />
 
-                  <div className="bg-white border border-[var(--color-border-hairline)] p-5 rounded-xl shadow-sm hover:shadow-md hover:border-[#C4DED3] transition-all card-hover flex justify-between items-center">
+                  <div className="bg-white border border-[var(--color-border-hairline)] p-5 rounded-xl shadow-sm hover:shadow-md hover:border-[var(--color-border-strong)] transition-all card-hover flex justify-between items-center">
                     <div className="grid grid-cols-2 gap-6">
                       <div>
-                        <p className="text-[10px] text-[var(--color-ink-muted)] font-bold uppercase mb-1">暱稱</p>
+                        <p className="text-xs text-[var(--color-ink-muted)] font-bold mb-1">暱稱</p>
                         <p className="font-bold text-[var(--color-ink)]">{m.nickname}</p>
                       </div>
                       <div>
-                        <p className="text-[10px] text-[var(--color-ink-muted)] font-bold uppercase mb-1">姓名</p>
+                        <p className="text-xs text-[var(--color-ink-muted)] font-bold mb-1">姓名</p>
                         <p className="text-[var(--color-ink-muted)] text-sm">{m.real_name}</p>
                       </div>
                     </div>
 
                     <div className="flex items-center gap-3">
-                      {m.role === 'admin' && <span className="text-[9px] font-bold text-amber-600 bg-amber-50 px-2.5 py-1 rounded-lg">管理員</span>}
-                      {m.id === myId && <span className="text-[9px] font-bold text-[var(--color-primary-strong)] bg-[var(--color-primary-soft)] px-2.5 py-1 rounded-lg">是我</span>}
+                      {m.role === 'admin' && <span className="text-[11px] font-bold text-amber-600 bg-amber-50 px-2.5 py-1 rounded-lg">管理員</span>}
+                      {m.id === myId && <span className="text-[11px] font-bold text-[var(--color-primary-strong)] bg-[var(--color-primary-soft)] px-2.5 py-1 rounded-lg">是我</span>}
                       {/* 刪除限管理員；鈕常駐（行動裝置沒有 hover） */}
                       {isAdmin && m.id !== myId && (
-                        <button onClick={() => handleDelete(m.id, m.nickname)} className="w-8 h-8 rounded-xl flex items-center justify-center text-[#C4CFC9] hover:text-red-400 hover:bg-red-50 transition-all">✕</button>
+                        <button onClick={() => handleDelete(m.id, m.nickname)} className="w-8 h-8 rounded-xl flex items-center justify-center text-[var(--color-ink-subtle)] hover:text-red-400 hover:bg-red-50 transition-all">✕</button>
                       )}
                     </div>
                   </div>
@@ -166,7 +166,7 @@ export default function MembersPage() {
         {isAdmin && (
           <button
             onClick={() => setAddModalOpen(true)}
-            className="w-full border-2 border-dashed border-[#C4DED3] py-4 rounded-xl text-sm text-[var(--color-ink-muted)] hover:bg-[var(--color-primary-soft)] hover:border-[var(--color-primary)] hover:text-[var(--color-primary-strong)] transition-all font-medium"
+            className="w-full border-2 border-dashed border-[var(--color-border-strong)] py-4 rounded-xl text-sm text-[var(--color-ink-muted)] hover:bg-[var(--color-primary-soft)] hover:border-[var(--color-primary)] hover:text-[var(--color-primary-strong)] transition-all font-medium"
           >
             + 新增成員
           </button>
@@ -199,7 +199,7 @@ export default function MembersPage() {
                       <button
                         key={g.id} type="button"
                         onClick={() => setNewGroupIds(prev => selected ? prev.filter(id => id !== g.id) : [...prev, g.id])}
-                        className={`px-3 py-2 rounded-xl text-xs font-bold transition-all ${selected ? 'text-white shadow-md scale-105' : 'bg-[#EEF1F0] text-[var(--color-ink-muted)] hover:bg-[#E1E7E4]'}`}
+                        className={`px-3 py-2 rounded-xl text-xs font-bold transition-all ${selected ? 'text-white shadow-md scale-105' : 'bg-[var(--color-surface-muted)] text-[var(--color-ink-muted)] hover:bg-[var(--color-surface-hover)]'}`}
                         style={selected ? { backgroundColor: g.color } : {}}
                       >
                         {g.icon} {g.name}
@@ -211,7 +211,7 @@ export default function MembersPage() {
             )}
           </div>
           <div className="flex gap-3 mt-10">
-            <button type="button" onClick={() => setAddModalOpen(false)} className="flex-1 py-4 bg-[#EEF1F0] text-[var(--color-ink)] rounded-xl font-bold hover:bg-[#E1E7E4] transition-colors">取消</button>
+            <button type="button" onClick={() => setAddModalOpen(false)} className="flex-1 py-4 bg-[var(--color-surface-muted)] text-[var(--color-ink)] rounded-xl font-bold hover:bg-[var(--color-surface-hover)] transition-colors">取消</button>
             <button type="submit" className="flex-1 py-4 bg-[var(--color-primary)] text-white rounded-xl font-bold active:scale-95 transition-all hover:bg-[var(--color-primary-strong)]">建立檔案</button>
           </div>
         </form>

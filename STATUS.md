@@ -8,6 +8,55 @@
 
 ---
 
+## 2026-11-29 — Batch 1 穩定性修正 + Batch 2 縮圖與 API 保護
+
+**Batch 1（本機工作樹，尚未提交）**：
+- memo 改為每筆 debounce 自動儲存、同筆寫入序列化；核取立即送出，隱藏／卸載 flush，重抓前等待 flush。
+  本次另修正受控輸入：onChange 同步寫入草稿快取及 revision，再入列網路儲存，避免編輯中段時游標跳動。
+  儲存失敗有 toast、revision 保護的樂觀回復，舊失敗不覆蓋較新草稿。
+- 刪除／新增失敗補上樂觀回復與補償清理（包含照片 DB insert 失敗後清理已上傳物件）；
+  照片先刪 DB row，再盡力清理 R2。
+- expenses／itinerary Realtime 訂閱限定 trip；票券狀態查詢限定旅程，減少跨旅程干擾。
+- 新增 error／global-error／not-found 頁；AuthBridge 補強錯誤處理。
+
+**Batch 2（本次）**：
+- 不改 DB schema。縮圖 key：`trips/{tripId}/day{N}/{id}_thumb.webp`，由原圖 key 去副檔名後加 `_thumb.webp`。
+  新照片另產生長邊 480px、WebP q0.75 縮圖；縮圖失敗只警告，照片網格回退原圖一次。
+  Lightbox 維持原圖，影片不變；刪除／上傳補償清理一併盡力清理縮圖。
+- 全部七支 API 加 Origin／Referer 同 host 檢查；可選 `ALLOWED_ORIGINS`（逗號分隔完整來源，例如
+  `https://example.com,http://localhost:3000`），開發環境允許 localhost。
+  缺少／不符來源回 403；PWA share target 仍為 GET `/places` 頁面導航，不受 API guard 影響。
+- presign 先以 server anon client 確認旅程存在（不存在回 404）；DELETE 嚴格檢查物件 key，
+  原圖或縮圖對應原圖仍被 `trip_photos.storage_path` 引用時回 409，查詢失敗不刪除。
+- `scripts/backfill-thumbs.mjs` 由使用者自行執行：先 `npm run backfill:thumbs`（預設 dry-run，僅清單／HEAD），
+  確認後 `npm run backfill:thumbs -- --apply` 才補上缺少縮圖。並行上限 4，sharp 僅離線腳本動態載入。
+  **本次未執行腳本、未存取遠端資料、未跑 migrations、未部署或提交。**
+- API 真正身分驗證仍等待 **P2b**；此批沒有新增登入要求，也沒有啟用 RLS。
+- 本機驗證：typecheck 通過；npm test 全部測試檔通過（逐案例模式共 18 項）。
+  ESLint 37 errors／17 warnings 皆既有問題，本次修改無新增；build 受環境連線限制，
+  無法從 Google Fonts 下載 Geist／Geist Mono，尚未完成建置驗證。
+
+---
+
+## 2026-11-29 — Batch 3 視覺基礎
+
+- 加入 Noto Sans TC（400／500／700／900、swap、不預載），Geist 優先處理拉丁字，
+  繁中依序使用 Noto Sans TC／PingFang TC／Microsoft JhengHei；保留 Geist Mono，body 行高 1.6。
+- 8／9px 升至 11px，10px 升至 12px；規劃頁固定格線的日期與時間欄保留兩處 10px，
+  格內標題及時間徽章保留 11px。移除中文大寫與過寬字距，小字最粗字重降為 bold。
+- v2 token 為唯一來源；舊背景、文字與圓角名稱改為相容別名，維持原本圓角尺寸。
+  新增邊框、裝飾淡色、次要表面與 hover token，替換重複硬編碼色值；刪除確認無引用的舊 token。
+- 次要文字色調整為 `#62736D`：白底約 5.01:1、頁面底約 4.72:1；加深過淡的實際文字並移除其透明度。
+  交通／行程分類／欠款紅／自訂分帳橙保留各自色相；地圖 marker 色及獨立 global-error 備援色保留。
+- 指定 grep 統計（含目錄內文件）：8px 5→0、9px 54→0、10px 97→2、11px 12→71、13px 1→1；
+  六碼色值 219→58（純 TS／TSX／CSS 為 217→56）；uppercase 62→14、tracking-widest 35→9、font-black 84→27。
+- 本機驗證：typecheck 通過；npm test 5 個測試檔皆通過；指定 ESLint 維持 37 errors／17 warnings，
+  比對規則與診斷後無新增問題；Tailwind／PostCSS 編譯通過。
+  build 僅因無法連線 Google Fonts 下載 Geist／Geist Mono／Noto Sans TC 失敗，尚未完成正式建置與手機畫面驗證。
+- 保留 Batch 1–2 工作樹，未新增套件、未提交／推送、未操作遠端服務，未修改代理設定目錄。
+
+---
+
 ## 專案一句話
 
 環島旅行記錄 Web App（`my-trip-app`）。正在做「前端 + 架構重構 + 功能擴充」。

@@ -215,7 +215,7 @@ export default function PlanMapPanel({ tripId, itinerary, bucketList, locateTarg
           <button
             key={k.key}
             onClick={() => explore(k.key)}
-            className={`px-2.5 py-2 rounded-xl text-xs font-black shadow-md transition-all flex items-center gap-1 border ${
+            className={`px-2.5 py-2 rounded-xl text-xs font-bold shadow-md transition-all flex items-center gap-1 border ${
               nearbyReq && kind === k.key
                 ? 'bg-orange-500 text-white border-orange-500'
                 : 'bg-white/95 backdrop-blur text-[var(--color-ink-muted)] border-[var(--color-border-hairline)] hover:text-orange-600'
@@ -230,7 +230,7 @@ export default function PlanMapPanel({ tripId, itinerary, bucketList, locateTarg
       {/* 補定位模式橫幅 */}
       {locateTarget && (
         <div className="absolute top-16 left-3 z-[1000] flex items-center gap-2 bg-amber-50/95 backdrop-blur border border-amber-200 rounded-xl px-3 py-2 shadow-md w-[min(360px,calc(100%-24px))]">
-          <span className="flex-1 text-[11px] font-black text-amber-700 truncate">定位模式：為「{locateTarget.title}」選位置</span>
+          <span className="flex-1 text-[11px] font-bold text-amber-700 truncate">定位模式：為「{locateTarget.title}」選位置</span>
           <button onClick={clearResults} className="p-0.5 text-amber-500 hover:text-amber-700" title="取消定位">
             <X className="w-3.5 h-3.5" />
           </button>
@@ -241,7 +241,7 @@ export default function PlanMapPanel({ tripId, itinerary, bucketList, locateTarg
       {hasResults && (
         <div className={`absolute left-3 ${locateTarget ? 'top-28' : 'top-16'} bottom-3 z-[1000] w-[min(300px,calc(100%-24px))] flex flex-col`}>
           <div className="flex items-center justify-between bg-white/95 backdrop-blur rounded-t-xl border border-b-0 border-[var(--color-border-hairline)] px-3 py-2 shadow-md">
-            <span className="text-[10px] font-black uppercase tracking-widest" style={{ color: activeColor }}>
+            <span className="text-xs font-bold tracking-normal" style={{ color: activeColor }}>
               {searchReq ? '搜尋結果' : `附近${NEARBY_KINDS.find((k) => k.key === kind)?.label}`}
               {loadingResults ? '（查詢中…）' : `（${activeResults.length}）`}
             </span>

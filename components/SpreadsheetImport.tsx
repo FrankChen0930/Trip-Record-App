@@ -365,23 +365,23 @@ export default function SpreadsheetImport({ tripId, tripInfo, onImportComplete, 
           <div className="mb-6">
             <span className="text-5xl block mb-4">📊</span>
             <h3 className="font-bold text-lg mb-1">匯入試算表行程</h3>
-            <p className="text-xs text-gray-400">支援 .xlsx, .xls, .csv</p>
+            <p className="text-xs text-[var(--color-ink-muted)]">支援 .xlsx, .xls, .csv</p>
           </div>
 
           <div className="bg-gray-50 rounded-2xl p-5 mb-6 text-left">
-            <p className="text-[10px] font-bold text-gray-400 uppercase tracking-widest mb-3">支援兩種格式</p>
+            <p className="text-xs font-bold text-[var(--color-ink-muted)] tracking-normal mb-3">支援兩種格式</p>
             <div className="space-y-3">
               <div className="bg-white p-3 rounded-xl border border-gray-100">
                 <p className="text-xs font-bold mb-1">📐 橫向格式（推薦）</p>
-                <p className="text-[10px] text-gray-400">每天佔 3 欄（時間、行程、備註），天數從左到右排列</p>
+                <p className="text-xs text-[var(--color-ink-muted)]">每天佔 3 欄（時間、行程、備註），天數從左到右排列</p>
                 <div className="flex gap-1 mt-2">
-                  <span className="text-[8px] bg-[var(--color-primary-soft)] text-[var(--color-primary-strong)] px-2 py-0.5 rounded">第一天|時間|行程|備註</span>
-                  <span className="text-[8px] bg-[var(--color-primary-soft)] text-[var(--color-primary-strong)] px-2 py-0.5 rounded">第二天|時間|行程|備註</span>
+                  <span className="text-[11px] bg-[var(--color-primary-soft)] text-[var(--color-primary-strong)] px-2 py-0.5 rounded">第一天|時間|行程|備註</span>
+                  <span className="text-[11px] bg-[var(--color-primary-soft)] text-[var(--color-primary-strong)] px-2 py-0.5 rounded">第二天|時間|行程|備註</span>
                 </div>
               </div>
               <div className="bg-white p-3 rounded-xl border border-gray-100">
                 <p className="text-xs font-bold mb-1">📋 縱向格式</p>
-                <p className="text-[10px] text-gray-400">每行一筆行程，欄位有天數、時間、地點等</p>
+                <p className="text-xs text-[var(--color-ink-muted)]">每行一筆行程，欄位有天數、時間、地點等</p>
               </div>
             </div>
           </div>
@@ -398,7 +398,7 @@ export default function SpreadsheetImport({ tripId, tripInfo, onImportComplete, 
           <div className="flex items-center justify-between mb-4">
             <div>
               <h3 className="font-bold">預覽匯入內容</h3>
-              <p className="text-[10px] text-gray-400">
+              <p className="text-xs text-[var(--color-ink-muted)]">
                 {file?.name} · {parsedRows.length} 筆 · {detectedFormat === 'horizontal' ? '橫向格式' : '縱向格式'}
               </p>
             </div>
@@ -406,21 +406,21 @@ export default function SpreadsheetImport({ tripId, tripInfo, onImportComplete, 
           </div>
 
           <div className="bg-amber-50 rounded-xl p-3 mb-4 border border-amber-100">
-            <p className="text-[10px] text-amber-700 font-bold">💡 可以點 ✕ 移除不要的行程，再確認匯入</p>
+            <p className="text-xs text-amber-700 font-bold">💡 可以點 ✕ 移除不要的行程，再確認匯入</p>
           </div>
 
           <div className="max-h-[400px] overflow-y-auto space-y-4 pr-1">
             {Object.entries(dayGroups).sort(([a], [b]) => Number(a) - Number(b)).map(([day, items]) => (
               <div key={day}>
-                <div className="text-[10px] font-bold text-gray-400 uppercase tracking-widest mb-2 sticky top-0 bg-white py-1 z-10">Day {day} · {items.length} 筆</div>
+                <div className="text-xs font-bold text-[var(--color-ink-muted)] tracking-normal mb-2 sticky top-0 bg-white py-1 z-10">Day {day} · {items.length} 筆</div>
                 <div className="space-y-1">
                   {items.map((item) => (
                     <div key={item._index} className="flex items-center gap-2 bg-gray-50 p-3 rounded-xl text-xs group">
-                      <span className="font-mono text-gray-400 w-12 shrink-0">{item.start_time || '--:--'}</span>
+                      <span className="font-mono text-[var(--color-ink-muted)] w-12 shrink-0">{item.start_time || '--:--'}</span>
                       <span className="font-bold text-[var(--color-ink)] flex-1 truncate">{item.location}</span>
-                      {item.note && <span className="text-[9px] text-gray-300 max-w-[80px] truncate">{item.note}</span>}
-                      <span className="text-[9px] text-gray-400 shrink-0">{item.transport_type}</span>
-                      <button onClick={() => removeRow(item._index)} className="text-gray-300 hover:text-red-500 opacity-0 group-hover:opacity-100 transition-all shrink-0">✕</button>
+                      {item.note && <span className="text-[11px] text-[var(--color-ink-muted)] max-w-[80px] truncate">{item.note}</span>}
+                      <span className="text-[11px] text-[var(--color-ink-muted)] shrink-0">{item.transport_type}</span>
+                      <button onClick={() => removeRow(item._index)} className="text-[var(--color-ink-muted)] hover:text-red-500 opacity-0 group-hover:opacity-100 transition-all shrink-0">✕</button>
                     </div>
                   ))}
                 </div>
@@ -441,7 +441,7 @@ export default function SpreadsheetImport({ tripId, tripInfo, onImportComplete, 
         <div className="text-center py-12">
           <span className="text-5xl block mb-4 animate-bounce">📊</span>
           <p className="font-bold text-gray-600 animate-pulse">正在匯入行程...</p>
-          <p className="text-xs text-gray-400 mt-2">{parsedRows.length} 筆資料寫入中</p>
+          <p className="text-xs text-[var(--color-ink-muted)] mt-2">{parsedRows.length} 筆資料寫入中</p>
         </div>
       )}
     </div>
