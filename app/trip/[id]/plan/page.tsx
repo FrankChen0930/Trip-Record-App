@@ -232,6 +232,7 @@ export default function PlanPage() {
       min={panels.limits[panel].min * (panel === 'map' ? 100 : 1)}
       max={panels.limits[panel].max * (panel === 'map' ? 100 : 1)}
       step={panel === 'bucket' ? panels.width * 0.02 : 2}
+      invert={panel === 'bucket'}
       unitsPerPixel={panel === 'map' ? 100 / panels.width : panel === 'bucket' ? -1 : 100 / (typeof window === 'undefined' ? 800 : window.innerHeight)}
       onChange={value => panels.change(panel, panel === 'map' ? value / 100 : value)}
       onReset={() => panels.reset(panel)}

@@ -25,11 +25,12 @@ export function clampDesktop(sizes: Pick<PanelSizes, 'map' | 'bucket'>, width: n
   return { bucket, map: clamp(sizes.map, 0.25, desktopBounds(width, bucket, 0.25).map.max) };
 }
 
-export function stepSize(value: number, key: string, min: number, max: number, step: number) {
+export function stepSize(value: number, key: string, min: number, max: number, step: number, invert = false) {
   if (key === 'Home') return min;
   if (key === 'End') return max;
-  if (key === 'ArrowLeft' || key === 'ArrowUp') return clamp(value - step, min, max);
-  if (key === 'ArrowRight' || key === 'ArrowDown') return clamp(value + step, min, max);
+  const delta = invert ? -step : step;
+  if (key === 'ArrowLeft' || key === 'ArrowUp') return clamp(value - delta, min, max);
+  if (key === 'ArrowRight' || key === 'ArrowDown') return clamp(value + delta, min, max);
   return null;
 }
 

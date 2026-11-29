@@ -36,3 +36,13 @@ test('儲存值驗證、損壞 JSON 及非有限值回復預設', () => {
   assert.deepEqual(readPanelSizes('{"map":null,"bucket":"300","mobile":999}'), { map: 2 / 3, bucket: 256, mobile: 70 });
   assert.deepEqual(readPanelSizes('{"map":0.5,"bucket":300,"mobile":30}'), { map: 0.5, bucket: 300, mobile: 30 });
 });
+
+test('備選池方向鍵隨分隔線移動，Home / End 仍取尺寸最小／最大值', () => {
+  assert.equal(stepSize(256, 'ArrowLeft', 200, 420, 24, true), 280);
+  assert.equal(stepSize(256, 'ArrowRight', 200, 420, 24, true), 232);
+  assert.equal(stepSize(410, 'ArrowLeft', 200, 420, 24, true), 420);
+  assert.equal(stepSize(210, 'ArrowRight', 200, 420, 24, true), 200);
+  assert.equal(stepSize(256, 'Home', 200, 420, 24, true), 200);
+  assert.equal(stepSize(256, 'End', 200, 420, 24, true), 420);
+  assert.equal(stepSize(256, 'Tab', 200, 420, 24, true), null);
+});

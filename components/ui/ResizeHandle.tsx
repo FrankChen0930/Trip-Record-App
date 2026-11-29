@@ -11,12 +11,14 @@ interface ResizeHandleProps {
   max: number;
   step: number;
   unitsPerPixel: number;
+  /** Reverse arrow-key size changes for a panel after the divider. */
+  invert?: boolean;
   onChange: (value: number) => void;
   onReset: () => void;
   className?: string;
 }
 
-export default function ResizeHandle({ orientation, label, value, min, max, step, unitsPerPixel, onChange, onReset, className = '' }: ResizeHandleProps) {
+export default function ResizeHandle({ orientation, label, value, min, max, step, unitsPerPixel, invert = false, onChange, onReset, className = '' }: ResizeHandleProps) {
   const vertical = orientation === 'vertical';
   const drag = useRef<{ id: number; position: number; value: number } | null>(null);
   const restore = useRef<(() => void) | null>(null);
@@ -84,7 +86,7 @@ export default function ResizeHandle({ orientation, label, value, min, max, step
         if (![...arrows, 'Home', 'End'].includes(event.key)) return;
         event.preventDefault();
         event.stopPropagation();
-        const next = stepSize(value, event.key, min, max, step);
+        const next = stepSize(value, event.key, min, max, step, invert);
         if (next !== null) onChange(next);
       }}
     >
