@@ -24,7 +24,7 @@ const SOURCE_META: Record<WishSourceType, { label: string; badge: string }> = {
   youtube: { label: 'YT 看到', badge: 'bg-red-100 text-red-700' },
   friend: { label: '朋友推薦', badge: 'bg-blue-100 text-blue-700' },
   visited: { label: '去過想再去', badge: 'bg-emerald-100 text-emerald-700' },
-  other: { label: '其他', badge: 'bg-gray-100 text-gray-600' },
+  other: { label: '其他', badge: 'bg-[var(--color-surface-hover)] text-[var(--color-ink-muted)]' },
 };
 
 const STATUS_META: Record<WishDisplayStatus, { label: string; badge: string; marker: string } | null> = {
@@ -175,11 +175,11 @@ export default function PlacesPage() {
   );
 
   return (
-    <div className="min-h-screen font-sans" style={{ background: 'var(--color-bg-page)', color: 'var(--color-ink)' }}>
+    <div className="min-h-screen font-sans" style={{ background: 'transparent', color: 'var(--color-ink)' }}>
       <Sidebar isOpen={isSidebarOpen} onClose={() => setSidebarOpen(false)} currentPage="places" />
 
       {/* Header */}
-      <div className="sticky top-0 z-[50] bg-white/90 backdrop-blur-md border-b border-[var(--color-border-hairline)] px-4 py-3 flex items-center gap-3">
+      <div className="sticky top-0 z-[50] bg-surface/90 backdrop-blur-md border-b border-[var(--color-border-hairline)] px-4 py-3 flex items-center gap-3">
         <button onClick={() => setSidebarOpen(true)} className="p-2 rounded-xl text-[var(--color-ink-muted)] hover:bg-[var(--color-primary-soft)] transition-colors">
           <Menu className="w-5 h-5" />
         </button>
@@ -190,7 +190,7 @@ export default function PlacesPage() {
             <p className="text-[11px] font-bold text-[var(--color-ink-muted)] tracking-normal mt-0.5">Wish Places・{places.length} 個地點</p>
           </div>
         </div>
-        <button onClick={openAdd} className="ml-auto flex items-center gap-1 px-4 py-2 bg-[var(--color-primary)] text-white rounded-xl font-bold text-xs shadow-sm hover:bg-[var(--color-primary-strong)] active:scale-95 transition-all">
+        <button onClick={openAdd} className="ml-auto flex items-center gap-1 px-4 py-2 bg-[var(--color-primary)] text-on-primary rounded-xl font-bold text-xs shadow-sm hover:bg-[var(--color-primary-strong)] active:scale-95 transition-all">
           <Plus className="w-4 h-4" /> 新增地點
         </button>
       </div>
@@ -198,7 +198,7 @@ export default function PlacesPage() {
       <div className="max-w-5xl mx-auto px-4 pb-24">
         {/* 地圖 */}
         {mapPoints.length > 0 && (
-          <div className="relative isolate mt-4 rounded-xl overflow-hidden border border-[var(--color-border-hairline)] shadow-[0_8px_30px_rgba(15,110,86,0.06)] h-[300px] bg-white">
+          <div className="relative isolate mt-4 rounded-xl overflow-hidden border border-[var(--color-border-hairline)] shadow-[0_8px_30px_var(--color-shadow)] h-[300px] bg-surface">
             <TripMap points={mapPoints} fitKey={mapPoints.map((p) => p.id).join('|')} focus={focus} className="w-full h-full" />
           </div>
         )}
@@ -207,14 +207,14 @@ export default function PlacesPage() {
         <div className="flex flex-wrap items-center gap-1.5 mt-4">
           {([['all', '全部'], ['instagram', 'IG'], ['youtube', 'YT'], ['friend', '朋友推薦'], ['visited', '去過想再去'], ['other', '其他']] as [SourceFilter, string][]).map(([key, label]) => (
             <button key={key} onClick={() => setSourceFilter(key)}
-              className={`px-3 py-1.5 rounded-pill text-[11px] font-bold rounded-full transition-all ${sourceFilter === key ? 'bg-[var(--color-primary)] text-white shadow-sm' : 'bg-white text-[var(--color-ink-muted)] border border-[var(--color-border-hairline)] hover:border-[var(--color-border-brand)]'}`}>
+              className={`px-3 py-1.5 rounded-pill text-[11px] font-bold rounded-full transition-all ${sourceFilter === key ? 'bg-[var(--color-primary)] text-on-primary shadow-sm' : 'bg-surface text-[var(--color-ink-muted)] border border-[var(--color-border-hairline)] hover:border-[var(--color-border-brand)]'}`}>
               {label}
             </button>
           ))}
           <div className="w-px h-5 bg-[var(--color-border-hairline)] mx-1" />
           {([['all', '全部狀態'], ['ok', '可去'], ['limited', '限時'], ['gone', '已結束/歇業']] as [StatusFilter, string][]).map(([key, label]) => (
             <button key={key} onClick={() => setStatusFilter(key)}
-              className={`px-3 py-1.5 text-[11px] font-bold rounded-full transition-all ${statusFilter === key ? 'bg-[var(--color-ink)] text-white shadow-sm' : 'bg-white text-[var(--color-ink-muted)] border border-[var(--color-border-hairline)] hover:border-[var(--color-border-brand)]'}`}>
+              className={`px-3 py-1.5 text-[11px] font-bold rounded-full transition-all ${statusFilter === key ? 'bg-[var(--color-ink)] text-on-ink shadow-sm' : 'bg-surface text-[var(--color-ink-muted)] border border-[var(--color-border-hairline)] hover:border-[var(--color-border-brand)]'}`}>
               {label}
             </button>
           ))}
@@ -223,7 +223,7 @@ export default function PlacesPage() {
         {/* 卡片牆 */}
         {isLoading ? (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 mt-4">
-            {[...Array(6)].map((_, i) => <div key={i} className="h-40 rounded-xl bg-white/60 animate-pulse" />)}
+            {[...Array(6)].map((_, i) => <div key={i} className="h-40 rounded-xl bg-surface/60 animate-pulse" />)}
           </div>
         ) : filtered.length === 0 ? (
           <div className="text-center pt-20 pb-10">
@@ -240,7 +240,7 @@ export default function PlacesPage() {
               return (
                 <div key={p.id}
                   onClick={() => p.lat != null && p.lng != null && setFocus({ lat: p.lat, lng: p.lng })}
-                  className={`bg-white rounded-xl border border-[var(--color-border-hairline)] shadow-sm hover:shadow-md transition-all p-4 flex flex-col gap-2 ${stMeta ? 'opacity-80' : ''} ${p.lat != null ? 'cursor-pointer' : ''}`}>
+                  className={`bg-surface rounded-xl border border-[var(--color-border-hairline)] shadow-sm hover:shadow-md transition-all p-4 flex flex-col gap-2 ${stMeta ? 'opacity-80' : ''} ${p.lat != null ? 'cursor-pointer' : ''}`}>
                   <div className="flex items-start justify-between gap-2">
                     <h3 className="font-bold text-sm leading-tight flex-1 min-w-0">{p.title}</h3>
                     {p.rating != null && (
@@ -302,7 +302,7 @@ export default function PlacesPage() {
             <div className="flex flex-wrap gap-1.5">
               {(Object.keys(SOURCE_META) as WishSourceType[]).map((key) => (
                 <button key={key} type="button" onClick={() => setFSource(key)}
-                  className={`px-3 py-2 rounded-xl text-xs font-bold transition-all ${fSource === key ? 'bg-[var(--color-primary)] text-white shadow-sm' : 'bg-[var(--color-surface-muted)] text-[var(--color-ink-muted)]'}`}>
+                  className={`px-3 py-2 rounded-xl text-xs font-bold transition-all ${fSource === key ? 'bg-[var(--color-primary)] text-on-primary shadow-sm' : 'bg-[var(--color-surface-muted)] text-[var(--color-ink-muted)]'}`}>
                   {SOURCE_META[key].label}
                 </button>
               ))}
@@ -328,7 +328,7 @@ export default function PlacesPage() {
               className="w-full bg-[var(--color-bg-page)] p-4 rounded-xl h-20 outline-none resize-none font-medium focus:ring-2 focus:ring-[var(--color-primary)]" />
 
             <button type="submit" disabled={addWish.isPending || updateWish.isPending}
-              className="w-full py-4 bg-[var(--color-primary)] text-white rounded-xl font-bold shadow-lg hover:bg-[var(--color-primary-strong)] disabled:opacity-50">
+              className="w-full py-4 bg-[var(--color-primary)] text-on-primary rounded-xl font-bold shadow-lg hover:bg-[var(--color-primary-strong)] disabled:opacity-50">
               {editing ? '儲存變更' : '加入清單'}
             </button>
           </div>

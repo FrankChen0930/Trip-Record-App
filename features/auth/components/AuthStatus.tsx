@@ -56,7 +56,7 @@ export function AuthStatus({ onNavigate }: { onNavigate?: () => void }) {
       <button
         onClick={handleSignOut}
         title="登出"
-        className="w-8 h-8 flex-shrink-0 flex items-center justify-center rounded-xl text-gray-400 hover:text-red-500 hover:bg-red-50 transition-all"
+        className="w-8 h-8 flex-shrink-0 flex items-center justify-center rounded-xl text-[var(--color-ink-muted)] hover:text-red-500 hover:bg-red-50 transition-all"
       >
         <LogOut className="w-4 h-4" />
       </button>

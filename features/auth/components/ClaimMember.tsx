@@ -57,7 +57,7 @@ export function ClaimMember({ email, userId, onClose }: ClaimMemberProps) {
   return (
     <div
       className="fixed inset-0 z-[100] flex items-center justify-center p-6 overflow-y-auto"
-      style={{ background: 'rgba(31, 42, 39, 0.45)' }}
+      style={{ background: 'var(--color-overlay)' }}
     >
       <Card className="w-full max-w-sm">
         <h2 style={{ color: 'var(--color-ink)' }} className="font-black text-lg mb-1">認領你的成員檔案</h2>
@@ -108,7 +108,7 @@ export function ClaimMember({ email, userId, onClose }: ClaimMemberProps) {
                     style={{
                       borderRadius: 'var(--radius-pill)',
                       background: selected ? 'var(--color-primary)' : 'var(--color-primary-soft)',
-                      color: selected ? '#fff' : 'var(--color-primary-strong)',
+                      color: selected ? 'var(--color-on-primary)' : 'var(--color-primary-strong)',
                       border: '0.5px solid transparent',
                     }}
                   >

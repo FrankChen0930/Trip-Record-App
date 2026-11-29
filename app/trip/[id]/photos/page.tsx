@@ -121,7 +121,7 @@ export default function PhotoArchivePage() {
       : `Day ${activeDay} · ${filteredPhotos.length} 個紀錄`;
 
   return (
-    <div className="min-h-screen font-sans overflow-x-hidden" style={{ background: 'var(--color-bg-page)', color: 'var(--color-ink)' }}>
+    <div className="min-h-screen font-sans overflow-x-hidden" style={{ background: 'transparent', color: 'var(--color-ink)' }}>
       <Sidebar isOpen={isSidebarOpen} onClose={() => setSidebarOpen(false)} currentPage="photos" />
 
       {/* 頂部選單 */}
@@ -155,12 +155,12 @@ export default function PhotoArchivePage() {
                     }}
                     className={`flex-none w-20 h-16 rounded-xl font-bold shadow-lg border-2 flex flex-col items-center justify-center ${
                       activeDay === d
-                        ? 'bg-[var(--color-primary)] text-white border-[var(--color-accent2)] scale-110 z-20'
-                        : 'bg-white text-[var(--color-ink-muted)] border-[var(--color-border-hairline)] hover:border-[var(--color-border-brand)]'
+                        ? 'bg-[var(--color-primary)] text-on-primary border-[var(--color-accent2)] scale-110 z-20'
+                        : 'bg-surface text-[var(--color-ink-muted)] border-[var(--color-border-hairline)] hover:border-[var(--color-border-brand)]'
                     }`}
                   >
                     <span className="text-xs">D{d}</span>
-                    <span className={`text-[11px] ${activeDay === d ? 'text-white' : 'text-[var(--color-ink-muted)]'}`}>{getDayDate(d)}</span>
+                    <span className={`text-[11px] ${activeDay === d ? 'text-on-primary' : 'text-[var(--color-ink-muted)]'}`}>{getDayDate(d)}</span>
                   </button>
                 );
               })}
@@ -188,7 +188,7 @@ export default function PhotoArchivePage() {
 
               if (isGenericLink) {
                 return (
-                  <div key={photo.id} className="relative group break-inside-avoid rounded-xl overflow-hidden shadow-sm border border-[var(--color-border-hairline)] bg-white hover:border-[var(--color-border-brand)] transition-colors">
+                  <div key={photo.id} className="relative group break-inside-avoid rounded-xl overflow-hidden shadow-sm border border-[var(--color-border-hairline)] bg-surface hover:border-[var(--color-border-brand)] transition-colors">
                     <a href={photo.url} target="_blank" rel="noopener noreferrer" className="flex flex-col items-center justify-center p-8 text-center h-48">
                       <Folder className="w-12 h-12 mb-3 group-hover:scale-110 transition-transform" style={{ color: 'var(--color-accent2)' }} />
                       <span className="text-xs font-bold break-all line-clamp-2 leading-relaxed" style={{ color: 'var(--color-ink-muted)' }}>外部雲端相簿連結</span>
@@ -209,7 +209,7 @@ export default function PhotoArchivePage() {
               return (
                 <div
                   key={photo.id}
-                  className="relative group break-inside-avoid rounded-xl overflow-hidden shadow-lg border border-white cursor-pointer bg-black/5"
+                  className="relative group break-inside-avoid rounded-xl overflow-hidden shadow-lg border border-white cursor-pointer bg-[var(--color-surface-muted)]"
                   onClick={() => { setLightboxIndex(idx); setLightboxOpen(true); }}
                 >
                   {isVideo ? (
@@ -266,12 +266,12 @@ export default function PhotoArchivePage() {
               value={inputUrl}
               onChange={(e) => setInputUrl(e.target.value)}
               placeholder="貼上外部相簿連結..."
-              className="flex-1 bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-xs text-white outline-none focus:border-[var(--color-accent2)] transition-all placeholder:text-gray-500"
+              className="flex-1 bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-xs text-white outline-none focus:border-[var(--color-accent2)] transition-all placeholder:text-[var(--color-ink-muted)]"
             />
             <button
               onClick={handleAddLink}
               disabled={!inputUrl || busy}
-              className="bg-[var(--color-primary)] text-white px-5 py-3 rounded-xl text-xs font-bold uppercase tracking-widest active:scale-95 transition-all disabled:opacity-30 hover:bg-[var(--color-primary-strong)]"
+              className="bg-[var(--color-primary)] text-on-primary px-5 py-3 rounded-xl text-xs font-bold uppercase tracking-widest active:scale-95 transition-all disabled:opacity-30 hover:bg-[var(--color-primary-strong)]"
             >
               Add
             </button>
@@ -284,7 +284,7 @@ export default function PhotoArchivePage() {
             <button
               onClick={() => fileInputRef.current?.click()}
               disabled={busy}
-              className={`bg-[var(--color-primary)] text-white p-2.5 rounded-xl hover:bg-[var(--color-primary-strong)] transition-all ${busy ? 'opacity-40 pointer-events-none animate-pulse' : ''}`}
+              className={`bg-[var(--color-primary)] text-on-primary p-2.5 rounded-xl hover:bg-[var(--color-primary-strong)] transition-all ${busy ? 'opacity-40 pointer-events-none animate-pulse' : ''}`}
             >
               <ImagePlus className="w-4 h-4" />
             </button>

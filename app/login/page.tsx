@@ -37,7 +37,7 @@ export default function LoginPage() {
   };
 
   return (
-    <div style={{ background: 'var(--color-bg-page)', minHeight: '100vh' }} className="flex flex-col items-center justify-center p-6">
+    <div style={{ background: 'transparent', minHeight: '100vh' }} className="flex flex-col items-center justify-center p-6">
       <div className="w-full max-w-sm">
         <h1 style={{ color: 'var(--color-ink)' }} className="text-2xl font-black mb-1 text-center">Trip Record</h1>
         <p style={{ color: 'var(--color-ink-muted)' }} className="text-xs text-center mb-8">使用 Email 登入</p>

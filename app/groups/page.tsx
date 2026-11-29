@@ -101,10 +101,10 @@ export default function GroupsPage() {
   const colorOptions = ['#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#ec4899', '#06b6d4', '#f97316'];
 
   return (
-    <div className="min-h-screen relative font-sans" style={{ background: 'var(--color-bg-page)', color: 'var(--color-ink)' }}>
+    <div className="min-h-screen relative font-sans" style={{ background: 'transparent', color: 'var(--color-ink)' }}>
       <Sidebar isOpen={isSidebarOpen} onClose={() => setSidebarOpen(false)} currentPage="groups" />
 
-      <div className="px-4 py-4 border-b border-[var(--color-border-hairline)] flex items-center bg-white/90 backdrop-blur-lg sticky top-0 z-30">
+      <div className="px-4 py-4 border-b border-[var(--color-border-hairline)] flex items-center bg-surface/90 backdrop-blur-lg sticky top-0 z-30">
         <button onClick={() => setSidebarOpen(true)} className="sidebar-hamburger p-2.5 hover:bg-[var(--color-primary-soft)] rounded-xl transition-colors">☰</button>
         <h1 className="ml-4 font-bold text-lg tracking-tight">身分組管理</h1>
       </div>
@@ -131,7 +131,7 @@ export default function GroupsPage() {
               const gMembers = getGroupMembers(group.id);
               const isManaging = managingGroupId === group.id;
               return (
-                <div key={group.id} className="bg-white rounded-xl shadow-sm border border-[var(--color-border-hairline)] overflow-hidden card-hover">
+                <div key={group.id} className="bg-surface rounded-xl shadow-sm border border-[var(--color-border-hairline)] overflow-hidden card-hover">
                   <div className="p-5">
                     <div className="flex items-center justify-between mb-3">
                       <div className="flex items-center gap-3">
@@ -155,7 +155,7 @@ export default function GroupsPage() {
                     {/* 成員頭像列 */}
                     <div className="flex items-center gap-1 flex-wrap">
                       {gMembers.map(m => (
-                        <span key={m.id} className="group-tag" style={{ backgroundColor: group.color + '20', color: group.color }}>
+                        <span key={m.id} className="group-tag" style={{ backgroundColor: group.color + '20', color: `color-mix(in srgb, ${group.color} 65%, var(--color-ink))` }}>
                           {m.nickname}
                         </span>
                       ))}
@@ -244,7 +244,7 @@ export default function GroupsPage() {
           </div>
           <div className="flex gap-3 mt-8">
             <button type="button" onClick={closeModal} className="flex-1 py-4 bg-[var(--color-surface-muted)] text-[var(--color-ink)] rounded-xl font-bold hover:bg-[var(--color-surface-hover)] transition-colors">取消</button>
-            <button type="submit" className="flex-1 py-4 bg-[var(--color-primary)] text-white rounded-xl font-bold active:scale-95 transition-all hover:bg-[var(--color-primary-strong)]">{editingGroup ? '儲存' : '建立'}</button>
+            <button type="submit" className="flex-1 py-4 bg-[var(--color-primary)] text-on-primary rounded-xl font-bold active:scale-95 transition-all hover:bg-[var(--color-primary-strong)]">{editingGroup ? '儲存' : '建立'}</button>
           </div>
         </form>
       </Modal>

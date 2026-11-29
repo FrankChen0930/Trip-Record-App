@@ -1,6 +1,9 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono, Noto_Sans_TC } from "next/font/google";
 import "./globals.css";
+import { ThemeBackdrop } from "@/components/ThemeBackdrop";
+import { ThemeSwitcher } from "@/components/ThemeSwitcher";
+import { THEME_INIT_SCRIPT } from "@/features/theme/theme";
 import { Providers } from "./providers";
 
 const geistSans = Geist({
@@ -33,11 +36,16 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="zh-Hant">
+    <html lang="zh-Hant" data-app-theme="sky" suppressHydrationWarning>
+      <head><script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} /></head>
       <body
         className={`${geistSans.variable} ${geistMono.variable} ${notoTC.variable} antialiased`}
       >
-        <Providers>{children}</Providers>
+        <Providers>
+          <ThemeBackdrop />
+          {children}
+          <ThemeSwitcher />
+        </Providers>
       </body>
     </html>
   );

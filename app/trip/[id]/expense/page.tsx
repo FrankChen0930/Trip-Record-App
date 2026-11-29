@@ -184,11 +184,11 @@ export default function TripExpensePage() {
   const opacity = Math.max(0, 1 - scrollY / headerHeight);
 
   return (
-    <div className="min-h-screen relative" style={{ background: 'var(--color-bg-page)', color: 'var(--color-ink)' }}>
+    <div className="min-h-screen relative" style={{ background: 'transparent', color: 'var(--color-ink)' }}>
       <Sidebar isOpen={isSidebarOpen} onClose={() => setSidebarOpen(false)} currentPage="expense" />
 
       {/* 沉浸式封面背景 */}
-      <div className="fixed top-0 left-0 w-full z-0 h-[280px] overflow-hidden bg-gray-900">
+      <div className="fixed top-0 left-0 w-full z-0 h-[280px] overflow-hidden bg-[var(--color-photo-base)]">
         <img
           src={tripInfo?.cover_url || "https://images.unsplash.com/photo-1554224155-6726b3ff858f"}
           className="w-full h-full object-cover"
@@ -202,7 +202,7 @@ export default function TripExpensePage() {
       </div>
 
       {/* 頂部導航 */}
-      <div className={`p-4 flex items-center sticky top-0 z-50 transition-all duration-300 ${scrollY > 100 ? 'bg-white/90 backdrop-blur-lg shadow-sm' : 'bg-transparent'}`}>
+      <div className={`p-4 flex items-center sticky top-0 z-50 transition-all duration-300 ${scrollY > 100 ? 'bg-surface/90 backdrop-blur-lg shadow-sm' : 'bg-transparent'}`}>
         <button onClick={() => setSidebarOpen(true)} className={`p-2.5 rounded-xl transition-all ${scrollY > 100 ? 'text-[var(--color-ink)] hover:bg-[var(--color-primary-soft)]' : 'text-white glass-dark'}`}>
           <Menu className="h-5 w-5" />
         </button>
@@ -216,15 +216,15 @@ export default function TripExpensePage() {
         <div className="rounded-t-[3rem] p-6 min-h-screen" style={{ background: 'var(--color-bg-page)' }}>
 
           {/* 總額統計卡片 */}
-          <div className="bg-gradient-to-br from-[var(--color-primary)] to-[var(--color-primary-strong)] p-6 rounded-xl shadow-lg mb-6 text-white">
-            <p className="text-xs font-bold text-white uppercase tracking-widest mb-1">Total Expenses</p>
+          <div className="bg-gradient-to-br from-[var(--color-primary)] to-[var(--color-primary-strong)] p-6 rounded-xl shadow-lg mb-6 text-on-primary">
+            <p className="text-xs font-bold text-on-primary uppercase tracking-widest mb-1">Total Expenses</p>
             <p className="text-4xl font-black font-mono">${totalExpenses.toFixed(0)}</p>
-            <p className="text-xs text-white mt-2">{expenses.length} 筆紀錄 · {members.length} 位成員</p>
+            <p className="text-xs text-on-primary mt-2">{expenses.length} 筆紀錄 · {members.length} 位成員</p>
           </div>
 
           {/* 成員墊付比例 (簡單圓形圖示) */}
           {Object.keys(categoryMap).length > 0 && (
-            <div className="bg-white p-5 rounded-xl shadow-sm mb-6 border border-[var(--color-border-hairline)]">
+            <div className="bg-surface p-5 rounded-xl shadow-sm mb-6 border border-[var(--color-border-hairline)]">
               <h3 className="text-xs font-bold text-[var(--color-ink-muted)] tracking-normal mb-4">墊付比例</h3>
               <div className="flex gap-3 flex-wrap">
                 {Object.entries(categoryMap).map(([name, amount], i) => (
@@ -253,7 +253,7 @@ export default function TripExpensePage() {
           )}
 
           {/* 結清建議卡片 */}
-          <div className="bg-white p-6 rounded-xl shadow-sm mb-6 border border-[var(--color-border-brand)]">
+          <div className="bg-surface p-6 rounded-xl shadow-sm mb-6 border border-[var(--color-border-brand)]">
             <div className="flex justify-between items-center mb-5">
               <h2 className="text-xs font-bold text-[var(--color-primary-strong)] tracking-normal px-2 py-1 bg-[var(--color-primary-soft)] rounded-lg">最佳結清路徑</h2>
               <span className="text-[11px] text-[var(--color-ink-muted)] font-mono">ALGORITHM V3.1</span>
@@ -288,7 +288,7 @@ export default function TripExpensePage() {
           </div>
 
           {/* 成員個人紀錄 (Member Ledger) */}
-          <div className="bg-white p-6 rounded-xl shadow-sm mb-6 border border-[var(--color-border-hairline)]">
+          <div className="bg-surface p-6 rounded-xl shadow-sm mb-6 border border-[var(--color-border-hairline)]">
             <div className="flex justify-between items-center mb-5">
               <h2 className="text-xs font-bold text-[var(--color-ink-muted)] tracking-normal px-2 py-1 bg-[var(--color-bg-page)] rounded-lg">個人花費紀錄</h2>
               <select value={selectedLedgerMember} onChange={e => setSelectedLedgerMember(e.target.value)} className="bg-[var(--color-bg-page)] border-none rounded-xl px-3 py-1 text-sm font-bold text-[var(--color-ink)] outline-none cursor-pointer hover:bg-[var(--color-primary-soft)] transition-colors">
@@ -367,7 +367,7 @@ export default function TripExpensePage() {
                 </div>
               ) :
               expenses.map(exp => (
-                <div key={exp.id} className={`p-5 rounded-xl shadow-sm flex justify-between items-center border border-transparent transition-all card-hover group ${exp.is_transfer ? 'bg-[var(--color-primary-soft)]/40 hover:border-[var(--color-border-brand)]' : 'bg-white hover:border-[var(--color-border-brand)]'}`}>
+                <div key={exp.id} className={`p-5 rounded-xl shadow-sm flex justify-between items-center border border-transparent transition-all card-hover group ${exp.is_transfer ? 'bg-[var(--color-primary-soft)]/40 hover:border-[var(--color-border-brand)]' : 'bg-surface hover:border-[var(--color-border-brand)]'}`}>
                   <div>
                     <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full tracking-tighter mb-2 inline-block ${exp.is_transfer ? 'bg-[var(--color-primary-soft)] text-[var(--color-primary-strong)]' : 'bg-[var(--color-surface-muted)] text-[var(--color-ink-muted)]'}`}>
                       {exp.payer} {exp.is_transfer ? '還款' : '墊付'}
@@ -417,7 +417,7 @@ export default function TripExpensePage() {
           }
           setFormOpen(true);
         }}
-        className="fab-button bg-[var(--color-primary)] text-white hover:shadow-[0_8px_40px_rgba(15,110,86,0.45)] flex items-center justify-center"
+        className="fab-button bg-[var(--color-primary)] text-on-primary hover:shadow-[0_8px_40px_var(--color-shadow)] flex items-center justify-center"
       >
         <DollarSign className="w-8 h-8" />
       </button>
@@ -444,8 +444,8 @@ export default function TripExpensePage() {
               <div className="flex justify-between items-end mb-2">
                 <label className="text-xs text-[var(--color-ink-muted)] font-bold ml-1">分攤對象</label>
                 <div className="flex bg-[var(--color-surface-muted)] rounded-lg p-0.5">
-                  <button type="button" onClick={() => setSplitType('equal')} className={`px-3 py-1 text-xs font-bold rounded-md transition-all ${splitType === 'equal' ? 'bg-white shadow-sm text-[var(--color-ink)]' : 'text-[var(--color-ink-muted)]'}`}>均分</button>
-                  <button type="button" onClick={() => setSplitType('custom')} className={`px-3 py-1 text-xs font-bold rounded-md transition-all ${splitType === 'custom' ? 'bg-white shadow-sm text-[var(--color-ink)]' : 'text-[var(--color-ink-muted)]'}`}>自訂</button>
+                  <button type="button" onClick={() => setSplitType('equal')} className={`px-3 py-1 text-xs font-bold rounded-md transition-all ${splitType === 'equal' ? 'bg-surface shadow-sm text-[var(--color-ink)]' : 'text-[var(--color-ink-muted)]'}`}>均分</button>
+                  <button type="button" onClick={() => setSplitType('custom')} className={`px-3 py-1 text-xs font-bold rounded-md transition-all ${splitType === 'custom' ? 'bg-surface shadow-sm text-[var(--color-ink)]' : 'text-[var(--color-ink-muted)]'}`}>自訂</button>
                 </div>
               </div>
               <div className="flex flex-wrap gap-2">
@@ -459,7 +459,7 @@ export default function TripExpensePage() {
                             setSelectedFriends([...selectedFriends, m.nickname]);
                         }
                     }}
-                    className={`px-4 py-2 rounded-xl text-xs font-bold transition-all ${selectedFriends.includes(m.nickname) ? 'bg-[var(--color-primary)] text-white shadow-md scale-105' : 'bg-[var(--color-surface-muted)] text-[var(--color-ink-muted)] hover:bg-[var(--color-surface-hover)]'}`}
+                    className={`px-4 py-2 rounded-xl text-xs font-bold transition-all ${selectedFriends.includes(m.nickname) ? 'bg-[var(--color-primary)] text-on-primary shadow-md scale-105' : 'bg-[var(--color-surface-muted)] text-[var(--color-ink-muted)] hover:bg-[var(--color-surface-hover)]'}`}
                   >
                     {m.nickname}
                   </button>
@@ -478,7 +478,7 @@ export default function TripExpensePage() {
                           type="number" placeholder="0"
                           value={splitDetails[friend] || ''}
                           onChange={e => setSplitDetails({...splitDetails, [friend]: e.target.value})}
-                          className="flex-1 border-none p-2 rounded-xl bg-white outline-none font-mono text-sm focus:ring-2 focus:ring-orange-400 text-right"
+                          className="flex-1 border-none p-2 rounded-xl bg-surface outline-none font-mono text-sm focus:ring-2 focus:ring-orange-400 text-right"
                         />
                       </div>
                     ))}
@@ -495,7 +495,7 @@ export default function TripExpensePage() {
           </div>
           <div className="flex gap-3 mt-10">
             <button type="button" onClick={() => setFormOpen(false)} className="flex-1 py-4 bg-[var(--color-surface-muted)] text-[var(--color-ink)] rounded-xl font-bold hover:bg-[var(--color-surface-hover)] transition-colors">取消</button>
-            <button type="submit" className="flex-1 py-4 bg-[var(--color-primary)] text-white rounded-xl font-bold shadow-lg active:scale-95 transition-all hover:bg-[var(--color-primary-strong)]">儲存</button>
+            <button type="submit" className="flex-1 py-4 bg-[var(--color-primary)] text-on-primary rounded-xl font-bold shadow-lg active:scale-95 transition-all hover:bg-[var(--color-primary-strong)]">儲存</button>
           </div>
         </form>
       </Modal>

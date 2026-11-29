@@ -82,7 +82,7 @@ export default function PlaceLocateField({ query, value, onChange }: PlaceLocate
               key={p.placeId}
               type="button"
               onClick={() => pick(p)}
-              className="w-full text-left p-2.5 bg-white rounded-lg border border-[var(--color-border-hairline)] hover:border-[var(--color-border-brand)] hover:shadow-sm transition-all"
+              className="w-full text-left p-2.5 bg-surface rounded-lg border border-[var(--color-border-hairline)] hover:border-[var(--color-border-brand)] hover:shadow-sm transition-all"
             >
               <div className="text-xs font-bold text-[var(--color-ink)] flex items-center gap-1.5">
                 {p.name}

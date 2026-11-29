@@ -180,7 +180,7 @@ export default function HomePage() {
   }, 0);
 
   return (
-    <div className="min-h-screen relative font-sans" style={{ background: 'var(--color-bg-page)', color: 'var(--color-ink)' }}>
+    <div className="min-h-screen relative font-sans" style={{ background: 'transparent', color: 'var(--color-ink)' }}>
       <Sidebar isOpen={isSidebarOpen} onClose={() => setSidebarOpen(false)} currentPage="itinerary" />
 
       {/* Hero 區域 */}
@@ -219,7 +219,7 @@ export default function HomePage() {
           <div className="flex gap-2 overflow-x-auto scrollbar-hide pb-2">
             <button
               onClick={() => setActiveGroupFilter(null)}
-              className={`flex-none px-4 py-2 rounded-xl text-xs font-bold transition-all ${!activeGroupFilter ? 'bg-[var(--color-primary)] text-white shadow-md' : 'bg-white text-[var(--color-ink-muted)] border border-[var(--color-border-hairline)] hover:bg-[var(--color-primary-soft)]'}`}
+              className={`flex-none px-4 py-2 rounded-xl text-xs font-bold transition-all ${!activeGroupFilter ? 'bg-[var(--color-primary)] text-on-primary shadow-md' : 'bg-surface text-[var(--color-ink-muted)] border border-[var(--color-border-hairline)] hover:bg-[var(--color-primary-soft)]'}`}
             >
               全部
             </button>
@@ -228,9 +228,9 @@ export default function HomePage() {
                 key={g.id}
                 onClick={() => setActiveGroupFilter(activeGroupFilter === g.id ? null : g.id)}
                 className={`flex-none px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 ${
-                  activeGroupFilter === g.id ? 'text-white shadow-md' : 'bg-white border border-[var(--color-border-hairline)] hover:bg-[var(--color-primary-soft)]'
+                  activeGroupFilter === g.id ? 'text-white shadow-md' : 'bg-surface border border-[var(--color-border-hairline)] hover:bg-[var(--color-primary-soft)]'
                 }`}
-                style={activeGroupFilter === g.id ? { backgroundColor: g.color } : { color: g.color }}
+                style={activeGroupFilter === g.id ? { backgroundColor: g.color } : { color: `color-mix(in srgb, ${g.color} 65%, var(--color-ink))` }}
               >
                 <span>{g.icon}</span> {g.name}
               </button>
@@ -258,10 +258,10 @@ export default function HomePage() {
               return (
                 <div key={trip.id} ref={(el) => { tripRefs.current[trip.id] = el; }} className={`relative pl-10 group ${status.type === 'active' ? 'scale-[1.02]' : ''}`}>
                   <div className={`absolute left-0 top-6 -translate-x-1/2 w-3.5 h-3.5 rounded-full border-[3px] border-[var(--color-bg-page)] z-10 group-hover:scale-125 transition-all duration-500 ${
-                    status.type === 'active' ? 'bg-[var(--color-primary)] shadow-[0_0_12px_rgba(29,158,117,0.5)]' : 'bg-[var(--color-ink)] group-hover:bg-[var(--color-primary)]'
+                    status.type === 'active' ? 'bg-[var(--color-primary)] shadow-[0_0_12px_var(--color-shadow)]' : 'bg-[var(--color-ink)] group-hover:bg-[var(--color-primary)]'
                   }`} />
-                  <div className={`card-hover bg-white border rounded-xl shadow-sm overflow-hidden ${
-                    status.type === 'active' ? 'border-[var(--color-border-brand)] shadow-[0_4px_24px_rgba(29,158,117,0.10)]' : 'border-[var(--color-border-hairline)]'
+                  <div className={`card-hover bg-surface border rounded-xl shadow-sm overflow-hidden ${
+                    status.type === 'active' ? 'border-[var(--color-border-brand)] shadow-[0_4px_24px_var(--color-shadow)]' : 'border-[var(--color-border-hairline)]'
                   }`}>
                     <div className="p-6">
                       <div className="flex justify-between items-start mb-3">
@@ -284,7 +284,7 @@ export default function HomePage() {
                           {status.label}
                         </span>
                         {group && (
-                          <span className="group-tag" style={{ backgroundColor: group.color + '18', color: group.color }}>
+                          <span className="group-tag" style={{ backgroundColor: group.color + '18', color: `color-mix(in srgb, ${group.color} 65%, var(--color-ink))` }}>
                             {group.icon} {group.name}
                           </span>
                         )}
@@ -297,7 +297,7 @@ export default function HomePage() {
                         <img src={trip.cover_url || ''} className="w-full h-full object-cover grayscale-[0.2] group-hover:grayscale-0 group-hover:scale-105 transition-all duration-700" />
                         <div className="absolute inset-0 bg-gradient-to-t from-black/20 via-transparent to-transparent group-hover:from-transparent transition-all duration-500" />
                         {status.type === 'active' && (
-                          <div className="absolute top-3 right-3 bg-[var(--color-primary)] text-white px-3 py-1 rounded-lg text-xs font-bold shadow-lg">
+                          <div className="absolute top-3 right-3 bg-[var(--color-primary)] text-on-primary px-3 py-1 rounded-lg text-xs font-bold shadow-lg">
                             🔥 進行中
                           </div>
                         )}
@@ -311,7 +311,7 @@ export default function HomePage() {
         </div>
       </div>
 
-      <button onClick={() => { closeModal(); setModalOpen(true); }} className="fab-button bg-[var(--color-primary)] text-white hover:shadow-[0_8px_40px_rgba(15,110,86,0.45)]">+</button>
+      <button onClick={() => { closeModal(); setModalOpen(true); }} className="fab-button bg-[var(--color-primary)] text-on-primary hover:shadow-[0_8px_40px_var(--color-shadow)]">+</button>
       <button onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })} className={`back-to-top ${showBackToTop ? 'visible' : ''}`}>↑</button>
 
       {/* 新增/編輯 Modal */}
@@ -339,7 +339,7 @@ export default function HomePage() {
                 <label className="text-[11px] font-bold text-[var(--color-ink-muted)] tracking-normal ml-1 mb-2 block">所屬群組（可選）</label>
                 <div className="flex flex-wrap gap-2">
                   <button type="button" onClick={() => setSelectedGroupId(null)}
-                    className={`px-3 py-2 rounded-xl text-xs font-bold transition-all ${!selectedGroupId ? 'bg-[var(--color-primary)] text-white shadow-md' : 'bg-[var(--color-surface-muted)] text-[var(--color-ink-muted)]'}`}
+                    className={`px-3 py-2 rounded-xl text-xs font-bold transition-all ${!selectedGroupId ? 'bg-[var(--color-primary)] text-on-primary shadow-md' : 'bg-[var(--color-surface-muted)] text-[var(--color-ink-muted)]'}`}
                   >不設群組</button>
                   {groups.map(g => (
                     <button key={g.id} type="button" onClick={() => setSelectedGroupId(g.id)}
@@ -367,7 +367,7 @@ export default function HomePage() {
           </div>
           <div className="flex gap-4 mt-10">
             <button type="button" onClick={closeModal} className="flex-1 py-4 bg-[var(--color-surface-muted)] text-[var(--color-ink)] rounded-xl font-bold text-xs hover:bg-[var(--color-surface-hover)] transition-colors">CANCEL</button>
-            <button type="submit" className="flex-1 py-4 bg-[var(--color-primary)] text-white rounded-xl font-bold text-xs shadow-lg active:scale-95 transition-all hover:bg-[var(--color-primary-strong)]">{editingId ? 'SAVE CHANGES' : 'CREATE ARCHIVE'}</button>
+            <button type="submit" className="flex-1 py-4 bg-[var(--color-primary)] text-on-primary rounded-xl font-bold text-xs shadow-lg active:scale-95 transition-all hover:bg-[var(--color-primary-strong)]">{editingId ? 'SAVE CHANGES' : 'CREATE ARCHIVE'}</button>
           </div>
         </form>
       </Modal>

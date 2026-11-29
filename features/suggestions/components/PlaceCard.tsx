@@ -17,7 +17,7 @@ export default function PlaceCard({ place, index, color = 'var(--color-primary)'
   return (
     <div
       onClick={onSelect}
-      className="p-3 bg-white border border-[var(--color-border-hairline)] rounded-xl shadow-sm hover:shadow-md hover:border-[var(--color-border-brand)] transition-all cursor-pointer"
+      className="p-3 bg-surface border border-[var(--color-border-hairline)] rounded-xl shadow-sm hover:shadow-md hover:border-[var(--color-border-brand)] transition-all cursor-pointer"
     >
       <div className="flex items-start gap-2">
         {index !== undefined && (
@@ -51,7 +51,7 @@ export default function PlaceCard({ place, index, color = 'var(--color-primary)'
           className={`flex-shrink-0 text-xs font-bold px-2.5 py-1.5 rounded-lg transition-all ${
             done
               ? 'bg-[var(--color-primary-soft)] text-[var(--color-primary-strong)] cursor-default'
-              : 'bg-[var(--color-primary)] text-white hover:bg-[var(--color-primary-strong)] active:scale-95'
+              : 'bg-[var(--color-primary)] text-on-primary hover:bg-[var(--color-primary-strong)] active:scale-95'
           }`}
         >
           {done ? '✓ 已加入' : actionLabel}

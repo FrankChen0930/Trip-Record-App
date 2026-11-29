@@ -10,10 +10,10 @@ interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 
 // 設計系統 primitive — 湖水青旅。顏色走 CSS 變數，套版不受 Tailwind 設定影響。
 const variantStyle: Record<Variant, CSSProperties> = {
-  primary: { background: 'var(--color-primary)', color: '#fff', border: '0.5px solid transparent' },
+  primary: { background: 'var(--color-primary)', color: 'var(--color-on-primary)', border: '0.5px solid transparent' },
   secondary: { background: 'var(--color-surface)', color: 'var(--color-ink)', border: '0.5px solid var(--color-border-hairline)' },
   ghost: { background: 'transparent', color: 'var(--color-primary-strong)', border: '0.5px solid transparent' },
-  danger: { background: 'var(--color-danger)', color: '#fff', border: '0.5px solid transparent' },
+  danger: { background: 'var(--color-danger)', color: 'var(--color-on-danger)', border: '0.5px solid transparent' },
 };
 
 const sizeStyle: Record<Size, CSSProperties> = {

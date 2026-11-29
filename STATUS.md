@@ -8,6 +8,48 @@
 
 ---
 
+## 2026-11-29 — 主題系統 Phase 1
+
+- `html[data-app-theme]` 支援 `sky` 晴空公路／`postcard` 明信片牆／`aurora` 夜行極光。
+  裝置端 `localStorage.app-theme` 保存偏好，預設 sky；head 的同步 inline script 在首屏前驗證白名單，
+  儲存被拒或值無效時回退 sky。`useAppTheme()` 以 `useSyncExternalStore` 訂閱同頁自訂事件與跨頁 storage，
+  儲存被拒時仍能在當頁切換；不涉及帳戶或遠端設定。
+- 三套 token 集中於 `app/globals.css`，sky 保留 Lagoon Teal。新增／補齊
+  `--color-on-primary`、`--color-on-ink`、`--color-surface`、`--color-surface-muted`、
+  `--color-overlay`、`--color-shadow`、`--color-danger-soft/ink/strong`、`--color-on-danger`、
+  `--color-success-soft/ink`、`--color-warning-soft/ink`、`--color-photo-base`、
+  `--color-tooltip/on-tooltip`、`--color-hero-glow`、`--gradient-page` 及每主題 `--gradient-hero`。
+  `bg-surface`／`text-on-primary`／`text-on-ink` 提供 Tailwind utility；aurora 使用 `color-scheme: dark`。
+- Modal／ConfirmDialog／Toast／Skeleton／BottomTabs／Sidebar／Badge／輸入框與卡片改用語意 token。
+  品牌按鈕依背景使用主題前景色，明信片與極光採深字；照片／深色 hero／語意實色徽章上的白字保留。
+  明信片次要文字 `#7A6A55` 對頁底約 4.95:1、卡片約 5.14:1，符合一般文字 AA。
+- 交通、行程分類、欠款紅、自訂分帳橙、群組及地圖 marker 保留原色相。
+  aurora 的語意色 50／100／200 階淡底改成與 surface 混色，語意文字提升為同色系淺色；
+  群組文字與 ink 混色提高暗底可讀性；實色按鈕 hover 保留白字。獨立 global-error 備援色維持原樣。
+- 全站僅一個 `ThemeBackdrop`：sky 雲朵、postcard 暖色模糊光暈、aurora 極光波與星點。
+  canvas 邏輯寬度上限 900、DPR 上限 2、最多約 30fps；分頁隱藏暫停，
+  reduced-motion 僅畫靜態影格，監聽偏好變更並在切換／卸載清理 RAF 與事件。
+  頁面外層透明，body 保留頁底色；封面下方需遮擋照片的內容面板仍保留不透明底。
+  規劃頁不顯示背景或桌面切換器，原有面板配置與不透明層保留。
+- 桌面（lg 起）左下角圓形入口，z-index 180、尊重 safe-area；popover 可外點／Escape 關閉，
+  原生按鈕搭配 `aria-pressed`、鍵盤焦點及三個預覽。桌面回頂端按鈕右移，避免入口重疊。
+  手機不增加浮動入口：Sidebar 在 AuthStatus 上方提供「主題」三張預覽卡；頁尾顯示當前主題名稱。
+  關閉的 Sidebar 設為 inert，避免鍵盤進入隱藏選項。
+- 支援 View Transition 的瀏覽器從點擊選項中心做圓形揭露；不支援或 reduced-motion 時立即切換。
+  這是主題切換動畫，頁面間轉場留待 Phase 3。Leaflet 在 aurora 選用 CARTO dark_all，其他主題 Voyager，
+  popup 跟隨 surface／ink，標記顏色不變；桌面入口在規劃頁隱藏，不遮擋地圖 attribution。
+- 待續：**Phase 2** 首頁依主題設計桌面配置；**Phase 3** 依主題設計頁面轉場。本階段未重排頁面配置。
+- 驗證：typecheck 通過；npm test 全部 7 個測試檔通過，主題測試涵蓋解析、清單與首屏腳本的有效／無效／儲存拒絕情況；
+  現有 test glob 已涵蓋新檔，不需修改 package.json。指定 ESLint 維持 37 errors／17 warnings，依規則、訊息與數量比對無新增診斷；
+  Tailwind／PostCSS 編譯及新 utility 檢查通過。build 僅因 Google Fonts 的 Geist／Geist Mono／Noto Sans TC 無法連線下載失敗。
+  瀏覽器缺少 libnss3.so，尚未完成畫面、互動及跨分頁的瀏覽器實測，不能據此宣稱畫面已驗收。
+- 指定統計（含 CSS、測試與目錄內文件）：`bg-white` **81 → 6**（剩餘為照片／hero 上的透明白色）；
+  六碼色值 **58 → 184**。增加的是集中於 globals.css 的三套 palette／語意修正與預覽色，
+  元件原有的 theme-dependent 十六進位色值已改為 token，保留 marker、群組、圖表及獨立錯誤備援色。
+- 未新增 npm 依賴、未提交／推送、未操作遠端服務，未修改 `.claude/`、`.claude-flow/`、`.agents/`、`.codex/`。
+
+---
+
 ## 2026-11-29 — 規劃頁面板縮放
 
 - 桌面加入地圖／行程與行程／備選池縮放把手；地圖比例 25–75%、行程至少 320px、備選池 200–420px，視窗變動重算限制，容器不足時水平捲動。

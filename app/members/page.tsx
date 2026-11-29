@@ -83,11 +83,11 @@ export default function MembersPage() {
   const currentUser = members.find(m => m.id === myId);
 
   return (
-    <div className="min-h-screen relative font-sans" style={{ background: 'var(--color-bg-page)', color: 'var(--color-ink)' }}>
+    <div className="min-h-screen relative font-sans" style={{ background: 'transparent', color: 'var(--color-ink)' }}>
       <Sidebar isOpen={isSidebarOpen} onClose={() => setSidebarOpen(false)} currentPage="members" />
 
       {/* 頂部導航 */}
-      <div className="px-4 py-4 border-b border-[var(--color-border-hairline)] flex items-center bg-white/90 backdrop-blur-lg sticky top-0 z-30">
+      <div className="px-4 py-4 border-b border-[var(--color-border-hairline)] flex items-center bg-surface/90 backdrop-blur-lg sticky top-0 z-30">
         <button onClick={() => setSidebarOpen(true)} className="p-2.5 hover:bg-[var(--color-primary-soft)] rounded-xl transition-colors">☰</button>
         <h1 className="ml-4 font-bold text-lg tracking-tight">成員名冊</h1>
       </div>
@@ -105,11 +105,11 @@ export default function MembersPage() {
                 className="w-full bg-white/10 border border-white/10 p-4 mb-6 text-center text-3xl tracking-[1em] outline-none rounded-2xl backdrop-blur-sm text-white placeholder:text-white/20 focus:border-white/30 transition-all"
                 maxLength={4}
               />
-              <button onClick={handleLogin} className="w-full bg-white text-[var(--color-primary-strong)] py-4 rounded-xl font-bold hover:bg-white/90 transition-all active:scale-[0.98]">確認身分</button>
+              <button onClick={handleLogin} className="w-full bg-surface text-[var(--color-primary-strong)] py-4 rounded-xl font-bold hover:bg-surface/90 transition-all active:scale-[0.98]">確認身分</button>
             </div>
           </div>
         ) : (
-          <div className="flex justify-between items-end bg-white p-6 rounded-xl shadow-sm border border-[var(--color-border-hairline)]">
+          <div className="flex justify-between items-end bg-surface p-6 rounded-xl shadow-sm border border-[var(--color-border-hairline)]">
             <div>
               <p className="text-xs text-[var(--color-primary-strong)] font-bold uppercase tracking-widest mb-1">✓ Authenticated</p>
               <h2 className="text-2xl font-black">{currentUser?.nickname}</h2>
@@ -135,7 +135,7 @@ export default function MembersPage() {
                 <div key={m.id} className="relative pl-10 group">
                   <div className={`absolute left-0 top-6 -translate-x-1/2 w-3.5 h-3.5 rounded-full border-[3px] border-[var(--color-bg-page)] z-10 transition-all duration-300 group-hover:scale-125 ${m.id === myId ? 'bg-[var(--color-primary)]' : 'bg-[var(--color-ink)]'}`} />
 
-                  <div className="bg-white border border-[var(--color-border-hairline)] p-5 rounded-xl shadow-sm hover:shadow-md hover:border-[var(--color-border-strong)] transition-all card-hover flex justify-between items-center">
+                  <div className="bg-surface border border-[var(--color-border-hairline)] p-5 rounded-xl shadow-sm hover:shadow-md hover:border-[var(--color-border-strong)] transition-all card-hover flex justify-between items-center">
                     <div className="grid grid-cols-2 gap-6">
                       <div>
                         <p className="text-xs text-[var(--color-ink-muted)] font-bold mb-1">暱稱</p>
@@ -212,7 +212,7 @@ export default function MembersPage() {
           </div>
           <div className="flex gap-3 mt-10">
             <button type="button" onClick={() => setAddModalOpen(false)} className="flex-1 py-4 bg-[var(--color-surface-muted)] text-[var(--color-ink)] rounded-xl font-bold hover:bg-[var(--color-surface-hover)] transition-colors">取消</button>
-            <button type="submit" className="flex-1 py-4 bg-[var(--color-primary)] text-white rounded-xl font-bold active:scale-95 transition-all hover:bg-[var(--color-primary-strong)]">建立檔案</button>
+            <button type="submit" className="flex-1 py-4 bg-[var(--color-primary)] text-on-primary rounded-xl font-bold active:scale-95 transition-all hover:bg-[var(--color-primary-strong)]">建立檔案</button>
           </div>
         </form>
       </Modal>

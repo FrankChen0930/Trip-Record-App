@@ -40,7 +40,7 @@ function DraggableBucketItem({ item, onLocate, onEdit, onDelete }: {
     <div
       ref={setNodeRef} {...listeners} {...attributes}
       onClick={() => onEdit(item)}
-      className={`p-3 bg-white border border-[var(--color-border)] rounded-xl shadow-sm mb-2 flex items-start gap-2 ${isDragging ? 'opacity-50' : 'hover:shadow-md'} transition-all cursor-grab active:cursor-grabbing`}
+      className={`p-3 bg-surface border border-[var(--color-border)] rounded-xl shadow-sm mb-2 flex items-start gap-2 ${isDragging ? 'opacity-50' : 'hover:shadow-md'} transition-all cursor-grab active:cursor-grabbing`}
     >
       <GripVertical className="w-4 h-4 text-[var(--color-ink-subtle)] mt-1 flex-shrink-0" />
       <div className="flex-1 min-w-0">
@@ -89,10 +89,10 @@ function DraggableItineraryCard({ item, timeStr, onRemove, onEdit }: {
     <div
       ref={setNodeRef} {...listeners} {...attributes}
       onClick={() => onEdit(item)}
-      className={`bg-white p-2 rounded-lg shadow-sm border border-[var(--color-border)] relative hover:border-[var(--color-border-brand)] transition-colors cursor-grab active:cursor-grabbing ${isDragging ? 'opacity-40' : ''}`}
+      className={`bg-surface p-2 rounded-lg shadow-sm border border-[var(--color-border)] relative hover:border-[var(--color-border-brand)] transition-colors cursor-grab active:cursor-grabbing ${isDragging ? 'opacity-40' : ''}`}
     >
       <div className="flex justify-between items-start mb-1">
-        <span className="text-[11px] font-bold font-mono text-white bg-[var(--color-ink)] px-1.5 py-0.5 rounded shadow-sm">
+        <span className="text-[11px] font-bold font-mono text-on-ink bg-[var(--color-ink)] px-1.5 py-0.5 rounded shadow-sm">
           {item.start_time?.substring(0, 5) || timeStr}
         </span>
         <button
@@ -135,7 +135,7 @@ function DroppableTimeCell({ dayNum, timeStr, items, onRemoveItem, onInsert, onE
     <div ref={setNodeRef} className={`h-28 border-b border-r border-[var(--color-border)] p-1.5 relative group ${isOver ? 'bg-[var(--color-primary-soft)]/50 ring-2 ring-inset ring-[var(--color-primary)]' : 'bg-transparent'} transition-colors flex flex-col gap-1 overflow-y-auto custom-scrollbar`}>
       {/* Insert Button（常駐，行動裝置沒有 hover） */}
       {/* z-20：要低於凍結的時間欄（z-30）與天數列（z-40），否則捲動時會蓋在上面 */}
-      <button onClick={() => onInsert(dayNum, timeStr)} className="absolute bottom-1 right-1 w-6 h-6 rounded-full bg-white shadow-md border border-[var(--color-border)] flex items-center justify-center text-[var(--color-primary)] hover:text-white hover:bg-[var(--color-primary)] opacity-40 group-hover:opacity-100 transition-all z-20">
+      <button onClick={() => onInsert(dayNum, timeStr)} className="absolute bottom-1 right-1 w-6 h-6 rounded-full bg-surface shadow-md border border-[var(--color-border)] flex items-center justify-center text-[var(--color-primary)] hover:text-on-primary hover:bg-[var(--color-primary)] opacity-40 group-hover:opacity-100 transition-all z-20">
         <Plus className="w-3 h-3"/>
       </button>
 
@@ -213,8 +213,8 @@ function AccommodationCell({ day, data, tripId }: { day: number, data?: TripAcco
              </p>
            )}
            {data?.note && <p className="text-xs text-[var(--color-ink-muted)] leading-relaxed whitespace-pre-wrap">{data.note}</p>}
-           {data?.map_url && <a href={data.map_url} target="_blank" rel="noopener noreferrer" className="text-xs text-indigo-700 hover:text-indigo-600 font-medium flex items-center gap-1 bg-white p-1.5 rounded border border-indigo-50 shadow-sm"><Map className="w-3 h-3"/> 地圖導航</a>}
-           {data?.booking_url && <a href={data.booking_url} target="_blank" rel="noopener noreferrer" className="text-xs text-orange-700 hover:text-orange-600 font-medium flex items-center gap-1 bg-white p-1.5 rounded border border-orange-50 shadow-sm"><LinkIcon className="w-3 h-3"/> 訂房資訊</a>}
+           {data?.map_url && <a href={data.map_url} target="_blank" rel="noopener noreferrer" className="text-xs text-indigo-700 hover:text-indigo-600 font-medium flex items-center gap-1 bg-surface p-1.5 rounded border border-indigo-50 shadow-sm"><Map className="w-3 h-3"/> 地圖導航</a>}
+           {data?.booking_url && <a href={data.booking_url} target="_blank" rel="noopener noreferrer" className="text-xs text-orange-700 hover:text-orange-600 font-medium flex items-center gap-1 bg-surface p-1.5 rounded border border-orange-50 shadow-sm"><LinkIcon className="w-3 h-3"/> 訂房資訊</a>}
          </div>
        )}
     </div>
@@ -605,11 +605,11 @@ export default function PlanPage() {
 
   return (
     // h-dvh：鎖定視窗高度，行程表/備選池只在自己面板內捲動，地圖不跟著跑
-    <div className="bg-white h-dvh flex flex-col font-sans overflow-hidden" style={{ color: 'var(--color-ink)' }}>
+    <div className="bg-surface h-dvh flex flex-col font-sans overflow-hidden" style={{ color: 'var(--color-ink)' }}>
       <Sidebar isOpen={isSidebarOpen} onClose={() => setSidebarOpen(false)} currentPage="plan" />
 
       {/* Header */}
-      <div className="flex items-center justify-between p-4 border-b border-[var(--color-border)] bg-white shadow-sm z-20 flex-shrink-0">
+      <div className="flex items-center justify-between p-4 border-b border-[var(--color-border)] bg-surface shadow-sm z-20 flex-shrink-0">
         <div className="flex items-center gap-4">
           <button onClick={() => setSidebarOpen(true)} className="p-2 rounded-xl text-[var(--color-ink-muted)] hover:bg-[var(--color-primary-soft)] transition-colors">
             <Menu className="w-5 h-5" />
@@ -660,7 +660,7 @@ export default function PlanPage() {
           {/* Spreadsheet Board（右側視窗化，內部捲動） */}
           <div className="flex-1 min-h-0 min-w-0 lg:min-w-[320px] overflow-auto custom-scrollbar bg-[var(--color-bg-page)] p-3">
             
-            <div className="bg-white border text-[var(--color-ink)] border-[var(--color-border)] rounded-xl shadow-sm flex flex-col w-max">
+            <div className="bg-surface border text-[var(--color-ink)] border-[var(--color-border)] rounded-xl shadow-sm flex flex-col w-max">
               
               {/* Header Row (Days)：sticky top；z 要壓過時間欄（z-30）與格內元素 */}
               <div className="flex border-b border-[var(--color-border)] bg-[var(--color-bg-page)] sticky top-0 z-40">
@@ -679,7 +679,7 @@ export default function PlanPage() {
               {/* Grid Body */}
               <div className="flex relative">
                  {/* Y-Axis: Time Slots（sticky left：水平捲到 Day 3 也對得到時間） */}
-                 <div className="w-20 flex-shrink-0 bg-white sticky left-0 z-30 flex flex-col border-r border-[var(--color-border)]">
+                 <div className="w-20 flex-shrink-0 bg-surface sticky left-0 z-30 flex flex-col border-r border-[var(--color-border)]">
                     <div className="h-8 flex border-b border-[var(--color-border)] bg-[var(--color-bg-page)]">
                         <button onClick={() => setStartHour(Math.max(0, startHour - 1))} className="flex-1 hover:bg-[var(--color-primary-soft)] flex items-center justify-center text-[var(--color-ink-muted)] transition-colors" title="增加更早時間"><ChevronUp className="w-4 h-4"/></button>
                         <button onClick={() => setStartHour(Math.min(23, startHour + 1))} className="flex-1 hover:bg-[var(--color-primary-soft)] flex items-center justify-center text-[var(--color-ink-muted)] transition-colors border-l border-[var(--color-border)]" title="刪除時間列"><Trash2 className="w-3 h-3"/></button>
@@ -695,12 +695,12 @@ export default function PlanPage() {
                     </div>
                     
                     {/* Placeholder for Accommodation row */}
-                    <div className="flex-1 min-h-[120px] bg-white border-r border-[var(--color-border)] border-b border-[var(--color-border)]"></div>
+                    <div className="flex-1 min-h-[120px] bg-surface border-r border-[var(--color-border)] border-b border-[var(--color-border)]"></div>
                  </div>
 
                  {/* Columns */}
                  {days.map(d => (
-                   <div key={d} className="w-48 flex-shrink-0 flex flex-col bg-white">
+                   <div key={d} className="w-48 flex-shrink-0 flex flex-col bg-surface">
                      <div className="h-8 border-b border-r border-[var(--color-border)] bg-[var(--color-bg-page)]"></div>
                      {timeSlots.map(t => (
                        <DroppableTimeCell
@@ -725,19 +725,19 @@ export default function PlanPage() {
 
           {/* Bucket List Sidebar (Right) */}
           <div className="plan-bucket-panel w-full h-56 lg:h-auto bg-[var(--color-bg-page)] border-t lg:border-t-0 lg:border-l border-[var(--color-border)] flex flex-col flex-shrink-0 shadow-[-10px_0_30px_rgba(0,0,0,0.02)] z-10">
-            <div className="p-4 border-b border-[var(--color-border)] bg-white flex justify-between items-center z-10 shadow-sm relative">
+            <div className="p-4 border-b border-[var(--color-border)] bg-surface flex justify-between items-center z-10 shadow-sm relative">
               <div>
                 <h3 className="font-bold text-[var(--color-ink)] flex items-center gap-2"><Navigation className="w-4 h-4 text-[var(--color-primary)]" /> 備選池</h3>
                 <p className="text-[11px] text-[var(--color-ink-muted)] font-bold mt-1 tracking-normal">拖曳項目至行程表</p>
               </div>
               <div className="flex gap-1.5">
-                <button onClick={() => setImportOpen(true)} className="w-8 h-8 flex items-center justify-center bg-white border border-[var(--color-border)] text-[var(--color-primary-strong)] rounded-lg shadow-sm hover:bg-[var(--color-primary-soft)] transition" title="從探索清單匯入">
+                <button onClick={() => setImportOpen(true)} className="w-8 h-8 flex items-center justify-center bg-surface border border-[var(--color-border)] text-[var(--color-primary-strong)] rounded-lg shadow-sm hover:bg-[var(--color-primary-soft)] transition" title="從探索清單匯入">
                   <Compass className="w-4 h-4" />
                 </button>
-                <button onClick={() => setGListOpen(true)} className="w-8 h-8 flex items-center justify-center bg-white border border-[var(--color-border)] text-[var(--color-primary-strong)] rounded-lg shadow-sm hover:bg-[var(--color-primary-soft)] transition" title="匯入 Google 地圖清單">
+                <button onClick={() => setGListOpen(true)} className="w-8 h-8 flex items-center justify-center bg-surface border border-[var(--color-border)] text-[var(--color-primary-strong)] rounded-lg shadow-sm hover:bg-[var(--color-primary-soft)] transition" title="匯入 Google 地圖清單">
                   <ListPlus className="w-4 h-4" />
                 </button>
-                <button onClick={() => setAddOpen(true)} className="w-8 h-8 flex items-center justify-center bg-[var(--color-primary)] text-white rounded-lg shadow-sm hover:bg-[var(--color-primary-strong)] transition" title="手動新增">
+                <button onClick={() => setAddOpen(true)} className="w-8 h-8 flex items-center justify-center bg-[var(--color-primary)] text-on-primary rounded-lg shadow-sm hover:bg-[var(--color-primary-strong)] transition" title="手動新增">
                   <Plus className="w-4 h-4" />
                 </button>
               </div>
@@ -767,15 +767,15 @@ export default function PlanPage() {
         {/* Drag Overlay for smooth Visual Feedback */}
         <DragOverlay>
           {activeDrag?.kind === 'bucket' ? (
-            <div className="p-3 bg-white border-2 border-[var(--color-primary)] rounded-xl shadow-2xl flex items-start gap-2 rotate-3 scale-105 opacity-90 w-48">
+            <div className="p-3 bg-surface border-2 border-[var(--color-primary)] rounded-xl shadow-2xl flex items-start gap-2 rotate-3 scale-105 opacity-90 w-48">
               <GripVertical className="w-4 h-4 text-[var(--color-ink-subtle)] mt-1 flex-shrink-0" />
               <div>
                 <h4 className="font-bold text-sm text-[var(--color-ink)]">{activeDrag.item.title}</h4>
               </div>
             </div>
           ) : activeDrag?.kind === 'itin' ? (
-            <div className="p-2 bg-white border-2 border-[var(--color-primary)] rounded-lg shadow-2xl rotate-3 scale-105 opacity-90 w-40">
-              <span className="text-[11px] font-bold font-mono text-white bg-[var(--color-ink)] px-1.5 py-0.5 rounded shadow-sm">
+            <div className="p-2 bg-surface border-2 border-[var(--color-primary)] rounded-lg shadow-2xl rotate-3 scale-105 opacity-90 w-40">
+              <span className="text-[11px] font-bold font-mono text-on-ink bg-[var(--color-ink)] px-1.5 py-0.5 rounded shadow-sm">
                 {activeDrag.item.start_time?.substring(0, 5)}
               </span>
               <h4 className="font-bold text-[11px] text-[var(--color-ink)] leading-tight mt-1">{activeDrag.item.location}</h4>
@@ -789,8 +789,8 @@ export default function PlanPage() {
         <form onSubmit={handleAddBucketItem}>
           <div className="space-y-4">
             <div className="flex gap-2">
-              <button type="button" onClick={() => setBucketCategory('attraction')} className={`flex-1 py-2 rounded-xl text-xs font-bold transition-all ${bucketCategory === 'attraction' ? 'bg-[var(--color-primary)] text-white' : 'bg-[var(--color-surface-muted)] text-[var(--color-ink-muted)]'}`}>景點/美食</button>
-              <button type="button" onClick={() => setBucketCategory('accommodation')} className={`flex-1 py-2 rounded-xl text-xs font-bold transition-all ${bucketCategory === 'accommodation' ? 'bg-[var(--color-primary)] text-white' : 'bg-[var(--color-surface-muted)] text-[var(--color-ink-muted)]'}`}>住宿</button>
+              <button type="button" onClick={() => setBucketCategory('attraction')} className={`flex-1 py-2 rounded-xl text-xs font-bold transition-all ${bucketCategory === 'attraction' ? 'bg-[var(--color-primary)] text-on-primary' : 'bg-[var(--color-surface-muted)] text-[var(--color-ink-muted)]'}`}>景點/美食</button>
+              <button type="button" onClick={() => setBucketCategory('accommodation')} className={`flex-1 py-2 rounded-xl text-xs font-bold transition-all ${bucketCategory === 'accommodation' ? 'bg-[var(--color-primary)] text-on-primary' : 'bg-[var(--color-surface-muted)] text-[var(--color-ink-muted)]'}`}>住宿</button>
             </div>
             <input 
               value={bucketTitle} onChange={e => setBucketTitle(e.target.value)} 
@@ -798,7 +798,7 @@ export default function PlanPage() {
               className="w-full bg-[var(--color-bg-page)] p-4 rounded-xl outline-none font-bold focus:ring-2 focus:ring-[var(--color-primary)]"
               autoFocus
             />
-            <button type="submit" className="w-full py-4 bg-[var(--color-primary)] text-white rounded-xl font-bold shadow-lg hover:bg-[var(--color-primary-strong)]">新增</button>
+            <button type="submit" className="w-full py-4 bg-[var(--color-primary)] text-on-primary rounded-xl font-bold shadow-lg hover:bg-[var(--color-primary-strong)]">新增</button>
           </div>
         </form>
       </Modal>
@@ -820,7 +820,7 @@ export default function PlanPage() {
                 autoFocus
               />
             </div>
-            <button type="submit" className="w-full py-4 bg-[var(--color-primary)] text-white rounded-xl font-bold hover:bg-[var(--color-primary-strong)]">儲存</button>
+            <button type="submit" className="w-full py-4 bg-[var(--color-primary)] text-on-primary rounded-xl font-bold hover:bg-[var(--color-primary-strong)]">儲存</button>
           </div>
         </form>
       </Modal>
@@ -838,7 +838,7 @@ export default function PlanPage() {
             const added = !!p.place_id && bucketPlaceIds.has(p.place_id);
             const gone = st === 'expired' || st === 'closed';
             return (
-              <div key={p.id} className={`flex items-center gap-2 p-3 bg-white border border-[var(--color-border-hairline)] rounded-xl ${gone ? 'opacity-60' : ''}`}>
+              <div key={p.id} className={`flex items-center gap-2 p-3 bg-surface border border-[var(--color-border-hairline)] rounded-xl ${gone ? 'opacity-60' : ''}`}>
                 <div className="flex-1 min-w-0">
                   <h4 className="font-bold text-sm text-[var(--color-ink)] flex items-center gap-1.5">
                     <span className="truncate">{p.title}</span>
@@ -855,7 +855,7 @@ export default function PlanPage() {
                   disabled={added || addBucket.isPending}
                   className={`flex-shrink-0 text-xs font-bold px-3 py-1.5 rounded-lg transition-all ${
                     added ? 'bg-[var(--color-primary-soft)] text-[var(--color-primary-strong)] cursor-default'
-                      : 'bg-[var(--color-primary)] text-white hover:bg-[var(--color-primary-strong)] active:scale-95 disabled:opacity-50'
+                      : 'bg-[var(--color-primary)] text-on-primary hover:bg-[var(--color-primary-strong)] active:scale-95 disabled:opacity-50'
                   }`}
                 >
                   {added ? '✓ 已在池中' : '加入'}
@@ -884,7 +884,7 @@ export default function PlanPage() {
                 disabled={setDefaultTransport.isPending}
                 className={`flex items-center justify-center gap-2 p-4 rounded-xl font-bold text-sm transition-all disabled:opacity-50 ${
                   defaultTransport === t
-                    ? 'bg-[var(--color-primary)] text-white shadow-md'
+                    ? 'bg-[var(--color-primary)] text-on-primary shadow-md'
                     : 'bg-[var(--color-bg-page)] text-[var(--color-ink)] border border-[var(--color-border)] hover:bg-[var(--color-primary-soft)]'
                 }`}
               >
@@ -907,7 +907,7 @@ export default function PlanPage() {
               placeholder="https://maps.app.goo.gl/…"
               className="flex-1 min-w-0 bg-[var(--color-bg-page)] p-3.5 rounded-xl outline-none text-xs font-mono font-bold focus:ring-2 focus:ring-[var(--color-primary)] transition-all"
             />
-            <button onClick={parseGList} disabled={glistLoading} className="flex-shrink-0 px-4 py-3.5 bg-[var(--color-primary)] text-white rounded-xl font-bold text-xs hover:bg-[var(--color-primary-strong)] disabled:opacity-50 transition">
+            <button onClick={parseGList} disabled={glistLoading} className="flex-shrink-0 px-4 py-3.5 bg-[var(--color-primary)] text-on-primary rounded-xl font-bold text-xs hover:bg-[var(--color-primary-strong)] disabled:opacity-50 transition">
               {glistLoading ? '解析中…' : '解析'}
             </button>
           </div>
@@ -927,7 +927,7 @@ export default function PlanPage() {
                 {glistResult.places.map((p, i) => {
                   const dup = bucketTitles.has(p.name);
                   return (
-                    <label key={i} className={`flex items-center gap-2.5 p-3 bg-white border border-[var(--color-border-hairline)] rounded-xl cursor-pointer hover:border-[var(--color-border-brand)] transition ${dup ? 'opacity-60' : ''}`}>
+                    <label key={i} className={`flex items-center gap-2.5 p-3 bg-surface border border-[var(--color-border-hairline)] rounded-xl cursor-pointer hover:border-[var(--color-border-brand)] transition ${dup ? 'opacity-60' : ''}`}>
                       <input
                         type="checkbox" checked={glistChecked[i] ?? false}
                         onChange={() => setGlistChecked(prev => prev.map((c, j) => j === i ? !c : c))}
@@ -945,7 +945,7 @@ export default function PlanPage() {
                   );
                 })}
               </div>
-              <button onClick={importGList} disabled={addBucket.isPending} className="w-full py-4 bg-[var(--color-primary)] text-white rounded-xl font-bold shadow-lg hover:bg-[var(--color-primary-strong)] disabled:opacity-50 transition">
+              <button onClick={importGList} disabled={addBucket.isPending} className="w-full py-4 bg-[var(--color-primary)] text-on-primary rounded-xl font-bold shadow-lg hover:bg-[var(--color-primary-strong)] disabled:opacity-50 transition">
                 {addBucket.isPending ? '匯入中…' : `匯入 ${glistChecked.filter(Boolean).length} 個地點`}
               </button>
             </>
@@ -969,7 +969,7 @@ export default function PlanPage() {
               <option>機車</option><option>汽車</option><option>火車</option><option>高鐵</option><option>步行</option>
             </select>
             <textarea value={itinNote} onChange={e => setItinNote(e.target.value)} className="w-full bg-[var(--color-bg-page)] p-4 rounded-xl h-20 outline-none resize-none font-medium focus:ring-2 focus:ring-[var(--color-primary)]" placeholder="備註..." />
-            <button type="submit" disabled={updateItineraryItem.isPending} className="w-full py-4 bg-[var(--color-primary)] text-white rounded-xl font-bold shadow-lg hover:bg-[var(--color-primary-strong)] disabled:opacity-50">儲存</button>
+            <button type="submit" disabled={updateItineraryItem.isPending} className="w-full py-4 bg-[var(--color-primary)] text-on-primary rounded-xl font-bold shadow-lg hover:bg-[var(--color-primary-strong)] disabled:opacity-50">儲存</button>
           </div>
         </form>
       </Modal>
@@ -979,15 +979,15 @@ export default function PlanPage() {
         <form onSubmit={submitEditBucket}>
           <div className="space-y-4">
             <div className="flex gap-2">
-              <button type="button" onClick={() => setBEditCategory('attraction')} className={`flex-1 py-2 rounded-xl text-xs font-bold transition-all ${bEditCategory === 'attraction' ? 'bg-[var(--color-primary)] text-white' : 'bg-[var(--color-surface-muted)] text-[var(--color-ink-muted)]'}`}>景點/美食</button>
-              <button type="button" onClick={() => setBEditCategory('accommodation')} className={`flex-1 py-2 rounded-xl text-xs font-bold transition-all ${bEditCategory === 'accommodation' ? 'bg-[var(--color-primary)] text-white' : 'bg-[var(--color-surface-muted)] text-[var(--color-ink-muted)]'}`}>住宿</button>
+              <button type="button" onClick={() => setBEditCategory('attraction')} className={`flex-1 py-2 rounded-xl text-xs font-bold transition-all ${bEditCategory === 'attraction' ? 'bg-[var(--color-primary)] text-on-primary' : 'bg-[var(--color-surface-muted)] text-[var(--color-ink-muted)]'}`}>景點/美食</button>
+              <button type="button" onClick={() => setBEditCategory('accommodation')} className={`flex-1 py-2 rounded-xl text-xs font-bold transition-all ${bEditCategory === 'accommodation' ? 'bg-[var(--color-primary)] text-on-primary' : 'bg-[var(--color-surface-muted)] text-[var(--color-ink-muted)]'}`}>住宿</button>
             </div>
             <input value={bEditTitle} onChange={e => setBEditTitle(e.target.value)} placeholder="名稱" className="w-full bg-[var(--color-bg-page)] p-4 rounded-xl outline-none font-bold focus:ring-2 focus:ring-[var(--color-primary)]" />
             <input value={bEditLink} onChange={e => setBEditLink(e.target.value)} placeholder="相關連結（可選）" className="w-full bg-[var(--color-bg-page)] p-3 rounded-xl outline-none text-xs font-mono font-bold focus:ring-2 focus:ring-[var(--color-primary)]" />
             <input value={bEditPrice} onChange={e => setBEditPrice(e.target.value)} inputMode="decimal" placeholder="金額（可選）" className="w-full bg-[var(--color-bg-page)] p-3 rounded-xl outline-none text-xs font-bold focus:ring-2 focus:ring-[var(--color-primary)]" />
             <textarea value={bEditNote} onChange={e => setBEditNote(e.target.value)} className="w-full bg-[var(--color-bg-page)] p-4 rounded-xl h-20 outline-none resize-none font-medium focus:ring-2 focus:ring-[var(--color-primary)]" placeholder="備註（可選）" />
             {editingBucket?.address && <p className="text-xs text-[var(--color-ink-muted)] px-1 flex items-center gap-1"><MapPin className="w-3 h-3" />{editingBucket.address}</p>}
-            <button type="submit" disabled={updateBucketItem.isPending} className="w-full py-4 bg-[var(--color-primary)] text-white rounded-xl font-bold shadow-lg hover:bg-[var(--color-primary-strong)] disabled:opacity-50">儲存</button>
+            <button type="submit" disabled={updateBucketItem.isPending} className="w-full py-4 bg-[var(--color-primary)] text-on-primary rounded-xl font-bold shadow-lg hover:bg-[var(--color-primary-strong)] disabled:opacity-50">儲存</button>
           </div>
         </form>
       </Modal>

@@ -9,10 +9,10 @@ interface BadgeProps extends HTMLAttributes<HTMLSpanElement> {
 // 標籤 / pill primitive。輕量底 + 同色系深字，符合設計系統規範。
 const toneStyle: Record<Tone, CSSProperties> = {
   brand: { background: 'var(--color-primary-soft)', color: 'var(--color-primary-strong)' },
-  neutral: { background: 'var(--color-surface-muted)', color: '#4A5551' },
-  success: { background: '#DCF5E8', color: 'var(--color-primary-strong)' },
-  warning: { background: '#FCEFD6', color: '#8A5A00' },
-  danger: { background: '#FBE3E3', color: '#9B2A2A' },
+  neutral: { background: 'var(--color-surface-muted)', color: 'var(--color-ink-muted)' },
+  success: { background: 'var(--color-success-soft)', color: 'var(--color-success-ink)' },
+  warning: { background: 'var(--color-warning-soft)', color: 'var(--color-warning-ink)' },
+  danger: { background: 'var(--color-danger-soft)', color: 'var(--color-danger-ink)' },
 };
 
 export function Badge({ tone = 'brand', className = '', style, ...rest }: BadgeProps) {

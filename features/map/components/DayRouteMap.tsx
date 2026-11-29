@@ -36,9 +36,9 @@ export default function DayRouteMap({ items }: { items: ItineraryItem[] }) {
   if (points.length === 0) return null;
 
   return (
-    <div className="relative isolate rounded-xl overflow-hidden border border-[var(--color-border-hairline)] shadow-[0_8px_30px_rgba(15,110,86,0.06)] h-[280px] bg-white">
+    <div className="relative isolate rounded-xl overflow-hidden border border-[var(--color-border-hairline)] shadow-[0_8px_30px_var(--color-shadow)] h-[280px] bg-surface">
       <TripMap points={points} route={route} fitKey={fitKey} className="w-full h-full" />
-      <div className="absolute top-3 left-3 z-[500] flex items-center gap-1.5 bg-white/90 backdrop-blur px-3 py-1.5 rounded-xl shadow-sm border border-[var(--color-border-hairline)]">
+      <div className="absolute top-3 left-3 z-[500] flex items-center gap-1.5 bg-surface/90 backdrop-blur px-3 py-1.5 rounded-xl shadow-sm border border-[var(--color-border-hairline)]">
         <MapPin className="w-3.5 h-3.5 text-[var(--color-primary)]" />
         <span className="text-xs font-bold text-[var(--color-ink)] tracking-normal">當日路線・{points.length} 個定位點</span>
       </div>

@@ -1,12 +1,13 @@
 'use client';
 
 import { useEffect, useRef } from 'react';
+import { useAppTheme } from '@/features/theme/useAppTheme';
 import { MapContainer, TileLayer, Marker, Popup, Polyline, useMap, useMapEvents } from 'react-leaflet';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 
 // Leaflet 底層封裝：頁面一律透過 next/dynamic({ ssr: false }) 載入本元件。
-// 底圖用 CARTO Voyager（免費、明亮、無需金鑰）。
+// 依主題選用 CARTO Voyager 或深色底圖，保留標記語意色。
 
 export interface MapPoint {
   id: string;
@@ -85,6 +86,8 @@ function MapController({ points, fitKey, focus, onViewChange }: Pick<TripMapProp
 }
 
 export default function TripMap({ points, route, fitKey, focus, onViewChange, className, minHeight = 200 }: TripMapProps) {
+  const { theme } = useAppTheme();
+  const tileUrl = theme === 'aurora' ? 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png' : TILE_URL;
   return (
     <MapContainer
       center={[23.75, 120.95]}
@@ -93,7 +96,7 @@ export default function TripMap({ points, route, fitKey, focus, onViewChange, cl
       className={className ?? 'w-full h-full'}
       style={{ minHeight }}
     >
-      <TileLayer url={TILE_URL} attribution={TILE_ATTRIBUTION} subdomains="abcd" maxZoom={19} />
+      <TileLayer key={tileUrl} url={tileUrl} attribution={TILE_ATTRIBUTION} subdomains="abcd" maxZoom={19} />
       <MapController points={points} fitKey={fitKey} focus={focus} onViewChange={onViewChange} />
 
       {route && route.length >= 2 && (
@@ -112,8 +115,8 @@ export default function TripMap({ points, route, fitKey, focus, onViewChange, cl
                   disabled={p.action.done}
                   style={{
                     marginTop: 8, width: '100%', padding: '6px 10px', borderRadius: 8, border: 'none',
-                    background: p.action.done ? '#CDEEE2' : '#1D9E75',
-                    color: p.action.done ? '#0F6E56' : '#fff',
+                    background: p.action.done ? 'var(--color-primary-soft)' : 'var(--color-primary)',
+                    color: p.action.done ? 'var(--color-primary-strong)' : 'var(--color-on-primary)',
                     fontWeight: 700, fontSize: 12, cursor: p.action.done ? 'default' : 'pointer',
                   }}
                 >

@@ -16,7 +16,7 @@ export default function OpeningHours({ item }: { item: ItineraryItem }) {
   const today = hours[todayIdx];
 
   return (
-    <div className="mt-3 pt-3 border-t border-black/5">
+    <div className="mt-3 pt-3 border-t border-[var(--color-border-hairline)]">
       {/* 手機：一行今日營業時間，點擊展開整週 */}
       <button type="button" onClick={() => setExpanded(v => !v)} className="md:hidden w-full flex items-center gap-1.5 text-xs font-bold text-[var(--color-ink-muted)]">
         <Clock className="w-3 h-3 flex-shrink-0 text-[var(--color-primary)]" />

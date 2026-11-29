@@ -205,7 +205,7 @@ export default function TripMasterPage() {
   };
 
   return (
-    <div className="min-h-screen relative font-sans overflow-x-hidden" style={{ background: 'var(--color-bg-page)', color: 'var(--color-ink)' }}>
+    <div className="min-h-screen relative font-sans overflow-x-hidden" style={{ background: 'transparent', color: 'var(--color-ink)' }}>
       <Sidebar isOpen={isSidebarOpen} onClose={() => setSidebarOpen(false)} currentPage="itinerary" />
 
       <div className="fixed top-6 left-6 z-[100]">
@@ -215,7 +215,7 @@ export default function TripMasterPage() {
       </div>
 
       {/* 封面區域 */}
-      <div className="fixed top-0 left-0 w-full z-0 h-[300px] bg-gray-900">
+      <div className="fixed top-0 left-0 w-full z-0 h-[300px] bg-[var(--color-photo-base)]">
         <img src={tripInfo?.cover_url || ''} className="w-full h-full object-cover" style={{ opacity: Math.max(0, 1 - scrollY/300), transform: `scale(${1 + scrollY * 0.001})` }} />
         <div className="absolute inset-0 bg-gradient-to-t from-[var(--color-bg-page)] via-transparent to-black/30" />
         <div className="absolute bottom-20 left-6 right-6 text-white z-10" style={{ opacity: Math.max(0, 1 - scrollY/200) }}>
@@ -243,11 +243,11 @@ export default function TripMasterPage() {
                       transition: 'all 0.5s cubic-bezier(0.2, 0.8, 0.2, 1)'
                     }}
                     className={`flex-none w-20 h-20 snap-center rounded-2xl font-bold shadow-lg border-2 flex flex-col items-center justify-center transition-all ${
-                      activeDay === d ? 'bg-[var(--color-primary)] text-white border-[var(--color-accent2)] scale-110 z-20' : 'bg-white text-[var(--color-ink-muted)] border-[var(--color-border-hairline)] z-10 hover:border-[var(--color-border-brand)]'
+                      activeDay === d ? 'bg-[var(--color-primary)] text-on-primary border-[var(--color-accent2)] scale-110 z-20' : 'bg-surface text-[var(--color-ink-muted)] border-[var(--color-border-hairline)] z-10 hover:border-[var(--color-border-brand)]'
                     }`}
                   >
                     <span className="text-xs font-bold">D{d}</span>
-                    <span className={`text-[11px] mt-0.5 ${activeDay === d ? 'text-white' : 'text-[var(--color-ink-muted)]'}`}>{getDayDate(d)}</span>
+                    <span className={`text-[11px] mt-0.5 ${activeDay === d ? 'text-on-primary' : 'text-[var(--color-ink-muted)]'}`}>{getDayDate(d)}</span>
                   </button>
                 );
               })}
@@ -262,7 +262,7 @@ export default function TripMasterPage() {
               <DayRouteMap items={currentItems} />
               {/* P5d: 沒有定位點時的提示（可關，本次瀏覽有效） */}
               {currentItems.length > 0 && !currentItems.some(i => i.lat != null && i.lng != null) && !mapHintDismissed && (
-                <div className="flex items-center gap-2 bg-white/80 border border-[var(--color-border-hairline)] rounded-xl px-4 py-3">
+                <div className="flex items-center gap-2 bg-surface/80 border border-[var(--color-border-hairline)] rounded-xl px-4 py-3">
                   <Map className="w-4 h-4 text-[var(--color-primary)] flex-shrink-0" />
                   <span className="flex-1 text-[11px] font-bold text-[var(--color-ink-muted)] leading-relaxed">
                     本日行程還沒有定位點——編輯行程按「用 Google 定位」，或到規劃頁從備選池拖入已定位（📍）項目，這裡就會出現當日地圖
@@ -307,11 +307,11 @@ export default function TripMasterPage() {
                       </div>
                     </div>
 
-                    <div className="absolute left-[52px] top-8 -translate-x-1/2 w-5 h-5 rounded-full border-4 border-[var(--color-bg-page)] bg-[var(--color-primary)] z-30 shadow-[0_0_15px_rgba(29,158,117,0.4)] group-hover:scale-125 transition-transform" />
+                    <div className="absolute left-[52px] top-8 -translate-x-1/2 w-5 h-5 rounded-full border-4 border-[var(--color-bg-page)] bg-[var(--color-primary)] z-30 shadow-[0_0_15px_var(--color-shadow)] group-hover:scale-125 transition-transform" />
 
                     <div className="relative">
                       <div className="flex items-center gap-2 mb-2 font-mono text-xs font-bold">
-                        <span className="bg-[var(--color-ink)] text-white px-3 py-1 rounded-xl shadow-sm flex items-center gap-1">
+                        <span className="bg-[var(--color-ink)] text-on-ink px-3 py-1 rounded-xl shadow-sm flex items-center gap-1">
                           <Clock className="w-3 h-3" />
                           {item.start_time?.substring(0, 5)} {item.end_time && `~ ${item.end_time.substring(0, 5)}`}
                         </span>
@@ -320,7 +320,7 @@ export default function TripMasterPage() {
                           const leg = travelLegs?.[item.id];
                           if (!leg) return null;
                           return (
-                            <span className="bg-white border border-[var(--color-border-hairline)] text-[var(--color-ink-muted)] px-2.5 py-1 rounded-xl shadow-sm flex items-center gap-1" title="從上一個定位點出發的預估交通時間（OSRM）">
+                            <span className="bg-surface border border-[var(--color-border-hairline)] text-[var(--color-ink-muted)] px-2.5 py-1 rounded-xl shadow-sm flex items-center gap-1" title="從上一個定位點出發的預估交通時間（OSRM）">
                               {getTransportEmoji(leg.transport)} {leg.transport === '步行' ? '步行' : '車程'}約 {leg.durationMin} 分・{leg.distanceKm} km
                             </span>
                           );
@@ -337,7 +337,7 @@ export default function TripMasterPage() {
                                           isAccommodation ? 'bg-purple-50/80 border-purple-100 shadow-[0_8px_30px_rgba(168,85,247,0.06)]' :
                                           isOptional ? 'bg-blue-50/40 border-blue-200 border-dashed shadow-[0_8px_30px_rgba(59,130,246,0.04)]' :
                                           isTicket ? 'bg-amber-50/80 border-amber-200 border-dashed shadow-sm' :
-                                          'bg-white border-[var(--color-border-hairline)] shadow-[0_8px_30px_rgba(15,110,86,0.04)] hover:shadow-[0_12px_45px_rgba(15,110,86,0.08)]';
+                                          'bg-surface border-[var(--color-border-hairline)] shadow-[0_8px_30px_var(--color-shadow)] hover:shadow-[0_12px_45px_var(--color-shadow)]';
                                           
                         const titleColor = isTransitItem ? 'text-indigo-900' : isFood ? 'text-orange-950' : isAccommodation ? 'text-purple-950' : 'text-[var(--color-ink)]';
 
@@ -361,7 +361,7 @@ export default function TripMasterPage() {
                                       return urls.map((u, i) => (
                                         <a key={i} href={u.url} target="_blank" className="relative group/btn w-9 h-9 bg-[var(--color-bg-page)] shadow-sm rounded-xl flex items-center justify-center hover:scale-110 active:scale-95 transition-all text-base border border-[var(--color-border-hairline)] text-[var(--color-primary-strong)]">
                                           <MapPin className="w-4 h-4" />
-                                          <span className="absolute -top-8 left-1/2 -translate-x-1/2 whitespace-nowrap bg-gray-800 text-white text-xs py-1 px-2 rounded-lg opacity-0 group-hover/btn:opacity-100 pointer-events-none transition-opacity font-bold">
+                                          <span className="absolute -top-8 left-1/2 -translate-x-1/2 whitespace-nowrap bg-[var(--color-tooltip)] text-[var(--color-on-tooltip)] text-xs py-1 px-2 rounded-lg opacity-0 group-hover/btn:opacity-100 pointer-events-none transition-opacity font-bold">
                                             {u.name}
                                           </span>
                                         </a>
@@ -387,7 +387,7 @@ export default function TripMasterPage() {
                                 {memberNicknames.map(name => {
                                   const status = item.member_statuses?.find((s) => s.member_name === name);
                                   return (
-                                    <div key={name} className="flex items-center justify-between bg-white/70 p-3 rounded-xl border border-amber-100/50">
+                                    <div key={name} className="flex items-center justify-between bg-surface/70 p-3 rounded-xl border border-amber-100/50">
                                       <span className={`text-xs font-bold ${status?.is_ready ? 'text-[var(--color-primary-strong)]' : 'text-[var(--color-ink-muted)]'}`}>
                                         {name} {status?.is_ready ? '● 已取票' : '○ 待處理'}
                                       </span>
@@ -429,13 +429,13 @@ export default function TripMasterPage() {
                     <h3 className="text-xl font-black text-indigo-950 mb-2">{todaysAcc.name}</h3>
                     {(todaysAcc.check_in || todaysAcc.check_out) && (
                       <div className="flex gap-2 mb-2">
-                        {todaysAcc.check_in && <span className="flex items-center gap-1 text-xs font-bold text-indigo-600 bg-white/70 px-2.5 py-1 rounded-lg border border-indigo-100"><Clock className="w-3 h-3" /> 入住 {todaysAcc.check_in.substring(0, 5)}</span>}
-                        {todaysAcc.check_out && <span className="flex items-center gap-1 text-xs font-bold text-indigo-600 bg-white/70 px-2.5 py-1 rounded-lg border border-indigo-100"><Clock className="w-3 h-3" /> 退房 {todaysAcc.check_out.substring(0, 5)}</span>}
+                        {todaysAcc.check_in && <span className="flex items-center gap-1 text-xs font-bold text-indigo-600 bg-surface/70 px-2.5 py-1 rounded-lg border border-indigo-100"><Clock className="w-3 h-3" /> 入住 {todaysAcc.check_in.substring(0, 5)}</span>}
+                        {todaysAcc.check_out && <span className="flex items-center gap-1 text-xs font-bold text-indigo-600 bg-surface/70 px-2.5 py-1 rounded-lg border border-indigo-100"><Clock className="w-3 h-3" /> 退房 {todaysAcc.check_out.substring(0, 5)}</span>}
                       </div>
                     )}
                     {todaysAcc.note && <p className="text-xs text-indigo-900/70 leading-relaxed mb-3 whitespace-pre-wrap">{todaysAcc.note}</p>}
                     <div className="flex gap-3 mt-2">
-                      {todaysAcc.map_url && <a href={todaysAcc.map_url} target="_blank" className="flex items-center gap-1.5 px-4 py-2 bg-white text-indigo-600 font-bold text-xs rounded-xl shadow-sm hover:scale-105 active:scale-95 transition-all"><MapPin className="w-4 h-4"/> 地圖導航</a>}
+                      {todaysAcc.map_url && <a href={todaysAcc.map_url} target="_blank" className="flex items-center gap-1.5 px-4 py-2 bg-surface text-indigo-600 font-bold text-xs rounded-xl shadow-sm hover:scale-105 active:scale-95 transition-all"><MapPin className="w-4 h-4"/> 地圖導航</a>}
                       {todaysAcc.booking_url && <a href={todaysAcc.booking_url} target="_blank" className="flex items-center gap-1.5 px-4 py-2 bg-orange-500 text-white font-bold text-xs rounded-xl shadow-sm hover:scale-105 active:scale-95 transition-all"><Link2 className="w-4 h-4"/> 訂房資訊</a>}
                     </div>
                   </div>
@@ -447,10 +447,10 @@ export default function TripMasterPage() {
       </div>
 
       <div className="fixed bottom-6 right-6 z-[400] flex flex-col gap-2 items-end">
-        <button onClick={() => setImportOpen(true)} className="w-12 h-12 bg-[var(--color-accent2)] text-white rounded-2xl shadow-lg flex items-center justify-center hover:bg-[var(--color-primary)] active:scale-95 transition-all" title="匯入試算表">
+        <button onClick={() => setImportOpen(true)} className="w-12 h-12 bg-[var(--color-accent2)] text-on-primary rounded-2xl shadow-lg flex items-center justify-center hover:bg-[var(--color-primary)] active:scale-95 transition-all" title="匯入試算表">
           <DownloadCloud className="w-5 h-5"/>
         </button>
-        <button onClick={() => { resetForm(); setDay(activeDay); setFormOpen(true); }} className="w-14 h-14 bg-[var(--color-primary)] text-white rounded-2xl shadow-[0_8px_30px_rgba(15,110,86,0.35)] flex items-center justify-center hover:shadow-[0_12px_40px_rgba(15,110,86,0.45)] active:scale-95 transition-all">
+        <button onClick={() => { resetForm(); setDay(activeDay); setFormOpen(true); }} className="w-14 h-14 bg-[var(--color-primary)] text-on-primary rounded-2xl shadow-[0_8px_30px_var(--color-shadow)] flex items-center justify-center hover:shadow-[0_12px_40px_var(--color-shadow)] active:scale-95 transition-all">
           <Plus className="w-8 h-8" />
         </button>
       </div>
@@ -459,7 +459,7 @@ export default function TripMasterPage() {
       <Modal isOpen={isFormOpen} onClose={() => setFormOpen(false)} title={editingId ? '編輯行程' : '新增行程'}>
         <form onSubmit={handleSubmit}>
           <div className="flex gap-2 mb-6 font-bold">
-            <button type="button" onClick={() => setItemType('activity')} className={`flex-1 py-3 rounded-2xl text-xs transition-all ${itemType === 'activity' ? 'bg-[var(--color-primary)] text-white shadow-md' : 'bg-[var(--color-surface-muted)] hover:bg-[var(--color-surface-hover)]'}`}>一般行程</button>
+            <button type="button" onClick={() => setItemType('activity')} className={`flex-1 py-3 rounded-2xl text-xs transition-all ${itemType === 'activity' ? 'bg-[var(--color-primary)] text-on-primary shadow-md' : 'bg-[var(--color-surface-muted)] hover:bg-[var(--color-surface-hover)]'}`}>一般行程</button>
             <button type="button" onClick={() => { setItemType('ticket'); setTransport('高鐵'); }} className={`flex-1 py-3 rounded-2xl text-xs transition-all ${itemType === 'ticket' ? 'bg-amber-600 text-white shadow-md' : 'bg-[var(--color-surface-muted)] hover:bg-[var(--color-surface-hover)]'}`}>交通票券</button>
           </div>
 
@@ -489,7 +489,7 @@ export default function TripMasterPage() {
                         <input 
                           value={spotUrls[spot] || ''} 
                           onChange={e => setSpotUrls(prev => ({...prev, [spot]: e.target.value}))}
-                          className="w-full bg-white p-3 rounded-xl outline-none border border-[var(--color-border-strong)] text-xs font-mono focus:ring-2 focus:ring-[var(--color-primary)] transition-all shadow-sm"
+                          className="w-full bg-surface p-3 rounded-xl outline-none border border-[var(--color-border-strong)] text-xs font-mono focus:ring-2 focus:ring-[var(--color-primary)] transition-all shadow-sm"
                           placeholder={`${spot} 連結`}
                         />
                       </div>
@@ -511,7 +511,7 @@ export default function TripMasterPage() {
 
           <div className="flex gap-4 mt-8">
             <button type="button" onClick={() => setFormOpen(false)} className="flex-1 py-4 text-[var(--color-ink-muted)] font-bold hover:text-[var(--color-ink)] transition-colors">取消</button>
-            <button type="submit" className="flex-1 py-4 bg-[var(--color-primary)] text-white rounded-xl font-bold shadow-lg active:scale-95 transition-all hover:bg-[var(--color-primary-strong)]">儲存行程</button>
+            <button type="submit" className="flex-1 py-4 bg-[var(--color-primary)] text-on-primary rounded-xl font-bold shadow-lg active:scale-95 transition-all hover:bg-[var(--color-primary-strong)]">儲存行程</button>
           </div>
         </form>
       </Modal>

@@ -85,10 +85,10 @@ export default function JournalPage() {
   const charCount = content.length;
 
   return (
-    <div className="min-h-screen relative font-sans overflow-x-hidden" style={{ background: 'var(--color-bg-page)', color: 'var(--color-ink)' }}>
+    <div className="min-h-screen relative font-sans overflow-x-hidden" style={{ background: 'transparent', color: 'var(--color-ink)' }}>
       <Sidebar isOpen={isSidebarOpen} onClose={() => setSidebarOpen(false)} currentPage="journal" />
 
-      <div className="px-4 py-4 border-b border-[var(--color-border)] flex items-center justify-between bg-white/90 backdrop-blur-lg sticky top-0 z-30">
+      <div className="px-4 py-4 border-b border-[var(--color-border)] flex items-center justify-between bg-surface/90 backdrop-blur-lg sticky top-0 z-30">
         <div className="flex items-center">
           <button onClick={() => setSidebarOpen(true)} className="sidebar-hamburger p-2.5 hover:bg-[var(--color-primary-soft)] rounded-xl transition-colors">☰</button>
           <h1 className="ml-4 font-bold text-lg tracking-tight">每日日記</h1>
@@ -116,14 +116,14 @@ export default function JournalPage() {
                 onClick={() => setActiveDay(d)}
                 className={`flex-none flex flex-col items-center px-4 py-2.5 rounded-2xl text-xs font-bold transition-all border-2 ${
                   activeDay === d
-                    ? 'bg-[var(--color-ink)] text-white border-[var(--color-ink)] shadow-lg'
+                    ? 'bg-[var(--color-ink)] text-on-ink border-[var(--color-ink)] shadow-lg'
                     : hasDiary
                     ? 'bg-[var(--color-primary-soft)] border-[var(--color-border-brand)] text-[var(--color-primary-strong)]'
-                    : 'bg-white border-[var(--color-border-hairline)] text-[var(--color-ink-muted)] hover:border-[var(--color-border-brand)]'
+                    : 'bg-surface border-[var(--color-border-hairline)] text-[var(--color-ink-muted)] hover:border-[var(--color-border-brand)]'
                 }`}
               >
                 <span>D{d}</span>
-                <span className={`text-[11px] mt-0.5 ${activeDay === d ? 'text-white' : ''}`}>{getDayDate(d)}</span>
+                <span className={`text-[11px] mt-0.5 ${activeDay === d ? 'text-on-ink' : ''}`}>{getDayDate(d)}</span>
                 {hasDiary && activeDay !== d && <span className="w-1.5 h-1.5 rounded-full bg-[var(--color-accent2)] mt-1" />}
               </button>
             );
@@ -131,7 +131,7 @@ export default function JournalPage() {
         </div>
 
         {/* 編輯器卡片 */}
-        <div className="bg-white rounded-xl shadow-sm border border-[var(--color-border)] overflow-hidden min-h-[400px]">
+        <div className="bg-surface rounded-xl shadow-sm border border-[var(--color-border)] overflow-hidden min-h-[400px]">
           {/* 日期標頭 */}
           <div className="px-6 pt-5 pb-3 border-b border-[var(--color-border)]">
             <div className="flex justify-between items-center">
@@ -162,7 +162,7 @@ export default function JournalPage() {
                 onClick={() => setActiveDay(d)}
                 className={`w-8 h-8 rounded-lg flex items-center justify-center text-xs font-bold cursor-pointer transition-all ${
                   filledDays.includes(d)
-                    ? 'bg-[var(--color-primary)] text-white shadow-sm'
+                    ? 'bg-[var(--color-primary)] text-on-primary shadow-sm'
                     : 'bg-[var(--color-surface-muted)] text-[var(--color-ink-muted)] hover:bg-[var(--color-surface-hover)]'
                 } ${activeDay === d ? 'ring-2 ring-[var(--color-ink)] ring-offset-2' : ''}`}
               >
