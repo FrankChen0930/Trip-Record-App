@@ -8,6 +8,30 @@
 
 ---
 
+## 2026-11-30 — 照片穩定瀑布流、全部回憶與桌面支出排版
+
+- 照片網格改為 `features/photos/components/StableMasonry.tsx`：matchMedia 沿用 2／md 3／lg 4 欄，
+  依原清單順序和估高選擇最短欄。分配存於固定清單身分與欄數的元件狀態，圖片載入不重新分欄；
+  只有清單身分／順序或欄數改變才重建。預設 4:3 保留空間，載入後採自然比例，同欄下方仍可能隨高度差移動。
+  使用既有 skeleton-block、縮圖 lazy／async、一次原圖備援及淡入；影片保留播放入口，外部連結與刪除保留。
+  刪除按鈕常駐並提供 44px 點擊區，圖片可用鍵盤開啟；Lightbox 每次重開皆從點擊的清單索引開始。
+- 旅程 end_date 嚴格早於本地今天才顯示首項「全部回憶」，無結束日期不開放；已結束且無有效偏好時預設開啟。
+  每旅程保存最後選擇，localStorage 讀寫均有 try/catch，儲存受限時保留本次工作階段偏好；沿用 Day 0 偏好，
+  並納入有照片的其他日期。相簿含 Day 0，按 day、created_at 排序，連續瀑布流及 Lightbox 跨日瀏覽；
+  縮圖附 Day 標示，相簿完全隱藏上傳／連結／進度控制，影片 preload=none，仍可刪除。
+- 支出頁 lg 起放大內文至 15–16px、小標至少 13px、金額及總額加大、明細與操作區增加間距；
+  xl 使用最大 1440px 的左明細／右結算與個人摘要雙欄。手機原有單欄順序與行為保留，欠款紅與自訂分帳橙不變。
+  新增樣式沿用三主題語意 token；新動畫尊重 reduced-motion，支出封面視差於 reduced-motion 停用。
+- 驗證：`npm run typecheck` 通過；`npm test` 全部 13 個測試檔通過，新增 masonry／album 純函式測試，
+  涵蓋依序分欄、等高、已知／無效比例、501 筆、欄數變更、日期邊界、偏好與跨日排序。
+  指定全部修改 TS／TSX 的 ESLint 無新增診斷（原 2 errors／3 warnings，現 2 errors／1 warning；
+  剩餘為支出頁既有 effect、memoization 與封面 img 診斷）。Tailwind／PostCSS 編譯與 `git diff --check` 通過。
+  `npm run build` 僅因無法連線 Google Fonts 下載 Geist／Geist Mono／Noto Sans TC 失敗；未完成瀏覽器視覺與互動實測。
+- 未新增依賴、未提交／推送、未操作遠端資料服務或 SQL；未修改 `.claude/`、`.claude-flow/`、`.agents/`、`.codex/`、`docs/`。
+  遵循單一寫入者；嘗試啟動 Codex CLI 子程序時初始化遭唯讀檔案系統阻擋，實作由當前 Codex 工作階段完成。
+
+---
+
 ## 2026-11-30 — 主題系統 Phase 3：頁面轉場
 
 - 使用瀏覽器 `document.startViewTransition()` 搭配 Next App Router；沒有使用 React ViewTransition 元件或 Next experimental flag。

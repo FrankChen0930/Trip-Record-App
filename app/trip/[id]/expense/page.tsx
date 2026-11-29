@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, useMemo } from 'react';
+import { useEffect, useState, useMemo, useSyncExternalStore } from 'react';
 import { useParams } from 'next/navigation';
 import Sidebar from '@/components/Sidebar';
 import BottomTabs from '@/components/BottomTabs';
@@ -16,7 +16,15 @@ import { useExpenses } from '@/features/expenses/hooks/useExpenses';
 import { useSaveExpense, useDeleteExpense, useSettleDebt } from '@/features/expenses/hooks/useExpenseMutations';
 import { computeBalances, getTransactions } from '@/features/expenses/settle';
 
+function subscribeMotion(callback: () => void) {
+  const query = window.matchMedia('(prefers-reduced-motion: reduce)');
+  query.addEventListener('change', callback);
+  return () => query.removeEventListener('change', callback);
+}
+const reducedMotionSnapshot = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
 export default function TripExpensePage() {
+  const reducedMotion = useSyncExternalStore(subscribeMotion, reducedMotionSnapshot, () => true);
   const params = useParams();
   const tripId = Array.isArray(params.id) ? params.id[0] : params.id;
 
@@ -181,23 +189,24 @@ export default function TripExpensePage() {
 
   // 視覺參數
   const headerHeight = 280;
-  const opacity = Math.max(0, 1 - scrollY / headerHeight);
+  const opacity = reducedMotion ? 1 : Math.max(0, 1 - scrollY / headerHeight);
 
   return (
-    <div className="min-h-screen relative" style={{ background: 'transparent', color: 'var(--color-ink)' }}>
+    <div className="min-h-screen relative motion-reduce:[&_*]:transition-none" style={{ background: 'transparent', color: 'var(--color-ink)' }}>
       <Sidebar isOpen={isSidebarOpen} onClose={() => setSidebarOpen(false)} currentPage="expense" />
 
       {/* 沉浸式封面背景 */}
       <div className="fixed top-0 left-0 w-full z-0 h-[280px] overflow-hidden bg-[var(--color-photo-base)]">
         <img
+          alt=""
           src={tripInfo?.cover_url || "https://images.unsplash.com/photo-1554224155-6726b3ff858f"}
           className="w-full h-full object-cover"
-          style={{ opacity, transform: `scale(${1 + scrollY * 0.001})` }}
+          style={{ opacity, transform: reducedMotion ? undefined : `scale(${1 + scrollY * 0.001})` }}
         />
         <div className="absolute inset-0 bg-gradient-to-t from-[var(--color-bg-page)] via-transparent to-black/50" />
         <div className="absolute bottom-16 left-6 text-white" style={{ opacity }}>
           <h1 className="text-3xl font-black drop-shadow-lg tracking-tight">{tripInfo?.name}</h1>
-          <p className="text-xs font-bold tracking-normal mt-1">Settlement Archive / 帳目檔案</p>
+          <p className="text-xs lg:text-[15px] font-bold tracking-normal mt-1">Settlement Archive / 帳目檔案</p>
         </div>
       </div>
 
@@ -206,195 +215,198 @@ export default function TripExpensePage() {
         <button onClick={() => setSidebarOpen(true)} className={`p-2.5 rounded-xl transition-all ${scrollY > 100 ? 'text-[var(--color-ink)] hover:bg-[var(--color-primary-soft)]' : 'text-white glass-dark'}`}>
           <Menu className="h-5 w-5" />
         </button>
-        <h1 className={`ml-4 font-bold text-sm transition-all ${scrollY > 100 ? 'opacity-100 text-[var(--color-primary-strong)]' : 'opacity-0'}`}>
+        <h1 className={`ml-4 font-bold text-sm lg:text-base transition-all ${scrollY > 100 ? 'opacity-100 text-[var(--color-primary-strong)]' : 'opacity-0'}`}>
           {tripInfo?.name} - 支出結算
         </h1>
       </div>
 
       {/* 內容區塊 */}
       <div className="relative z-10" style={{ marginTop: `${headerHeight - 40}px` }}>
-        <div className="rounded-t-[3rem] p-6 min-h-screen" style={{ background: 'var(--color-bg-page)' }}>
+        <div className="rounded-t-[3rem] p-6 lg:p-8 min-h-screen" style={{ background: 'var(--color-bg-page)' }}>
 
-          {/* 總額統計卡片 */}
-          <div className="bg-gradient-to-br from-[var(--color-primary)] to-[var(--color-primary-strong)] p-6 rounded-xl shadow-lg mb-6 text-on-primary">
-            <p className="text-xs font-bold text-on-primary uppercase tracking-widest mb-1">Total Expenses</p>
-            <p className="text-4xl font-black font-mono">${totalExpenses.toFixed(0)}</p>
-            <p className="text-xs text-on-primary mt-2">{expenses.length} 筆紀錄 · {members.length} 位成員</p>
-          </div>
-
-          {/* 成員墊付比例 (簡單圓形圖示) */}
-          {Object.keys(categoryMap).length > 0 && (
-            <div className="bg-surface p-5 rounded-xl shadow-sm mb-6 border border-[var(--color-border-hairline)]">
-              <h3 className="text-xs font-bold text-[var(--color-ink-muted)] tracking-normal mb-4">墊付比例</h3>
-              <div className="flex gap-3 flex-wrap">
-                {Object.entries(categoryMap).map(([name, amount], i) => (
-                  <div key={name} className="flex items-center gap-2 bg-[var(--color-bg-page)] px-3 py-2 rounded-xl">
-                    <div className="w-3 h-3 rounded-full" style={{ backgroundColor: pieColors[i % pieColors.length] }} />
-                    <span className="text-xs font-bold">{name}</span>
-                    <span className="text-xs text-[var(--color-ink-muted)] font-mono">${(amount as number).toFixed(0)}</span>
-                    <span className="text-[11px] text-[var(--color-ink-muted)]">({((amount as number) / totalExpenses * 100).toFixed(0)}%)</span>
-                  </div>
-                ))}
-              </div>
-              {/* 進度條 */}
-              <div className="flex h-2 rounded-full overflow-hidden mt-4">
-                {Object.entries(categoryMap).map(([name, amount], i) => (
-                  <div
-                    key={name}
-                    className="h-full transition-all duration-700"
-                    style={{
-                      width: `${(amount as number) / totalExpenses * 100}%`,
-                      backgroundColor: pieColors[i % pieColors.length]
-                    }}
-                  />
-                ))}
-              </div>
-            </div>
-          )}
-
-          {/* 結清建議卡片 */}
-          <div className="bg-surface p-6 rounded-xl shadow-sm mb-6 border border-[var(--color-border-brand)]">
-            <div className="flex justify-between items-center mb-5">
-              <h2 className="text-xs font-bold text-[var(--color-primary-strong)] tracking-normal px-2 py-1 bg-[var(--color-primary-soft)] rounded-lg">最佳結清路徑</h2>
-              <span className="text-[11px] text-[var(--color-ink-muted)] font-mono">ALGORITHM V3.1</span>
+          <div className="mx-auto max-w-[1440px] xl:grid xl:grid-cols-[minmax(0,1fr)_minmax(400px,0.8fr)] xl:items-start xl:gap-8">
+          <div className="min-w-0 xl:col-start-2 xl:row-start-1">
+            {/* 總額統計卡片 */}
+            <div className="bg-gradient-to-br from-[var(--color-primary)] to-[var(--color-primary-strong)] p-6 rounded-xl shadow-lg mb-6 text-on-primary">
+              <p className="text-xs lg:text-[15px] font-bold text-on-primary uppercase tracking-widest mb-1">Total Expenses</p>
+              <p className="text-4xl lg:text-5xl font-black font-mono">${totalExpenses.toFixed(0)}</p>
+              <p className="text-xs lg:text-[15px] text-on-primary mt-2">{expenses.length} 筆紀錄 · {members.length} 位成員</p>
             </div>
 
-            {transactions.length > 0 ? (
-              <div className="space-y-3">
-                {transactions.map((t, i) => (
-                  <div key={i} className="flex justify-between items-center bg-[var(--color-bg-page)] p-4 rounded-2xl border border-[var(--color-border-hairline)] card-hover">
-                    <div className="flex flex-col">
-                      <span className="text-[11px] text-[var(--color-ink-muted)] font-bold uppercase">Debtor</span>
-                      <span className="font-bold text-red-700">{t.from}</span>
+            {/* 成員墊付比例 (簡單圓形圖示) */}
+            {Object.keys(categoryMap).length > 0 && (
+              <div className="bg-surface p-5 rounded-xl shadow-sm mb-6 border border-[var(--color-border-hairline)]">
+                <h3 className="text-xs lg:text-[15px] font-bold text-[var(--color-ink-muted)] tracking-normal mb-4">墊付比例</h3>
+                <div className="flex gap-3 flex-wrap">
+                  {Object.entries(categoryMap).map(([name, amount], i) => (
+                    <div key={name} className="flex items-center gap-2 bg-[var(--color-bg-page)] px-3 py-2 rounded-xl">
+                      <div className="w-3 h-3 rounded-full" style={{ backgroundColor: pieColors[i % pieColors.length] }} />
+                      <span className="text-xs lg:text-[15px] font-bold">{name}</span>
+                      <span className="text-xs lg:text-[15px] text-[var(--color-ink-muted)] font-mono">${(amount as number).toFixed(0)}</span>
+                      <span className="text-[11px] lg:text-[13px] text-[var(--color-ink-muted)]">({((amount as number) / totalExpenses * 100).toFixed(0)}%)</span>
                     </div>
-                    <div className="flex flex-col items-center px-4 flex-1">
-                      <span className="text-[var(--color-ink-subtle)] text-xl">→</span>
-                      <span className="font-mono font-bold text-[var(--color-primary-strong)] text-lg">${t.amt.toFixed(0)}</span>
-                    </div>
-                    <div className="flex flex-col items-end mr-4">
-                      <span className="text-[11px] text-[var(--color-ink-muted)] font-bold uppercase text-right">Creditor</span>
-                      <span className="font-bold text-[var(--color-primary-strong)]">{t.to}</span>
-                    </div>
-                    <button onClick={() => handleSettleDebt(t.from, t.to, t.amt)} className="px-3 py-2 bg-[var(--color-primary-soft)] text-[var(--color-primary-strong)] hover:bg-[var(--color-primary-soft-hover)] font-bold text-xs rounded-xl transition-colors whitespace-nowrap">清帳</button>
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <div className="text-center py-8">
-                <Receipt className="w-8 h-8 text-[var(--color-border-brand)] mx-auto mb-2 opacity-70" />
-                <p className="text-[var(--color-ink-muted)] italic text-sm font-medium">目前帳目已平清</p>
-              </div>
-            )}
-          </div>
-
-          {/* 成員個人紀錄 (Member Ledger) */}
-          <div className="bg-surface p-6 rounded-xl shadow-sm mb-6 border border-[var(--color-border-hairline)]">
-            <div className="flex justify-between items-center mb-5">
-              <h2 className="text-xs font-bold text-[var(--color-ink-muted)] tracking-normal px-2 py-1 bg-[var(--color-bg-page)] rounded-lg">個人花費紀錄</h2>
-              <select value={selectedLedgerMember} onChange={e => setSelectedLedgerMember(e.target.value)} className="bg-[var(--color-bg-page)] border-none rounded-xl px-3 py-1 text-sm font-bold text-[var(--color-ink)] outline-none cursor-pointer hover:bg-[var(--color-primary-soft)] transition-colors">
-                <option value="">選擇成員...</option>
-                {members.map(m => (
-                  <option key={m.id} value={m.nickname}>{m.nickname}</option>
-                ))}
-              </select>
-            </div>
-
-            {selectedLedgerMember ? (() => {
-              const memberTxs = expenses.filter(e => !e.is_transfer && (e.payer === selectedLedgerMember || e.participants.includes(selectedLedgerMember)));
-              const totalPaid = memberTxs.filter(e => e.payer === selectedLedgerMember).reduce((acc, e) => acc + Number(e.amount), 0);
-              const totalOwed = memberTxs.reduce((acc, e) => {
-                if (e.split_type === 'custom' && e.split_details?.[selectedLedgerMember]) {
-                  return acc + Number(e.split_details[selectedLedgerMember]);
-                } else if (e.participants.includes(selectedLedgerMember)) {
-                  return acc + (Number(e.amount) / e.participants.length);
-                }
-                return acc;
-              }, 0);
-
-              return (
-                <div className="space-y-4">
-                  <div className="flex gap-4 mb-4">
-                    <div className="flex-1 bg-[var(--color-primary-soft)] p-3 rounded-xl flex flex-col items-center">
-                       <span className="text-xs font-bold text-[var(--color-primary-strong)]">總墊付</span>
-                       <span className="font-mono font-black text-[var(--color-primary-strong)] text-lg">${totalPaid.toFixed(0)}</span>
-                    </div>
-                    <div className="flex-1 bg-red-50 p-3 rounded-xl flex flex-col items-center">
-                       <span className="text-xs font-bold text-red-700">總分攤 (應付)</span>
-                       <span className="font-mono font-black text-red-600 text-lg">${totalOwed.toFixed(0)}</span>
-                    </div>
-                  </div>
-                  <div className="space-y-2 max-h-[300px] overflow-y-auto custom-scrollbar pr-2">
-                    {memberTxs.map(exp => {
-                       let myShare = 0;
-                       if (exp.split_type === 'custom' && exp.split_details?.[selectedLedgerMember]) {
-                         myShare = Number(exp.split_details[selectedLedgerMember]);
-                       } else if (exp.participants.includes(selectedLedgerMember)) {
-                         myShare = Number(exp.amount) / exp.participants.length;
-                       }
-                       const iPaid = exp.payer === selectedLedgerMember;
-                       
-                       return (
-                         <div key={exp.id} className="flex justify-between items-center text-sm p-3 bg-[var(--color-bg-page)] rounded-xl border border-transparent hover:border-[var(--color-border)] transition-colors">
-                           <div className="flex flex-col">
-                             <span className="font-bold text-[var(--color-ink)] text-xs">{exp.item_name}</span>
-                             <span className="text-[11px] text-[var(--color-ink-muted)] font-bold">{new Date(exp.created_at).toLocaleDateString()}</span>
-                           </div>
-                           <div className="flex items-center gap-4 text-right">
-                             {myShare > 0 && <div className="flex flex-col items-end"><span className="text-[11px] text-red-700 font-bold tracking-normal mb-0.5">被分攤</span><span className="font-mono text-red-700 font-bold leading-none">${myShare.toFixed(0)}</span></div>}
-                             {iPaid && <div className="flex flex-col items-end"><span className="text-[11px] text-[var(--color-primary-strong)] font-bold tracking-normal mb-0.5">代墊</span><span className="font-mono text-[var(--color-primary-strong)] font-bold leading-none">${Number(exp.amount).toFixed(0)}</span></div>}
-                           </div>
-                         </div>
-                       );
-                    })}
-                    {memberTxs.length === 0 && <p className="text-center text-xs text-[var(--color-ink-muted)] py-4 font-bold">目前沒有相關花費紀錄</p>}
-                  </div>
+                  ))}
                 </div>
-              );
-            })() : (
-              <div className="text-center py-6 text-xs text-[var(--color-ink-muted)] font-bold bg-[var(--color-bg-page)] rounded-xl border border-dashed border-[var(--color-border-strong)]">請選擇上方選單以查看個人帳本明細</div>
+                {/* 進度條 */}
+                <div className="flex h-2 rounded-full overflow-hidden mt-4">
+                  {Object.entries(categoryMap).map(([name, amount], i) => (
+                    <div
+                      key={name}
+                      className="h-full transition-all duration-700"
+                      style={{
+                        width: `${(amount as number) / totalExpenses * 100}%`,
+                        backgroundColor: pieColors[i % pieColors.length]
+                      }}
+                    />
+                  ))}
+                </div>
+              </div>
             )}
-          </div>
 
+            {/* 結清建議卡片 */}
+            <div className="bg-surface p-6 rounded-xl shadow-sm mb-6 border border-[var(--color-border-brand)]">
+              <div className="flex justify-between items-center mb-5">
+                <h2 className="text-xs lg:text-[15px] font-bold text-[var(--color-primary-strong)] tracking-normal px-2 py-1 bg-[var(--color-primary-soft)] rounded-lg">最佳結清路徑</h2>
+                <span className="text-[11px] lg:text-[13px] text-[var(--color-ink-muted)] font-mono">ALGORITHM V3.1</span>
+              </div>
+
+              {transactions.length > 0 ? (
+                <div className="space-y-3">
+                  {transactions.map((t, i) => (
+                    <div key={i} className="flex justify-between items-center bg-[var(--color-bg-page)] p-4 lg:py-5 rounded-2xl border border-[var(--color-border-hairline)] card-hover">
+                      <div className="flex flex-col">
+                        <span className="text-[11px] lg:text-[13px] text-[var(--color-ink-muted)] font-bold uppercase">Debtor</span>
+                        <span className="font-bold text-red-700">{t.from}</span>
+                      </div>
+                      <div className="flex flex-col items-center px-4 flex-1">
+                        <span className="text-[var(--color-ink-subtle)] text-xl">→</span>
+                        <span className="font-mono font-bold text-[var(--color-primary-strong)] text-lg lg:text-xl">${t.amt.toFixed(0)}</span>
+                      </div>
+                      <div className="flex flex-col items-end mr-4">
+                        <span className="text-[11px] lg:text-[13px] text-[var(--color-ink-muted)] font-bold uppercase text-right">Creditor</span>
+                        <span className="font-bold text-[var(--color-primary-strong)]">{t.to}</span>
+                      </div>
+                      <button onClick={() => handleSettleDebt(t.from, t.to, t.amt)} className="px-3 py-2 bg-[var(--color-primary-soft)] text-[var(--color-primary-strong)] hover:bg-[var(--color-primary-soft-hover)] font-bold text-xs lg:text-[15px] rounded-xl transition-colors whitespace-nowrap">清帳</button>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="text-center py-8">
+                  <Receipt className="w-8 h-8 text-[var(--color-border-brand)] mx-auto mb-2 opacity-70" />
+                  <p className="text-[var(--color-ink-muted)] italic text-sm lg:text-base font-medium">目前帳目已平清</p>
+                </div>
+              )}
+            </div>
+
+            {/* 成員個人紀錄 (Member Ledger) */}
+            <div className="bg-surface p-6 rounded-xl shadow-sm mb-6 border border-[var(--color-border-hairline)]">
+              <div className="flex justify-between items-center mb-5">
+                <h2 className="text-xs lg:text-[15px] font-bold text-[var(--color-ink-muted)] tracking-normal px-2 py-1 bg-[var(--color-bg-page)] rounded-lg">個人花費紀錄</h2>
+                <select value={selectedLedgerMember} onChange={e => setSelectedLedgerMember(e.target.value)} className="bg-[var(--color-bg-page)] border-none rounded-xl px-3 py-1 text-sm lg:text-base font-bold text-[var(--color-ink)] outline-none cursor-pointer hover:bg-[var(--color-primary-soft)] transition-colors">
+                  <option value="">選擇成員...</option>
+                  {members.map(m => (
+                    <option key={m.id} value={m.nickname}>{m.nickname}</option>
+                  ))}
+                </select>
+              </div>
+
+              {selectedLedgerMember ? (() => {
+                const memberTxs = expenses.filter(e => !e.is_transfer && (e.payer === selectedLedgerMember || e.participants.includes(selectedLedgerMember)));
+                const totalPaid = memberTxs.filter(e => e.payer === selectedLedgerMember).reduce((acc, e) => acc + Number(e.amount), 0);
+                const totalOwed = memberTxs.reduce((acc, e) => {
+                  if (e.split_type === 'custom' && e.split_details?.[selectedLedgerMember]) {
+                    return acc + Number(e.split_details[selectedLedgerMember]);
+                  } else if (e.participants.includes(selectedLedgerMember)) {
+                    return acc + (Number(e.amount) / e.participants.length);
+                  }
+                  return acc;
+                }, 0);
+
+                return (
+                  <div className="space-y-4">
+                    <div className="flex gap-4 mb-4">
+                      <div className="flex-1 bg-[var(--color-primary-soft)] p-3 rounded-xl flex flex-col items-center">
+                         <span className="text-xs lg:text-[15px] font-bold text-[var(--color-primary-strong)]">總墊付</span>
+                         <span className="font-mono font-black text-[var(--color-primary-strong)] text-lg lg:text-xl">${totalPaid.toFixed(0)}</span>
+                      </div>
+                      <div className="flex-1 bg-red-50 p-3 rounded-xl flex flex-col items-center">
+                         <span className="text-xs lg:text-[15px] font-bold text-red-700">總分攤 (應付)</span>
+                         <span className="font-mono font-black text-red-600 text-lg lg:text-xl">${totalOwed.toFixed(0)}</span>
+                      </div>
+                    </div>
+                    <div className="space-y-2 max-h-[300px] overflow-y-auto custom-scrollbar pr-2">
+                      {memberTxs.map(exp => {
+                         let myShare = 0;
+                         if (exp.split_type === 'custom' && exp.split_details?.[selectedLedgerMember]) {
+                           myShare = Number(exp.split_details[selectedLedgerMember]);
+                         } else if (exp.participants.includes(selectedLedgerMember)) {
+                           myShare = Number(exp.amount) / exp.participants.length;
+                         }
+                         const iPaid = exp.payer === selectedLedgerMember;
+                       
+                         return (
+                           <div key={exp.id} className="flex justify-between items-center text-sm lg:text-base p-3 bg-[var(--color-bg-page)] rounded-xl border border-transparent hover:border-[var(--color-border)] transition-colors">
+                             <div className="flex flex-col">
+                               <span className="font-bold text-[var(--color-ink)] text-xs lg:text-[15px]">{exp.item_name}</span>
+                               <span className="text-[11px] lg:text-[13px] text-[var(--color-ink-muted)] font-bold">{new Date(exp.created_at).toLocaleDateString()}</span>
+                             </div>
+                             <div className="flex items-center gap-4 text-right">
+                               {myShare > 0 && <div className="flex flex-col items-end"><span className="text-[11px] lg:text-[13px] text-red-700 font-bold tracking-normal mb-0.5">被分攤</span><span className="font-mono text-red-700 font-bold leading-none">${myShare.toFixed(0)}</span></div>}
+                               {iPaid && <div className="flex flex-col items-end"><span className="text-[11px] lg:text-[13px] text-[var(--color-primary-strong)] font-bold tracking-normal mb-0.5">代墊</span><span className="font-mono text-[var(--color-primary-strong)] font-bold leading-none">${Number(exp.amount).toFixed(0)}</span></div>}
+                             </div>
+                           </div>
+                         );
+                      })}
+                      {memberTxs.length === 0 && <p className="text-center text-xs lg:text-[15px] text-[var(--color-ink-muted)] py-4 font-bold">目前沒有相關花費紀錄</p>}
+                    </div>
+                  </div>
+                );
+              })() : (
+                <div className="text-center py-6 text-xs lg:text-[15px] text-[var(--color-ink-muted)] font-bold bg-[var(--color-bg-page)] rounded-xl border border-dashed border-[var(--color-border-strong)]">請選擇上方選單以查看個人帳本明細</div>
+              )}
+            </div>
+
+          </div>
           {/* 支出歷史清單 */}
-          <div className="space-y-3 pb-24">
-            <h3 className="text-xs font-bold text-[var(--color-ink-muted)] tracking-normal px-1 mb-2">支出明細 (RECENT ACTIVITY)</h3>
+          <div className="min-w-0 space-y-3 lg:space-y-4 pb-24 xl:col-start-1 xl:row-start-1">
+            <h3 className="text-xs lg:text-[15px] font-bold text-[var(--color-ink-muted)] tracking-normal px-1 mb-2">支出明細 (RECENT ACTIVITY)</h3>
             {loading ? <ExpenseSkeleton /> :
               expenses.length === 0 ? (
                 <div className="empty-state">
                   <div className="empty-state-icon"><Receipt className="w-12 h-12 text-[var(--color-ink-muted)]" /></div>
-                  <h3 className="text-lg font-bold mb-2" style={{ color: 'var(--color-ink-muted)' }}>還沒有支出紀錄</h3>
-                  <p className="text-sm" style={{ color: 'var(--color-ink-muted)' }}>點擊右下角的 {<DollarSign className="inline w-4 h-4" />} 按鈕開始記帳！</p>
+                  <h3 className="text-lg lg:text-xl font-bold mb-2" style={{ color: 'var(--color-ink-muted)' }}>還沒有支出紀錄</h3>
+                  <p className="text-sm lg:text-base" style={{ color: 'var(--color-ink-muted)' }}>點擊右下角的 {<DollarSign className="inline w-4 h-4" />} 按鈕開始記帳！</p>
                 </div>
               ) :
               expenses.map(exp => (
-                <div key={exp.id} className={`p-5 rounded-xl shadow-sm flex justify-between items-center border border-transparent transition-all card-hover group ${exp.is_transfer ? 'bg-[var(--color-primary-soft)]/40 hover:border-[var(--color-border-brand)]' : 'bg-surface hover:border-[var(--color-border-brand)]'}`}>
-                  <div>
-                    <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full tracking-tighter mb-2 inline-block ${exp.is_transfer ? 'bg-[var(--color-primary-soft)] text-[var(--color-primary-strong)]' : 'bg-[var(--color-surface-muted)] text-[var(--color-ink-muted)]'}`}>
+                <div key={exp.id} className={`p-5 lg:p-6 lg:gap-4 rounded-xl shadow-sm flex justify-between items-center border border-transparent transition-all card-hover group ${exp.is_transfer ? 'bg-[var(--color-primary-soft)]/40 hover:border-[var(--color-border-brand)]' : 'bg-surface hover:border-[var(--color-border-brand)]'}`}>
+                  <div className="min-w-0 break-words">
+                    <span className={`text-[11px] lg:text-[13px] font-bold px-2 py-0.5 rounded-full tracking-tighter mb-2 inline-block ${exp.is_transfer ? 'bg-[var(--color-primary-soft)] text-[var(--color-primary-strong)]' : 'bg-[var(--color-surface-muted)] text-[var(--color-ink-muted)]'}`}>
                       {exp.payer} {exp.is_transfer ? '還款' : '墊付'}
                     </span>
-                    <h4 className="font-bold text-[var(--color-ink)] text-lg leading-none mb-1">{exp.item_name}</h4>
+                    <h4 className="font-bold text-[var(--color-ink)] text-lg lg:text-xl leading-none lg:leading-snug mb-1">{exp.item_name}</h4>
                     {exp.is_transfer ? (
-                       <p className="text-xs text-[var(--color-primary-strong)] font-medium">還給：{exp.participants.join(', ')}</p>
+                       <p className="text-xs lg:text-[15px] text-[var(--color-primary-strong)] font-medium">還給：{exp.participants.join(', ')}</p>
                     ) : (
-                       <p className="text-xs text-[var(--color-ink-muted)] font-medium">參與：{exp.participants.join(', ')}</p>
+                       <p className="text-xs lg:text-[15px] lg:leading-relaxed text-[var(--color-ink-muted)] font-medium">參與：{exp.participants.join(', ')}</p>
                     )}
                     {exp.split_type === 'custom' && !exp.is_transfer && exp.split_details && (
-                      <p className="text-[11px] text-orange-700 font-bold mt-0.5">
+                      <p className="text-[11px] lg:text-[13px] text-orange-700 font-bold mt-0.5">
                         自訂分攤：{Object.entries(exp.split_details).filter(([, v]) => Number(v) > 0).map(([name, v]) => `${name} $${Number(v).toFixed(0)}`).join('・')}
                       </p>
                     )}
                   </div>
-                  <div className="flex items-center gap-2">
-                    <span className="font-mono font-bold text-xl text-[var(--color-ink)] mr-2">${typeof exp.amount === 'number' ? exp.amount.toFixed(0) : parseFloat(String(exp.amount)).toFixed(0)}</span>
+                  <div className="flex shrink-0 items-center gap-2">
+                    <span className="font-mono font-bold text-xl lg:text-2xl text-[var(--color-ink)] mr-2">${typeof exp.amount === 'number' ? exp.amount.toFixed(0) : parseFloat(String(exp.amount)).toFixed(0)}</span>
                     {/* 操作鈕常駐（行動裝置沒有 hover） */}
                     <div className="flex flex-col gap-1">
-                      <button onClick={() => handleEditClick(exp)} className="p-1.5 bg-[var(--color-bg-page)] rounded-lg text-[var(--color-ink-muted)] hover:text-[var(--color-primary-strong)] hover:bg-[var(--color-primary-soft)] transition-all" title="編輯">
+                      <button onClick={() => handleEditClick(exp)} className="p-1.5 lg:p-2.5 bg-[var(--color-bg-page)] rounded-lg text-[var(--color-ink-muted)] hover:text-[var(--color-primary-strong)] hover:bg-[var(--color-primary-soft)] transition-all" title="編輯">
                         <Edit2 className="w-4 h-4" />
                       </button>
-                      <button onClick={() => handleCopyClick(exp)} className="p-1.5 bg-[var(--color-bg-page)] rounded-lg text-[var(--color-ink-muted)] hover:text-[var(--color-primary-strong)] hover:bg-[var(--color-primary-soft)] transition-all" title="複製">
+                      <button onClick={() => handleCopyClick(exp)} className="p-1.5 lg:p-2.5 bg-[var(--color-bg-page)] rounded-lg text-[var(--color-ink-muted)] hover:text-[var(--color-primary-strong)] hover:bg-[var(--color-primary-soft)] transition-all" title="複製">
                         <Copy className="w-4 h-4" />
                       </button>
-                      <button onClick={() => handleDelete(exp.id)} className="p-1.5 bg-[var(--color-bg-page)] rounded-lg text-[var(--color-ink-muted)] hover:text-red-500 hover:bg-red-50 transition-all" title="刪除">
+                      <button onClick={() => handleDelete(exp.id)} className="p-1.5 lg:p-2.5 bg-[var(--color-bg-page)] rounded-lg text-[var(--color-ink-muted)] hover:text-red-500 hover:bg-red-50 transition-all" title="刪除">
                         <Trash2 className="w-4 h-4" />
                       </button>
                     </div>
@@ -402,6 +414,7 @@ export default function TripExpensePage() {
                 </div>
               ))
             }
+          </div>
           </div>
         </div>
       </div>
@@ -427,25 +440,25 @@ export default function TripExpensePage() {
         <form onSubmit={handleAddExpense}>
           <div className="space-y-5">
             <div>
-              <label className="text-xs text-[var(--color-ink-muted)] font-bold ml-1">項目內容</label>
+              <label className="text-xs lg:text-[15px] text-[var(--color-ink-muted)] font-bold ml-1">項目內容</label>
               <input placeholder="例如：晚餐、油錢" value={item} onChange={e => setItem(e.target.value)} className="w-full border-none p-4 rounded-xl bg-[var(--color-bg-page)] mt-1 outline-none focus:ring-2 focus:ring-[var(--color-primary)] transition-all" />
             </div>
             <div>
-              <label className="text-xs text-[var(--color-ink-muted)] font-bold ml-1">金額 (TWD)</label>
-              <input type="number" placeholder="0" value={amount} onChange={e => setAmount(e.target.value)} className="w-full border-none p-4 rounded-xl bg-[var(--color-bg-page)] mt-1 outline-none font-mono text-lg focus:ring-2 focus:ring-[var(--color-primary)] transition-all" />
+              <label className="text-xs lg:text-[15px] text-[var(--color-ink-muted)] font-bold ml-1">金額 (TWD)</label>
+              <input type="number" placeholder="0" value={amount} onChange={e => setAmount(e.target.value)} className="w-full border-none p-4 rounded-xl bg-[var(--color-bg-page)] mt-1 outline-none font-mono text-lg lg:text-xl focus:ring-2 focus:ring-[var(--color-primary)] transition-all" />
             </div>
             <div>
-              <label className="text-xs text-[var(--color-ink-muted)] font-bold ml-1">代墊成員</label>
+              <label className="text-xs lg:text-[15px] text-[var(--color-ink-muted)] font-bold ml-1">代墊成員</label>
               <select value={payer} onChange={e => setPayer(e.target.value)} className="w-full border-none p-4 rounded-xl bg-[var(--color-bg-page)] mt-1 outline-none appearance-none font-bold">
                 {members.map(m => <option key={m.id} value={m.nickname}>{m.nickname}</option>)}
               </select>
             </div>
             <div>
               <div className="flex justify-between items-end mb-2">
-                <label className="text-xs text-[var(--color-ink-muted)] font-bold ml-1">分攤對象</label>
+                <label className="text-xs lg:text-[15px] text-[var(--color-ink-muted)] font-bold ml-1">分攤對象</label>
                 <div className="flex bg-[var(--color-surface-muted)] rounded-lg p-0.5">
-                  <button type="button" onClick={() => setSplitType('equal')} className={`px-3 py-1 text-xs font-bold rounded-md transition-all ${splitType === 'equal' ? 'bg-surface shadow-sm text-[var(--color-ink)]' : 'text-[var(--color-ink-muted)]'}`}>均分</button>
-                  <button type="button" onClick={() => setSplitType('custom')} className={`px-3 py-1 text-xs font-bold rounded-md transition-all ${splitType === 'custom' ? 'bg-surface shadow-sm text-[var(--color-ink)]' : 'text-[var(--color-ink-muted)]'}`}>自訂</button>
+                  <button type="button" onClick={() => setSplitType('equal')} className={`px-3 py-1 text-xs lg:text-[15px] font-bold rounded-md transition-all ${splitType === 'equal' ? 'bg-surface shadow-sm text-[var(--color-ink)]' : 'text-[var(--color-ink-muted)]'}`}>均分</button>
+                  <button type="button" onClick={() => setSplitType('custom')} className={`px-3 py-1 text-xs lg:text-[15px] font-bold rounded-md transition-all ${splitType === 'custom' ? 'bg-surface shadow-sm text-[var(--color-ink)]' : 'text-[var(--color-ink-muted)]'}`}>自訂</button>
                 </div>
               </div>
               <div className="flex flex-wrap gap-2">
@@ -459,7 +472,7 @@ export default function TripExpensePage() {
                             setSelectedFriends([...selectedFriends, m.nickname]);
                         }
                     }}
-                    className={`px-4 py-2 rounded-xl text-xs font-bold transition-all ${selectedFriends.includes(m.nickname) ? 'bg-[var(--color-primary)] text-on-primary shadow-md scale-105' : 'bg-[var(--color-surface-muted)] text-[var(--color-ink-muted)] hover:bg-[var(--color-surface-hover)]'}`}
+                    className={`px-4 py-2 rounded-xl text-xs lg:text-[15px] font-bold transition-all ${selectedFriends.includes(m.nickname) ? 'bg-[var(--color-primary)] text-on-primary shadow-md scale-105' : 'bg-[var(--color-surface-muted)] text-[var(--color-ink-muted)] hover:bg-[var(--color-surface-hover)]'}`}
                   >
                     {m.nickname}
                   </button>
@@ -468,24 +481,24 @@ export default function TripExpensePage() {
 
               {/* 自訂分攤輸入區 */}
               {splitType === 'custom' && selectedFriends.length > 0 && (
-                <div className="mt-4 bg-orange-50 p-4 rounded-2xl border border-orange-100">
-                  <h4 className="text-xs font-bold text-orange-700 mb-3 tracking-normal">輸入各自分攤金額</h4>
+                <div className="mt-4 bg-orange-50 p-4 lg:py-5 rounded-2xl border border-orange-100">
+                  <h4 className="text-xs lg:text-[15px] font-bold text-orange-700 mb-3 tracking-normal">輸入各自分攤金額</h4>
                   <div className="space-y-2">
                     {selectedFriends.map(friend => (
                       <div key={friend} className="flex items-center justify-between gap-3">
-                        <span className="text-sm font-bold text-[var(--color-ink)] w-20">{friend}</span>
+                        <span className="text-sm lg:text-base font-bold text-[var(--color-ink)] w-20">{friend}</span>
                         <input
                           type="number" placeholder="0"
                           value={splitDetails[friend] || ''}
                           onChange={e => setSplitDetails({...splitDetails, [friend]: e.target.value})}
-                          className="flex-1 border-none p-2 rounded-xl bg-surface outline-none font-mono text-sm focus:ring-2 focus:ring-orange-400 text-right"
+                          className="flex-1 border-none p-2 rounded-xl bg-surface outline-none font-mono text-sm lg:text-base focus:ring-2 focus:ring-orange-400 text-right"
                         />
                       </div>
                     ))}
                   </div>
-                  <div className="mt-3 pt-3 border-t border-orange-200/50 flex justify-between items-center text-xs font-bold">
+                  <div className="mt-3 pt-3 border-t border-orange-200/50 flex justify-between items-center text-xs lg:text-[15px] font-bold">
                     <span className="text-orange-800">目前總分攤：</span>
-                    <span className={`${Math.abs(selectedFriends.reduce((acc, f) => acc + parseFloat(splitDetails[f] || '0'), 0) - (parseFloat(amount) || 0)) < 1 ? 'text-[var(--color-primary-strong)]' : 'text-red-700'} font-mono text-sm`}>
+                    <span className={`${Math.abs(selectedFriends.reduce((acc, f) => acc + parseFloat(splitDetails[f] || '0'), 0) - (parseFloat(amount) || 0)) < 1 ? 'text-[var(--color-primary-strong)]' : 'text-red-700'} font-mono text-sm lg:text-base`}>
                       ${selectedFriends.reduce((acc, f) => acc + parseFloat(splitDetails[f] || '0'), 0).toFixed(0)} / ${amount || 0}
                     </span>
                   </div>
