@@ -28,9 +28,14 @@ export function AuthBridge() {
         return;
       }
 
+      setNeedsClaim(false);
       // 1) 已綁定過：直接以 user_id 認出
-      const { data: bound } = await authApi.findMemberByUserId(userId);
+      const { data: bound, error: boundError } = await authApi.findMemberByUserId(userId);
       if (cancelled) return;
+      if (boundError) {
+        console.warn('查詢已綁定成員失敗', boundError);
+        return;
+      }
       if (bound) {
         if (typeof localStorage !== 'undefined') localStorage.setItem('my_member_id', bound.id);
         setNeedsClaim(false);
@@ -38,11 +43,20 @@ export function AuthBridge() {
       }
 
       // 2) email 對得到且尚未被任何帳號綁定：自動綁定
-      const { data: member } = await authApi.findMemberByEmail(email);
+      const { data: member, error: memberError } = await authApi.findMemberByEmail(email);
       if (cancelled) return;
+      if (memberError) {
+        console.warn('依信箱查詢成員失敗', memberError);
+        return;
+      }
       if (member && !member.user_id) {
-        await authApi.bindMember(member.id, userId);
+        const { error: bindError } = await authApi.bindMember(member.id, userId);
         if (cancelled) return;
+        if (bindError) {
+          console.warn('自動綁定成員失敗', bindError);
+          setNeedsClaim(true);
+          return;
+        }
         if (typeof localStorage !== 'undefined') localStorage.setItem('my_member_id', member.id);
         setNeedsClaim(false);
         return;

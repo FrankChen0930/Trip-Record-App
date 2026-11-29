@@ -18,7 +18,7 @@ export const planApi = {
     supabase.from('trip_bucket_list').select('*').eq('trip_id', tripId).order('created_at', { ascending: false }),
 
   insertItinerary: (row: Record<string, unknown>) =>
-    supabase.from('trip_itinerary').insert([row]),
+    supabase.from('trip_itinerary').insert([row]).select('id').single(),
   updateItinerary: (id: string, data: Record<string, unknown>) =>
     supabase.from('trip_itinerary').update(data).eq('id', id),
   removeItinerary: (id: string) =>
@@ -29,7 +29,7 @@ export const planApi = {
     note?: string | null; link?: string | null; price?: number | null;
     lat?: number | null; lng?: number | null; place_id?: string | null; address?: string | null; rating?: number | null;
   }) =>
-    supabase.from('trip_bucket_list').insert([row]),
+    supabase.from('trip_bucket_list').insert([row]).select('id').single(),
   updateBucket: (id: string, data: Record<string, unknown>) =>
     supabase.from('trip_bucket_list').update(data).eq('id', id),
   removeBucket: (id: string) =>

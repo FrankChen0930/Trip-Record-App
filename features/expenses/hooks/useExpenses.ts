@@ -22,7 +22,7 @@ export function useExpenses(tripId: string | undefined) {
     if (!tripId) return;
     const channel = supabase
       .channel(`exp-${tripId}`)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'trip_expenses' },
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'trip_expenses', filter: `trip_id=eq.${tripId}` },
         () => queryClient.invalidateQueries({ queryKey: ['expenses', tripId] }))
       .subscribe();
     return () => { supabase.removeChannel(channel); };

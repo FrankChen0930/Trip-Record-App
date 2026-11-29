@@ -11,7 +11,7 @@ export function useAssignBucket(tripId: string | undefined, defaultTransport = '
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (vars: { bucketItem: BucketItem; day: number; time: string }) => {
-      const { error: insErr } = await planApi.insertItinerary({
+      const { data: inserted, error: insErr } = await planApi.insertItinerary({
         trip_id: tripId, day: vars.day, start_time: vars.time, location: vars.bucketItem.title,
         transport_type: defaultTransport, item_type: 'activity',
         note: vars.bucketItem.note || null, map_url: vars.bucketItem.link || null,
@@ -20,10 +20,22 @@ export function useAssignBucket(tripId: string | undefined, defaultTransport = '
         place_id: vars.bucketItem.place_id ?? null,
       });
       if (insErr) throw insErr;
-      const { error: delErr } = await planApi.removeBucket(vars.bucketItem.id);
-      if (delErr) throw delErr;
+      try {
+        const { error } = await planApi.removeBucket(vars.bucketItem.id);
+        if (error) throw error;
+      } catch (error) {
+        try {
+          const { error: rollbackError } = await planApi.removeItinerary(inserted!.id);
+          if (rollbackError) throw rollbackError;
+        } catch (rollbackError) {
+          console.warn('指派行程補償刪除失敗', rollbackError);
+        }
+        throw error;
+      }
     },
     onMutate: async (vars) => {
+      await queryClient.cancelQueries({ queryKey: planKey(tripId) });
+      const previous = queryClient.getQueryData<PlanBundle>(planKey(tripId));
       queryClient.setQueryData<PlanBundle>(planKey(tripId), (old) => {
         if (!old) return old;
         const tempItem: ItineraryItem = {
@@ -39,6 +51,10 @@ export function useAssignBucket(tripId: string | undefined, defaultTransport = '
           bucketList: old.bucketList.filter((b) => b.id !== vars.bucketItem.id),
         };
       });
+      return { previous };
+    },
+    onError: (_error, _vars, context) => {
+      if (context?.previous) queryClient.setQueryData(planKey(tripId), context.previous);
     },
     onSettled: () => queryClient.invalidateQueries({ queryKey: planKey(tripId) }),
   });
@@ -87,6 +103,8 @@ export function useMoveItinerary(tripId: string | undefined) {
       if (error) throw error;
     },
     onMutate: async (vars) => {
+      await queryClient.cancelQueries({ queryKey: planKey(tripId) });
+      const previous = queryClient.getQueryData<PlanBundle>(planKey(tripId));
       queryClient.setQueryData<PlanBundle>(planKey(tripId), (old) => {
         if (!old) return old;
         return {
@@ -96,6 +114,10 @@ export function useMoveItinerary(tripId: string | undefined) {
           ),
         };
       });
+      return { previous };
+    },
+    onError: (_error, _vars, context) => {
+      if (context?.previous) queryClient.setQueryData(planKey(tripId), context.previous);
     },
     onSettled: () => queryClient.invalidateQueries({ queryKey: planKey(tripId) }),
   });
@@ -108,16 +130,28 @@ export function useUnassignItinerary(tripId: string | undefined) {
     mutationFn: async (item: ItineraryItem) => {
       // map_url 若是多景點 JSON 陣列就不帶回（備選池 link 是單一網址）
       const link = item.map_url && !item.map_url.startsWith('[') ? item.map_url : null;
-      const { error: insErr } = await planApi.addBucket({
+      const { data: inserted, error: insErr } = await planApi.addBucket({
         trip_id: tripId, category: 'attraction', title: item.location,
         note: item.note ?? null, link,
         lat: item.lat ?? null, lng: item.lng ?? null, place_id: item.place_id ?? null,
       });
       if (insErr) throw insErr;
-      const { error: delErr } = await planApi.removeItinerary(item.id);
-      if (delErr) throw delErr;
+      try {
+        const { error } = await planApi.removeItinerary(item.id);
+        if (error) throw error;
+      } catch (error) {
+        try {
+          const { error: rollbackError } = await planApi.removeBucket(inserted!.id);
+          if (rollbackError) throw rollbackError;
+        } catch (rollbackError) {
+          console.warn('退回備選補償刪除失敗', rollbackError);
+        }
+        throw error;
+      }
     },
     onMutate: async (item) => {
+      await queryClient.cancelQueries({ queryKey: planKey(tripId) });
+      const previous = queryClient.getQueryData<PlanBundle>(planKey(tripId));
       queryClient.setQueryData<PlanBundle>(planKey(tripId), (old) => {
         if (!old) return old;
         const tempBucket: BucketItem = {
@@ -133,6 +167,10 @@ export function useUnassignItinerary(tripId: string | undefined) {
           bucketList: [tempBucket, ...old.bucketList],
         };
       });
+      return { previous };
+    },
+    onError: (_error, _vars, context) => {
+      if (context?.previous) queryClient.setQueryData(planKey(tripId), context.previous);
     },
     onSettled: () => queryClient.invalidateQueries({ queryKey: planKey(tripId) }),
   });
