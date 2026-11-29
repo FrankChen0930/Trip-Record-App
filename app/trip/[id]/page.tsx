@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useRef, useMemo } from 'react';
 import { useParams } from 'next/navigation';
-import Link from 'next/link';
+import { TransitionLink } from '@/features/transitions/TransitionLink';
 import Sidebar from '@/components/Sidebar';
 import BottomTabs from '@/components/BottomTabs';
 import Modal from '@/components/Modal';
@@ -216,7 +216,7 @@ export default function TripMasterPage() {
 
       {/* 封面區域 */}
       <div className="fixed top-0 left-0 w-full z-0 h-[300px] bg-[var(--color-photo-base)]">
-        <img src={tripInfo?.cover_url || ''} className="w-full h-full object-cover" style={{ opacity: Math.max(0, 1 - scrollY/300), transform: `scale(${1 + scrollY * 0.001})` }} />
+        <img src={tripInfo?.cover_url || ''} className="trip-detail-cover w-full h-full object-cover" style={{ opacity: Math.max(0, 1 - scrollY/300), transform: `scale(${1 + scrollY * 0.001})` }} />
         <div className="absolute inset-0 bg-gradient-to-t from-[var(--color-bg-page)] via-transparent to-black/30" />
         <div className="absolute bottom-20 left-6 right-6 text-white z-10" style={{ opacity: Math.max(0, 1 - scrollY/200) }}>
           <h1 className="text-3xl font-black drop-shadow-lg tracking-tight">{tripInfo?.name}</h1>
@@ -267,7 +267,7 @@ export default function TripMasterPage() {
                   <span className="flex-1 text-[11px] font-bold text-[var(--color-ink-muted)] leading-relaxed">
                     本日行程還沒有定位點——編輯行程按「用 Google 定位」，或到規劃頁從備選池拖入已定位（📍）項目，這裡就會出現當日地圖
                   </span>
-                  <Link href={`/trip/${tripId}/plan`} className="flex-shrink-0 text-xs font-bold text-[var(--color-primary-strong)] bg-[var(--color-primary-soft)] px-3 py-1.5 rounded-lg hover:bg-[var(--color-primary-soft-hover)] transition-colors">去規劃</Link>
+                  <TransitionLink href={`/trip/${tripId}/plan`} className="flex-shrink-0 text-xs font-bold text-[var(--color-primary-strong)] bg-[var(--color-primary-soft)] px-3 py-1.5 rounded-lg hover:bg-[var(--color-primary-soft-hover)] transition-colors">去規劃</TransitionLink>
                   <button onClick={() => setMapHintDismissed(true)} className="flex-shrink-0 p-1 text-[var(--color-ink-muted)] hover:text-[var(--color-ink)] transition-colors" title="關閉提示">
                     <X className="w-3.5 h-3.5" />
                   </button>
@@ -275,7 +275,7 @@ export default function TripMasterPage() {
               )}
             </div>
           )}
-          <div className="max-w-xl mx-auto relative pt-8">
+          <div className="trip-detail-tiles max-w-xl mx-auto relative pt-8">
             <div className="absolute left-[52px] top-0 bottom-0 w-1 bg-[var(--color-border)] rounded-full" />
 
             <div className="space-y-10 relative">

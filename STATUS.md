@@ -8,6 +8,38 @@
 
 ---
 
+## 2026-11-30 — 主題系統 Phase 3：頁面轉場
+
+- 使用瀏覽器 `document.startViewTransition()` 搭配 Next App Router；沒有使用 React ViewTransition 元件或 Next experimental flag。
+  `features/transitions/TransitionProvider.tsx` 掛於 `app/providers.tsx`，提供 `navigateWithTransition(href, { origin, sourceEl, kind })`。
+  先註冊等待再 push，待 `usePathname()` effect 確認目標路徑後再等一個 RAF；`routeCommit.ts` 設 1200ms 安全上限，
+  逾時、取消與卸載皆釋放等待。快速連點略過舊動畫並取消舊導航 callback，避免舊目標覆蓋新目標。
+- `TransitionLink.tsx` 保留 Next Link 的預取、href／className／children／onClick、scroll／replace，
+  只攔截同源、非目前 pathname 的一般左鍵；修飾鍵、下載、外部網址、其他目標視窗、同頁 query／hash 與被 preventDefault 的點擊維持原行為。
+  `navigation.ts` 集中點擊與轉場種類判斷。API 不支援或 reduced-motion 時直接導航；ready／finished／updateCallbackDone 拒絕均有處理，
+  同步啟動失敗回退導航。`transitionLock.ts` 與 `features/theme/useAppTheme.ts` 共用鎖，同時間只啟動一個轉場；
+  主題切換的圓形揭露限定 `html[data-vt="theme"]`，避免套用到頁面轉場。
+- `app/globals.css` 依 `data-app-theme`／`data-vt` 設定動畫，轉場期間另保存 `data-vt-theme`、點擊座標與半徑，結束清除。
+  sky 開旅程以點擊點做品牌色圓形揭露（550ms、cubic-bezier(.7,0,.3,1)）；postcard 封面 morph（620ms）及紙張輕移淡入；
+  aurora 封面 morph 加青綠光暈，頁面由輕微模糊淡入。明細行程內容使用獨立新快照向上浮現。
+  一般頁面 sky 向上 16px 淡入、postcard 舊頁左移／新頁滑入、aurora 模糊淡入與短青綠掃光（300–380ms）。
+  ThemeBackdrop／桌面 ThemeSwitcher 各自命名快照並取消動畫；reduced-motion 不播放動畫。
+- 首頁 `features/home/components/TripCard.tsx` 三種版面及手機版共用卡片、`HomeSky.tsx` 精選入口、
+  `components/Sidebar.tsx`、`components/BottomTabs.tsx`、`app/trip/[id]/page.tsx` 的規劃入口、
+  `app/not-found.tsx`／`app/error.tsx` 返回首頁均改用 TransitionLink，外部連結未變更。
+  點擊來源封面僅在舊快照前臨時命名 `trip-cover`；舊快照完成後先移除，明細 hero 才於 target 階段使用同名，完成後清除，避免重名。
+  `features/trips/hooks/useTrip.ts` 以首頁既有清單快取作 placeholder，保留原本重新查詢，讓明細首個快照已有封面。
+- 限制：不支援的瀏覽器直接導航；瀏覽器上一頁／下一頁不攔截、沒有自訂效果。
+  路徑提交不代表所有非同步資料或圖片已載入；逾時時可能拍到載入狀態，之後資料仍照常更新。
+  轉場中再次導航直接導航，轉場中的主題切換點擊略過；沒有存取或更動遠端資料來驗證。
+- 驗證：`npm run typecheck` 通過；`npm test` 全部 11 個測試檔通過（新增 `navigation.test.ts`／`routeCommit.test.ts`，
+  涵蓋點擊邊界、種類選擇、提交後 RAF、1200ms 上限、取消與共用鎖）；指定檔案 ESLint 比對修改前無新增診斷，保留原有 3 errors／5 warnings。
+  Tailwind／PostCSS 編譯及 `git diff --check` 通過。`npm run build` 僅因無法連線 Google Fonts 下載 Geist／Geist Mono／Noto Sans TC 失敗。
+  本機 Chromium 仍缺 `libnss3.so`，無法完成實際瀏覽器動畫、hydration 與返回／前進視覺驗收。
+- 未新增 npm 依賴、未提交／推送、未操作遠端服務、未跑 SQL／部署；未修改 `.claude/`、`.claude-flow/`、`.agents/`、`.codex/`、`docs/`，保留原有工作樹。
+
+---
+
 ## 2026-11-29 — 主題系統 Phase 2
 
 - 首頁改由 `useAppTheme()` 組裝三種主題版面，桌面使用最大 1440px 容器；lg 以下維持單欄。

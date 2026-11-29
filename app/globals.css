@@ -831,7 +831,7 @@ body[data-plan-resizing='true'] [data-plan-map] * { pointer-events: none !import
 .theme-swatch-aurora { background: linear-gradient(145deg, #071A17, #1C6953, #071A17); }
 .theme-swatch-aurora i { background: #2BD69A; color: #2BD69A; }
 ::view-transition-old(root), ::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
-::view-transition-new(root) { animation: theme-reveal .48s ease-out both; }
+html[data-vt="theme"]::view-transition-new(root) { animation: theme-reveal .48s ease-out both; }
 @keyframes theme-reveal { from { clip-path: circle(0 at var(--theme-reveal-x) var(--theme-reveal-y)); } to { clip-path: circle(var(--theme-reveal-radius) at var(--theme-reveal-x) var(--theme-reveal-y)); } }
 .leaflet-popup-content-wrapper, .leaflet-popup-tip { background: var(--color-surface) !important; color: var(--color-ink) !important; }
 .leaflet-container { background: var(--color-surface-muted); }
@@ -901,3 +901,72 @@ html:not([data-app-theme="postcard"]) .theme-warm-blobs { display: none; }
 [data-app-theme="aurora"] .hover\:text-white:hover { color: white; }
 
 @media (min-width: 64rem) { .back-to-top { left: 6rem; } }
+
+/* 頁面快照與主題切換各自限定作用範圍，固定裝飾不參與路由動畫。 */
+html:is([data-vt="page"], [data-vt="trip-open"]) .theme-backdrop { view-transition-name: theme-backdrop; }
+html:is([data-vt="page"], [data-vt="trip-open"]) .theme-switcher { view-transition-name: theme-switcher; }
+html[data-vt]::view-transition-group(theme-backdrop),
+html[data-vt]::view-transition-group(theme-switcher),
+html[data-vt]::view-transition-old(theme-backdrop),
+html[data-vt]::view-transition-new(theme-backdrop),
+html[data-vt]::view-transition-old(theme-switcher),
+html[data-vt]::view-transition-new(theme-switcher) { animation: none; mix-blend-mode: normal; }
+html[data-vt]::view-transition-old(theme-backdrop),
+html[data-vt]::view-transition-old(theme-switcher) { opacity: 0; }
+html:is([data-vt="page"], [data-vt="trip-open"]) body { background: transparent; }
+html[data-vt]::view-transition-group(theme-backdrop) { z-index: 0; }
+html[data-vt]::view-transition-group(root) { z-index: 1; }
+html[data-vt]::view-transition-group(trip-cover),
+html[data-vt]::view-transition-group(trip-tiles) { z-index: 2; }
+html[data-vt]::view-transition-group(theme-switcher) { z-index: 3; }
+html[data-vt="trip-open"][data-vt-stage="target"]:is([data-app-theme="postcard"], [data-app-theme="aurora"]) .trip-detail-cover { view-transition-name: trip-cover; }
+html[data-vt="trip-open"]::view-transition-group(trip-cover) {
+  animation-duration: 620ms;
+  animation-timing-function: cubic-bezier(.2,.8,.2,1);
+}
+html[data-vt="trip-open"]::view-transition-old(trip-cover),
+html[data-vt="trip-open"]::view-transition-new(trip-cover) { height: 100%; object-fit: cover; mix-blend-mode: normal; }
+html[data-vt="trip-open"][data-app-theme="sky"]::view-transition-old(root) { animation: none; }
+html[data-vt="trip-open"][data-app-theme="sky"]::view-transition-new(root) {
+  animation: vt-circle 550ms cubic-bezier(.7,0,.3,1) both;
+  /* 圓形邊緣帶出品牌色，呼應首頁的擦拭參考。 */
+  background: var(--color-primary);
+}
+html[data-vt="trip-open"][data-app-theme="postcard"]::view-transition-old(root) { animation: vt-fade-out 350ms ease both; }
+html[data-vt="trip-open"][data-app-theme="postcard"]::view-transition-new(root) { animation: vt-paper-in 550ms ease both; }
+html[data-vt="trip-open"][data-app-theme="aurora"]::view-transition-old(root) { animation: vt-fade-out 350ms ease both; }
+html[data-vt="trip-open"][data-app-theme="aurora"]::view-transition-new(root) { animation: vt-blur-in 550ms ease both; }
+html[data-vt="trip-open"][data-app-theme="aurora"]::view-transition-new(trip-cover) {
+  animation: vt-cover-glow 620ms ease both;
+}
+html[data-vt="page"][data-app-theme="sky"]::view-transition-old(root) { animation: vt-fade-out 300ms ease both; }
+html[data-vt="page"][data-app-theme="sky"]::view-transition-new(root) { animation: vt-rise 350ms ease both; }
+html[data-vt="page"][data-app-theme="postcard"]::view-transition-old(root) { animation: vt-paper-out 350ms ease both; }
+html[data-vt="page"][data-app-theme="postcard"]::view-transition-new(root) { animation: vt-paper-in 350ms ease both; }
+html[data-vt="page"][data-app-theme="aurora"]::view-transition-old(root) { animation: vt-fade-out 300ms ease both; }
+html[data-vt="page"][data-app-theme="aurora"]::view-transition-new(root) { animation: vt-blur-in 380ms ease both, vt-teal-sweep 380ms ease both; }
+/* 內容使用獨立新快照向上浮現，避免在拍攝根快照前就跑完入場動畫。 */
+html[data-vt="trip-open"][data-vt-stage="target"] .trip-detail-tiles { view-transition-name: trip-tiles; }
+html[data-vt="trip-open"]::view-transition-new(trip-tiles) { animation: vt-rise 550ms cubic-bezier(.2,.8,.2,1) both; }
+@keyframes vt-circle {
+  from { clip-path: circle(0 at var(--vt-x) var(--vt-y)); }
+  to { clip-path: circle(var(--vt-radius) at var(--vt-x) var(--vt-y)); }
+}
+@keyframes vt-fade-out { to { opacity: 0; } }
+@keyframes vt-rise { from { opacity: 0; transform: translateY(16px); } }
+@keyframes vt-paper-in { from { opacity: 0; transform: translateX(24px) rotate(.5deg); } }
+@keyframes vt-paper-out { to { opacity: 0; transform: translateX(-24px) rotate(-.5deg); } }
+@keyframes vt-blur-in { from { opacity: 0; filter: blur(6px); } to { opacity: 1; filter: blur(0); } }
+@keyframes vt-cover-glow {
+  0%, 100% { filter: drop-shadow(0 0 0 transparent); }
+  50% { filter: drop-shadow(0 0 32px var(--color-primary)); }
+}
+@keyframes vt-teal-sweep {
+  from { box-shadow: inset 28vw 0 80px -60px var(--color-primary); }
+  to { box-shadow: inset -8vw 0 80px -80px transparent; }
+}
+@media (prefers-reduced-motion: reduce) {
+  html[data-vt]::view-transition-group(*),
+  html[data-vt]::view-transition-old(*),
+  html[data-vt]::view-transition-new(*) { animation: none !important; }
+}

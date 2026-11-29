@@ -5,6 +5,7 @@ import { QueryClientProvider } from '@tanstack/react-query';
 import { createQueryClient } from '@/lib/query-client';
 import { ToastProvider } from '@/components/Toast';
 import { ConfirmProvider } from '@/components/ConfirmDialog';
+import { TransitionProvider } from '@/features/transitions/TransitionProvider';
 import { AuthBridge } from '@/features/auth/AuthBridge';
 
 // 全站 Provider 組裝層。集中管理 QueryClient 與既有的 Toast / Confirm。
@@ -16,8 +17,10 @@ export function Providers({ children }: { children: React.ReactNode }) {
     <QueryClientProvider client={queryClient}>
       <ToastProvider>
         <ConfirmProvider>
-          <AuthBridge />
-          {children}
+          <TransitionProvider>
+            <AuthBridge />
+            {children}
+          </TransitionProvider>
         </ConfirmProvider>
       </ToastProvider>
     </QueryClientProvider>

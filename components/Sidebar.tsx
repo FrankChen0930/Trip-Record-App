@@ -1,6 +1,6 @@
 'use client';
 
-import Link from 'next/link';
+import { TransitionLink } from '@/features/transitions/TransitionLink';
 import { ThemeOptions } from '@/components/ThemeSwitcher';
 import { useAppTheme } from '@/features/theme/useAppTheme';
 import { APP_THEMES } from '@/features/theme/theme';
@@ -85,7 +85,7 @@ function NavLink({ href, onClick, icon, label, sub, active }: {
   active: boolean; color?: string;
 }) {
   return (
-    <Link href={href} onClick={onClick}
+    <TransitionLink href={href} onClick={onClick}
       className={`flex items-center gap-3 py-3.5 px-4 rounded-2xl transition-all duration-300 group ${
         active
           ? 'bg-[var(--color-primary-soft)] text-[var(--color-primary-strong)] shadow-sm'
@@ -97,6 +97,6 @@ function NavLink({ href, onClick, icon, label, sub, active }: {
         <span className="text-sm font-bold block">{label}</span>
         <span className="text-[11px] font-medium">{sub}</span>
       </div>
-    </Link>
+    </TransitionLink>
   );
 }

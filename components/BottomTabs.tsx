@@ -1,6 +1,6 @@
 'use client';
 
-import Link from 'next/link';
+import { TransitionLink } from '@/features/transitions/TransitionLink';
 import { useParams, usePathname } from 'next/navigation';
 
 interface TabItem {
@@ -41,7 +41,7 @@ export default function BottomTabs() {
         {tabs.map((tab) => {
           const active = isActive(tab);
           return (
-            <Link
+            <TransitionLink
               key={tab.href}
               href={tab.href}
               className={`btm-tab ${active ? 'btm-tab-active' : ''}`}
@@ -51,7 +51,7 @@ export default function BottomTabs() {
               </span>
               <span className="btm-tab-label">{tab.label}</span>
               {active && <span className="btm-tab-dot" />}
-            </Link>
+            </TransitionLink>
           );
         })}
       </div>
