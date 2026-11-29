@@ -8,6 +8,33 @@
 
 ---
 
+## 2026-11-30 — 行程細節頁重設計
+
+- 依核准 trip-detail-mockup 重做短封面（桌面 220px／手機 190px）、旅行進度、群組與五個 TransitionLink 快速入口；
+  保留 `cover_url`／`trip-detail-cover` 及 `trip-detail-tiles` 的 Phase 3 轉場目標，移除封面捲動視差。
+- 日期改為 sticky 橫向卡片，含 Day／日期星期／站數／住宿與今天標籤、aria-pressed 與選取項目捲入視野；
+  保留 Day 0 與既有 localStorage 偏好（儲存受限時回退），選日同步 activeDay／新增表單 day。
+- lg 起最大 1400px 左時間軸／右 sticky 地圖及今晚住宿；手機為可展開 140px 地圖、時間軸、日末住宿，保留 BottomTabs。
+  摘要顯示第一站時間、站數、已取得 OSRM 機車／汽車分鐘數及今晚住宿；時間軸保留交通語意色、編號、路段時間與距離。
+- 新增 features/itinerary/components 的 TripHero、DayStrip、DaySummary、DayTimeline、TimelineStop、TravelLeg、StayCard、TicketProgress。
+  分類沿用關鍵字並優先辨識 ticket，「OPTIONAL」改為「彈性」；多網址名稱、OpeningHours、常駐編輯／刪除保留。
+  票券新增取票進度條／成員狀態，傳連結改為卡內輸入表單，保留每位成員領票與狀態更新。
+- DayRouteMap／TripMap 新增 highlightedId／hover／click 介面，頁面不依賴 Leaflet；無座標站仍佔時間軸編號，
+  pin 與卡片 hover／focus 雙向高亮，點擊或 Enter／Space 啟動 pin 捲至卡片；Realtime 後同步讀屏編號與名稱，
+  座標更新重新 fit。無定位點隱藏地圖並保留可關閉的「去規劃」提示。
+- 保留新增／編輯／刪除 Modal、Google 定位、交通預設、試算表匯入、Realtime、載入骨架、空狀態、FAB 與 Sidebar；
+  今天有符合目前時間的行程時只自動捲動一次。新樣式使用三主題 tokens（交通／分類／住宿保留語意色），文字至少 11px；
+  選日浮現 stagger、地圖定位與捲動尊重 reduced-motion。
+- 驗證：typecheck 通過；npm test 全部 14 個測試檔通過，新增 detail.test.ts 涵蓋曆日／閏年／Day 0／今天、
+  旅程進度、分類、車程摘要、缺座標編號、目前行程與多網址容錯。指定修改 TS／TSX 的 ESLint 零診斷，無新增問題；
+  三主題各 0／1／40 站靜態渲染檢查、Tailwind／PostCSS 編譯與 git diff --check 通過。
+  獨立唯讀審查發現的 sticky 捲動祖先、Enter 操作、Realtime 讀屏標籤問題已修正。
+  npm run build 僅因 Google Fonts 的 Geist／Geist Mono／Noto Sans TC 無法連線下載失敗；
+  本機 Chromium 缺 libnss3.so，未完成實際瀏覽器視覺／鍵盤／動畫驗收，靜態渲染不代表三主題視覺驗收。
+- 未新增依賴、未提交／推送、未操作遠端服務或 SQL；未修改 `.claude/`、`.claude-flow/`、`.agents/`、`.codex/`、`docs/`，保留既有工作樹。
+
+---
+
 ## 2026-11-30 — 照片穩定瀑布流、全部回憶與桌面支出排版
 
 - 照片網格改為 `features/photos/components/StableMasonry.tsx`：matchMedia 沿用 2／md 3／lg 4 欄，

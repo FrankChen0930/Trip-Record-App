@@ -970,3 +970,7 @@ html[data-vt="trip-open"]::view-transition-new(trip-tiles) { animation: vt-rise 
   html[data-vt]::view-transition-old(*),
   html[data-vt]::view-transition-new(*) { animation: none !important; }
 }
+
+/* 行程地圖標記與時間軸同步；僅調整內部圖示，保留 Leaflet 的定位變形。 */
+.trip-map-marker.is-highlighted > div { outline: 3px solid var(--color-primary); outline-offset: 3px; transform: scale(1.18); }
+.trip-map-marker:focus-visible { outline: 3px solid var(--color-primary); outline-offset: 5px; border-radius: 50%; }
