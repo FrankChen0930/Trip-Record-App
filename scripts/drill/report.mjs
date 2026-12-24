@@ -1,7 +1,44 @@
 import { TABLES, BASELINE } from '../backup/dump-inspect.mjs';
 export { TABLES, BASELINE };
-const identifier = /^[a-z_][a-z0-9_.]*$/;
-/** No free text, SQL, UUIDs, row values, paths, or raw diagnostics cross this boundary. */
+const identifier = /^[a-z_][a-z0-9_.]{0,127}$/;
+const catalogIdentifier = v => typeof v === 'string' && /^[a-z_][a-z0-9_]{0,62}$/.test(v) && !['constructor','prototype','__proto__'].includes(v);
+const unsafe = /@|:\/\/|[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}/i;
+const typePattern = /^(?:[a-z_][a-z0-9_]*\.)?[a-z_][a-z0-9_]*(?:\(\d+(?:,\d+)?\))?(?: (?:precision|varying|with time zone|without time zone))?(?:\(\d+(?:,\d+)?\))?(?:\[\])*$/;
+export function schemaString(value, kind) {
+  if (typeof value !== 'string' || value.length > 2048 || unsafe.test(value)) return 'redacted';
+  if (kind === 'type') return value.length <= 128 && typePattern.test(value) ? value : 'redacted';
+  if (kind === 'default') return /^(?:now\(\)|gen_random_uuid\(\)|uuid_generate_v4\(\)|true|false|[+-]?\d+(?:\.\d+)?|'[A-Za-z0-9_ -]{0,32}'(?:::(?:text|character varying))?)$/.test(value) ? value : 'redacted';
+  // Definitions have a catalog-specific grammar, bounded identifiers and short literals.
+  let literalsSafe=true;
+  const bare = value.replace(/'(?:[^']|'')*'/g, literal => {
+    if (!/^'[A-Za-z0-9_ -]{0,32}'$/.test(literal)) literalsSafe=false;
+    return "''";
+  });
+  const sqlWords=new Set('CREATE UNIQUE INDEX ON ONLY USING PRIMARY FOREIGN KEY REFERENCES MATCH FULL SIMPLE PARTIAL UPDATE DELETE NO ACTION CASCADE RESTRICT SET NULL DEFAULT CHECK EXCLUDE WHERE IS NOT DISTINCT FROM AND OR TRUE FALSE IN ANY ALL ARRAY WITH WITHOUT TIME ZONE'.split(' '));
+  // Long runs of ordinary words are prose, not a catalog expression. Strip the
+  // index header first, since its object identifiers are not SQL keywords.
+  const expression=bare.replace(/^CREATE (?:UNIQUE )?INDEX [a-z_][a-z0-9_]* ON (?:ONLY )?[a-z_][a-z0-9_.]* USING [a-z_][a-z0-9_]* /,'');
+  const prose=[...expression.matchAll(/[A-Za-z_][A-Za-z0-9_]*(?: +[A-Za-z_][A-Za-z0-9_]*){3,}/g)]
+    .some(m=>m[0].split(/ +/).filter(word=>!sqlWords.has(word.toUpperCase())).length>1);
+  if (!literalsSafe || prose || !/^(?:PRIMARY KEY|FOREIGN KEY|UNIQUE|CHECK|EXCLUDE|CREATE (?:UNIQUE )?INDEX)\b/.test(value) ||
+      !/^[A-Za-z0-9_ .(),[\]:=<>!+*%|&~'"-]+$/.test(bare) ||
+      /'(?!')/.test(bare.replaceAll("''", '')) || /[A-Za-z_][A-Za-z0-9_]{63,}/.test(bare)) return 'redacted';
+  return value;
+}
+export function sanitizeCatalog(catalog) {
+  if (!Array.isArray(catalog)) return [];
+  return catalog.filter(t => t && catalogIdentifier(t.name)).map(t => ({
+    name:t.name,
+    columns:(Array.isArray(t.columns) ? t.columns : []).filter(c => c && catalogIdentifier(c.name)).map(c => ({
+      name:c.name, format_type:schemaString(c.format_type,'type'), not_null:c.not_null === true,
+      has_default:c.has_default === true, ...(c.has_default ? {default_expression:schemaString(c.default_expression,'default')} : {}),
+    })),
+    constraints:(Array.isArray(t.constraints) ? t.constraints : []).filter(c => c && typeof c === 'object').map(c => ({name:sanitize(c.name),definition:schemaString(c.definition,'definition')})),
+    indexes:(Array.isArray(t.indexes) ? t.indexes : []).filter(i => i && typeof i === 'object').map(i => ({name:sanitize(i.name),definition:schemaString(i.definition,'definition')})),
+    column_privileges:sanitize(t.column_privileges ?? []),
+  }));
+}
+/** Free text remains forbidden outside the explicitly validated schema catalog. */
 export function sanitize(value) {
   if (typeof value === 'number') return Number.isFinite(value) ? value : undefined;
   if (typeof value === 'boolean') return value;
@@ -9,7 +46,7 @@ export function sanitize(value) {
   if (Array.isArray(value)) return value.map(sanitize).filter(v => v !== undefined);
   if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value)
     .filter(([k]) => identifier.test(k) && !['__proto__','constructor','prototype'].includes(k))
-    .map(([k,v]) => [k,sanitize(v)]).filter(([,v]) => v !== undefined));
+    .map(([k,v]) => [k,k === 'schema_catalog' ? sanitizeCatalog(v) : sanitize(v)]).filter(([,v]) => v !== undefined));
   return undefined;
 }
 export function errorClassifier() {

@@ -4,9 +4,9 @@
 
 **OWNER DECISION 2026-12-25：Data API 目前 DISABLED。維持停用 → 部署 app 與套 SQL → owner SQL connection 以 caller roles 驗證 → owner 重新啟用 → 真實 browser／API／Realtime smoke。任何恢復舊 unrestricted grants 的 rollback 都必須先停用 Data API。**
 
-**本文件是待 owner 執行的計畫；本工作未連線正式服務、未跑正式 SQL、未部署。未取得 schema dump、可還原備份前，不可宣稱可直接上線。** SQL 在 `supabase/hotfix/`，刻意不進 migrations，正常 reset 套 inferred baseline + owner-confirmed Storage state addendum（private／lockdown）；不套 hotfix replacement policies。PGlite 額外套 hotfix。production 不重跑 owner 已套用的 state addendum。
+**本文件是待 owner 執行的計畫；本工作未連線正式服務、未跑正式 SQL、未部署。DB 備份與隔離復原已 PASS；真實欄位 catalog 核對仍 OPEN，不可宣稱可直接上線。** SQL 在 `supabase/hotfix/`，刻意不進 migrations，正常 reset 套 inferred baseline + owner-confirmed Storage state addendum（private／lockdown）；不套 hotfix replacement policies。PGlite 額外套 hotfix。production 不重跑 owner 已套用的 state addendum。
 
-## 0 — 備份、schema dump、假設核對（必要阻擋點）
+## 0 — 備份／隔離復原 PASS；真實欄位 catalog 假設核對 OPEN
 
 使用 PG 17 相容 pg_dump、owner 授權的安全連線與 private PGSERVICE／互動密碼，輸出到 repo 外的加密備份目錄。不得把密碼放命令列、公開文件、Git 或測試紀錄。操作方自行選定私有 BACKUP_DIR；以下僅示範操作形式，不會由 agent 執行：
 
@@ -20,10 +20,9 @@ pg_restore --list "$BACKUP_DIR/pre-hotfix.dump"
 
 ### R6-1 — release 前 owner historical photo reconcile（必要）
 
-使用既有成功且已 checksum 驗證的 DB dump 與同一備份批次的 R2 inventory，**不重新連線／抓取 production**。本 hotfix checkout 尚未包含 `scripts/backup/reconcile.sh`；現有工具位於 sibling `../my-trip-app/scripts/backup/`。Owner 在該 backup-tool checkout 執行以下操作形式（私有路徑由 owner 指定，不由本輪 worker 執行，也不讀真實 `.env*`）：
+使用新 PRIMARY、已 checksum 驗證的 DB dump 與 owner 指定的 R2 inventory，**不重新連線／抓取 production**。R2 為 2026-12-24T17:18Z、DB 為 18:38Z，reconcile 必須記錄約 80 分鐘 snapshot skew，並依此審視小幅差異。工具已在本 checkout 的 `scripts/backup/reconcile.sh`；Owner 從 repository root 執行以下操作形式（私有路徑由 owner 指定，不由本輪 worker 執行，也不讀真實 `.env*`）：
 
 ```sh
-cd ../my-trip-app
 bash scripts/backup/reconcile.sh --config "$CONFIG" --dump-dir "$DB_SET" \
   --kind r2 --manifest "$RUN/r2-inventory.json" --target "$RUN" \
   --report reconcile-r2.json
@@ -143,3 +142,21 @@ Next／eslint-config-next 從 16.1.6 升至 **16.5.3**，屬 minor upgrade。先
 SheetJS 使用固定官方 tarball `https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz`；Vercel 冷安裝必須能從 **cdn.sheetjs.com** 下載，其他套件使用 registry.npmjs.org。package-lock.json 的 SHA-512 integrity 固定內容（已核對與 Phase 1 lock 相同），請連同 package.json 提交／部署並保留 lock，不要改成浮動 latest URL 或退回有已知公告的 registry 0.18.5。
 
 本機隔離 build 僅在 throwaway snapshot 選用 webpack，因 Turbopack 拒絕 snapshot root 外的 node_modules symlink；repository `next.config.ts` 及 `build: next build` 不變，Vercel Preview 仍需驗證實際預設建置。
+
+## 2026-12-25 release blocker update
+
+- **PASS — DB backup + isolated restore drill**：新 PRIMARY encrypted public dump 完整性驗證、synthetic exit 0、real PostgreSQL 17.6 faithful／compatibility 各 0 errors、teardown 無殘留。Faithful data／schema／ACL pass；compatibility data／schema pass、ACL not_verified。外部依賴與 app usability 均未驗證；詳見 [restore results](../ops/RESTORE_DRILL_RUNBOOK.md)。這項不再是 pending blocker。
+- **OPEN — verify SQL assumptions against real column catalog**：fingerprint DIFF 的完整清單為 `trip_accommodations`、`trip_bucket_list`、`trip_expenses`、`trip_members`、`trip_itinerary`、`trip_member_ticket_status`、`trip_photos`、`trips`。等待 owner 唯讀 information_schema listing，逐欄核對名稱／型別／nullable／順序，並 review SQL／程式／測試；不得直接套 inferred baseline。
+
+| DIFF table | 依賴的 hotfix objects／假設（仍 OPEN） |
+|---|---|
+| trips | `group_id` 的 scalar UUID 假設影響 `app_can_access_trip`、trip SELECT／write policies 與所有子表授權；`cover_url` 影響 cover reference trigger／Storage read policies；`default_transport` 影響 app 更新與 RETURNING 相容性。8 → 9 欄，新增欄未知。 |
+| trip_photos | `trip_id/url/storage_path/is_storage` 影響 `app_photo_object_shared`、`hotfix_photo_reference` trigger、photo RLS、Storage read helpers 與 signed URL／delete routes；7 → 8 欄，是否有 uploader 欄仍未知，若存在須審查 caller/admin delete gate。 |
+| trip_members | `user_id/email/pin/role` 與名冊欄位型別影響 `app_current_member_id`、active/admin/read-member helpers、claim／admin binding RPC、欄位 GRANT／REVOKE 及 RPC 回傳型別。欄數相同但 fingerprint DIFF。 |
+| trip_member_ticket_status | `itinerary_id` 影響 ticket RLS 的 itinerary → trip 存取與 INSERT／UPSERT；5 → 6 欄，額外欄未知。 |
+| trip_itinerary | `trip_id` 影響 itinerary RLS 與 ticket parent access；14 → 17 欄，額外欄／型別／nullable 未核對，app CRUD 仍待驗證。 |
+| trip_expenses | `trip_id` 影響 `hotfix_allow_all`／`hotfix_guard_all` policies；amount、payer、participants、split_type、split_details、is_transfer 等 app CRUD／RETURNING 型別假設仍待核對。 |
+| trip_accommodations | `trip_id` 的 parent access policies 與 app 住宿欄位（含 check_in/check_out）型別／nullable 假設。 |
+| trip_bucket_list | `trip_id` 的 parent access policies 與 app 備選池欄位型別／nullable 假設。 |
+
+MATCH 的五表：group_members、groups、trip_journals、trip_memos、wish_places；指紋不驗 defaults／完整依賴。不能把表結構彙總通過當作 hotfix SQL 相容性核准。其餘 Auth checklist、Storage caller-role gate、reconcile、部署與真實 smoke 仍 OPEN；Data API 持續停用，lockdown 保留。Reconcile 須記錄 R2 17:18Z／DB 18:38Z 約 80 分鐘 snapshot skew（2026-12-24）。

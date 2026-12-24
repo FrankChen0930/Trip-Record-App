@@ -223,3 +223,84 @@ test('diagnostic sanitizer removes passwords, emails, URLs, tokens, keys and SQL
   assert.equal(sanitizeDiagnosticText(Array.from({length:100},(_,i)=>`line ${i}`).join('\n')).split('\n').length,60);
   assert.equal(sanitizeDiagnosticText('x'.repeat(9000)).length,2048);
 });
+
+// @ts-expect-error runtime JS module
+import { schemaString, sanitizeCatalog } from './report.mjs';
+// @ts-expect-error runtime JS module
+import { parseCatalog, compareSchema } from './compare-schema.mjs';
+
+test('schema catalog preserves metadata only, is idempotent and redacts sensitive expressions', () => {
+  for(const expression of ['now()','gen_random_uuid()','uuid_generate_v4()','true','false','-12.5',"'member'::text"]) {
+    assert.equal(schemaString(expression,'default'),expression);
+  }
+  for(const expression of ["'a@example.test'::text","'https://example.test'", "'00000000-0000-4000-8000-000000000001'", "'a'.repeat(50)","current_setting('secret')", "'"+'x'.repeat(33)+"'"]) {
+    assert.equal(schemaString(expression,'default'),'redacted');
+  }
+  for(const definition of ['PRIMARY KEY (id)','FOREIGN KEY (trip_id) REFERENCES trips(id)',"CHECK ((role = ANY (ARRAY['admin'::text, 'member'::text])))",'CREATE UNIQUE INDEX sample ON public.trips USING btree (id)']) {
+    assert.equal(schemaString(definition,'definition'),definition);
+  }
+  for(const secret of ['a@example.test','https://example.test','00000000-0000-4000-8000-000000000001','x'.repeat(33),'long private free text '.repeat(20)]) {
+    for(const definition of [`CHECK (name = '${secret}'::text)`,`CREATE INDEX sample ON public.trips USING btree (name) WHERE (name = '${secret}'::text)`]) {
+      assert.equal(schemaString(definition,'definition'),'redacted');
+    }
+  }
+  assert.equal(schemaString("CHECK (role = 'O''Brien'::text)",'definition'),'redacted');
+  assert.equal(schemaString('CHECK (this contains a long private free text message)','definition'),'redacted');
+  assert.equal(schemaString('timestamp(3) with time zone','type'),'timestamp(3) with time zone');
+  assert.equal(schemaString('timestamp with time zone','type'),'timestamp with time zone');
+  assert.equal(schemaString('numeric(10,2)[]','type'),'numeric(10,2)[]');
+  const catalog=[{name:'trips',columns:[{name:'id',format_type:'uuid',not_null:true,has_default:true,default_expression:'gen_random_uuid()'},{name:'secret',format_type:'text',has_default:true,default_expression:"'a@example.test'::text"}],constraints:[{name:'trips_pkey',definition:'PRIMARY KEY (id)'}],indexes:[{name:'trips_pkey',definition:'CREATE UNIQUE INDEX trips_pkey ON public.trips USING btree (id)'}],column_privileges:[{role:'authenticated',privilege:'select',columns:2,grantable_columns:0}]}];
+  const report=sanitize({metrics:{schema_catalog:catalog},raw:'CREATE INDEX sample ON trips (id)'});
+  assert.equal(report.metrics.schema_catalog[0].columns[0].default_expression,'gen_random_uuid()');
+  assert.equal(report.metrics.schema_catalog[0].columns[1].default_expression,'redacted');
+  assert.deepEqual(sanitize(report),report);
+  assert.equal(sanitizeCatalog([{name:'https://private.test',columns:[]}]).length,0);
+  assert.doesNotMatch(markdown(report),/a@example|raw/);
+});
+
+test('optional SQL catalog captures ordered columns, safe defaults, constraints, indexes and column ACL aggregates', async () => {
+  const db=new PGlite();
+  try {
+    await db.exec((await file('./prerequisites.sql')).replace(/^\\.*$/gm,''));
+    await db.exec(`CREATE TABLE public.catalog_fixture(id uuid DEFAULT gen_random_uuid() PRIMARY KEY, role text NOT NULL DEFAULT 'member', created_at timestamptz DEFAULT now(), enabled boolean DEFAULT false, n numeric DEFAULT 1.5,
+      private_default text DEFAULT 'a@example.test', long_literal text CHECK (long_literal <> '${'x'.repeat(33)}'), role_check text CHECK (role_check IN ('admin','member')));
+      GRANT SELECT(role) ON public.catalog_fixture TO authenticated;
+      CREATE INDEX fixture_index ON public.catalog_fixture(role);`);
+    const query=(await file('./verify.sql')).replace(/^\\.*$/gm,'');
+    const noCatalog=await db.exec(query);
+    assert.equal(Object.hasOwn((noCatalog.at(-1)!.rows[0] as {drill_metrics:object}).drill_metrics,'schema_catalog'),false);
+    await db.exec("SET drill.include_schema_catalog = 'on';");
+    const result=await db.exec(query);
+    const metrics=(result.at(-1)!.rows[0] as {drill_metrics: {schema_catalog: {columns: {name:string;default_expression:string}[]; constraints:{definition:string}[];indexes:unknown[];column_privileges:unknown[]}[]}}).drill_metrics;
+    const catalog=metrics.schema_catalog[0];
+    assert.deepEqual(catalog.columns.map(c=>c.name),['id','role','created_at','enabled','n','private_default','long_literal','role_check']);
+    assert.equal(catalog.columns[5].default_expression,'redacted');
+    assert.equal(catalog.constraints.some(c=>c.definition==='redacted'),true);
+    assert.equal(catalog.indexes.length,2);
+    assert.deepEqual(catalog.column_privileges,[{role:'authenticated',privilege:'select',columns:1,grantable_columns:0}]);
+    const clean=sanitize({schema_catalog:metrics.schema_catalog});
+    assert.equal(clean.schema_catalog[0].columns[1].default_expression,"'member'::text");
+    assert.doesNotMatch(JSON.stringify(clean),/a@example|x{33}/);
+  } finally {await db.close();}
+});
+
+test('schema comparator runs synthetic report and CSV/TSV against PGlite inferred baseline', async () => {
+  const catalog=[{name:'trips',columns:[{name:'id',format_type:'uuid',not_null:true},{name:'name',format_type:'character varying(20)',not_null:true},{name:'extra',format_type:'integer',not_null:false}]}];
+  const result=await compareSchema(JSON.stringify({modes:[{metrics:{schema_catalog:catalog}}]}));
+  const trips=result.find((t:{table:string})=>t.table==='trips');
+  assert.equal(trips.present,true);assert.equal(trips.order_matches,false);
+  assert.deepEqual(trips.changes.find((c:{name:string})=>c.name==='name'),{name:'name',baseline:{type:'text',not_null:false},observed:{type:'character varying(20)',not_null:true}});
+  assert.equal(trips.changes.some((c:{name:string})=>c.name==='extra'),true);
+  assert.equal(trips.changes.some((c:{name:string})=>c.name==='cover_url'),true);
+  assert.equal(result.find((t:{table:string})=>t.table==='groups').present,false);
+  for(const delimiter of [',','\t']) {
+    const csv=[['table_name','column_name','format_type','is_nullable','ordinal_position'],['trips','name','text','YES','2'],['trips','id','uuid','NO','1']].map(r=>r.join(delimiter)).join('\n');
+    assert.deepEqual(parseCatalog(csv)[0].columns.map((c:{name:string})=>c.name),['id','name']);
+    const compared=await compareSchema(csv);
+    assert.equal(compared.find((t:{table:string})=>t.table==='trips').changes.some((c:{name:string})=>c.name==='id'),false);
+  }
+  const quoted='table_name,column_name,format_type,is_nullable,ordinal_position\ntrip_expenses,amount,"numeric(10,2)",YES,1\n';
+  assert.equal(parseCatalog(quoted)[0].columns[0].format_type,'numeric(10,2)');
+  assert.throws(()=>parseCatalog('table_name,column_name\ntrips,id'),/headers/);
+  assert.throws(()=>parseCatalog(JSON.stringify([{name:'trips',columns:[{name:'id',format_type:'https://private.test',not_null:false}]}])),/unsafe/);
+});

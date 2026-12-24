@@ -8,7 +8,7 @@ or changed an existing backup. The inferred repository migration remains inferre
 
 | Source | Tool ready | Executed | Integrity verified | Restore verified |
 |---|---|---|---|---|
-| DB, **public only** | Yes; Docker owner-run restore drill tooling ready | **Owner: 2026-12-24** | **Owner: PASS**, encrypted public-schema dump | **NOT YET RUN** — synthetic → real Docker drill pending |
+| DB, **public only** | Yes; Docker owner-run restore drill tooling ready | **Owner: 2026-12-24** | **Owner: PASS**, new PRIMARY encrypted public-schema dump | **Owner: PASS** — isolated faithful／compatibility drill; app usability not verified |
 | R2 originals / thumbnails / videos | Yes; inventory/download/archive/verify/sample/full local restore | **Owner: 2026-12-24/25 PASS**, 1078 objects / 826,024,241 bytes | **Owner: PASS**, ciphertext checksums + decrypt listing | **Owner: sample PASS (5 objects)**; optional full local restore not yet run |
 | Supabase Storage (`trip-covers`, `trip-photos`) | Owner manual backup complete; repository helpers available | **Owner: PASS**, 1 object / 2.60 MB + 3 objects / 10.42 MB | **Owner: PASS**, GPG AES256 + SHA-256 + compare with originals | **NOT VERIFIED**, comparison does not establish a full service restore |
 | Auth users / identities | Export scope decision pending; public dump excludes Auth | **NOT YET RUN** | **NOT VERIFIED** | **NOT VERIFIED** |
@@ -155,3 +155,15 @@ Supabase service recovery, or uploading/playing back media.
 
 
 2026-12-25 本次 worker 最終離線驗證：`npm run test:scripts` **61/61、exit 0**（沙箱初跑 subprocess EPERM／空輸出；取得自動核准後於沙箱外重跑合成測試，全數通過）；`npm test` **42/42、exit 0**（runner 報告）；`npm run typecheck` **exit 0**；`npx eslint scripts` **exit 0、零診斷**；`bash -n scripts/backup/*.sh` 及逐檔檢查 **5/5、exit 0**；`git diff --check` **exit 0**。新增 5 個測試涵蓋提示前錯誤、owner／permissions、umask、去敏輸出及修改前 v1 fixture 的驗證／錯誤密語／完整本機還原。未連線雲端、未讀取真實設定、未修改既有備份，未 commit。
+
+## 2026-12-25 addendum — owner-confirmed DB backup / restore PASS
+
+本節取代上方較早的 DB drill pending／NOT VERIFIED 紀錄；證據來自 owner 回報，worker 未讀取真實備份或報告、未連線服務。
+
+- **0.3 DB 備份與還原 PASS（public-schema、隔離演練範圍）**：owner 於 2026-12-24 建立新的加密 public-schema dump（批次 timestamp `20261224T183837Z`），作為 PRIMARY baseline；較早 dump 的密語無法確認，因此建立新副本。舊成功、failed／partial dumps 全部保留，沒有刪除。分類位置僅記 `~/trip-record-backups/database/`。
+- Synthetic **PASS（exit 0）**；新 dump real drill **PASS**，image `postgres:17.6`、`server_version_num=170006`，faithful／compatibility 兩模式各 **0 restore errors**。Faithful：`data_restore=pass`、`schema_objects=pass`、`permissions_acl=pass`（ACL restored）；compatibility（`--no-owner --no-acl`）：data／schema pass，permissions `not_verified`。兩模式 `external_dependencies=not_verified`、`app_usability=not_verified`。Teardown **PASS**，無殘留 containers。
+- 已還原 13 public tables；13 PK、14 FK 全 validated、0 orphan rows；唯一外部 FK 為 `trip_members.user_id → auth.users`。3 unique、2 check constraints；17 indexes、0 invalid；0 sequences（UUID PK）、0 triggers、0 public functions。Extensions：pgcrypto、plpgsql、uuid-ossp；extension reference inventory 不完整，外部依賴仍未驗證。
+- 13 表 RLS 全 disabled；anon、authenticated、service_role 各自對每表持有全部 8 種 table privileges。這是 dump 還原事實，不是安全上線狀態。Data API 維持 disabled、Storage lockdown 保留，待 owner release gates。
+- R2 inventory 為 2026-12-24T17:18Z，新 DB dump 為 2026-12-24T18:38Z，約 **80 分鐘 snapshot skew**。Reconcile 必須記錄此時間差，小幅差異須依快照時間解讀，不能直接推定物件遺失。
+
+DB PASS 不涵蓋 Auth users／identities、完整 Supabase services、外部依賴或應用可用性。Phase 0 整體仍 **PARTIAL**：Auth export scope、Storage service restore、完整 local Supabase integration、正式／實機功能驗收、其餘雲端盤點與治理項目依原清單追蹤；完整本機媒體還原屬可選。R2 sample restore 已 PASS。真實欄位 catalog 與 inferred baseline 的校正仍待完成。

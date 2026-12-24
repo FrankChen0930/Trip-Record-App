@@ -12,6 +12,7 @@ import { buildReport, errorClassifier, markdown, sanitize } from './report.mjs';
 const root=resolve(dirname(fileURLToPath(import.meta.url)),'../..');
 const composeFile=join(root,'docker/drill/compose.yaml');
 const project='trip-record-drill';
+let includeCatalog=false;
 let image='postgres:17.6', container='', owned=false, keep=false, scratch='', timer, finalizing=false;
 const active=new Set();
 function child(command,args,extra={}) {
@@ -51,7 +52,7 @@ async function disk(estimated=true) {
 }
 const pgArgs=(db,tool='psql',args=[])=>['-n','docker','exec','-i',container,tool,'-U','postgres',...(tool==='psql'?['-X','-qAt','-v','ON_ERROR_STOP=1','-d',db]:[]),...args];
 async function sql(db,input) {return must(await run('sudo',pgArgs(db),{input}),'aggregate_query');}
-async function metrics(db) {return JSON.parse(await sql(db,await readFile(join(root,'scripts/drill/verify.sql'),'utf8')));}
+async function metrics(db) {return JSON.parse(await sql(db,(includeCatalog ? "SET drill.include_schema_catalog = 'on';\n" : '')+await readFile(join(root,'scripts/drill/verify.sql'),'utf8')));}
 function gpg(secret,args) {
   const p=child('gpg',['--batch','--no-symkey-cache','--no-tty','--pinentry-mode','loopback','--passphrase-fd','3','--homedir',join(scratch,'gpg'),...args],{stdio:['pipe','pipe','pipe','pipe']});
   p.stdio[3].on('error',()=>{});p.stdio[3].end(secret+'\n');p.stderr.resume();return p;
@@ -184,7 +185,8 @@ async function main() {
   }
   if(!['synthetic','real'].includes(action)) throw new Error('usage');
   keep=args.includes('--keep');
-  const positional=args.filter(a=>a!=='--keep');
+  includeCatalog=args.includes('--schema-catalog');
+  const positional=args.filter(a=>!['--keep','--schema-catalog'].includes(a));
   if((action==='synthetic' && positional.length) || (action==='real' && positional.length!==1)) throw new Error('usage');
   if(process.getuid?.()===0) throw new Error('run_as_normal_owner');
   const capacity=await disk();

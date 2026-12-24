@@ -3,8 +3,7 @@
 Run this drill as the normal WSL owner from this worktree. Docker commands use
 `sudo`; do not run the entire script with sudo. No Docker group membership,
 global daemon changes, additional packages, or node_modules installation is needed.
-The worker cannot execute Docker or sudo. **Tooling is ready for owner execution;
-Docker synthetic and real restore results are not yet established.**
+The worker cannot execute Docker or sudo. **Owner-confirmed synthetic and real PASS on 2026-12-25; see results below.**
 
 Owner environment confirmed 2026-12-25: WSL2 Ubuntu 24.04.4 with systemd,
 native Docker Engine CE 29.10.2 and Compose 5.8.1, 6 CPUs / 11 GiB RAM.
@@ -44,8 +43,8 @@ repeat for archive inspection, dependency stubs, and each restore mode.
 Paste only the sanitized aggregate JSON and final summary to the coordinator.
 Reports are JSON + Markdown, files mode 0600, in a new mode-0700 directory under
 `~/trip-record-backups/restore-drill/<timestamp-random>/`. A local report path is
-printed for the owner; there are no row values, raw SQL or raw restore errors in
-these reports. Keep real dump files and passphrases private.
+printed for the owner; there are no row values, row SQL or raw restore errors in
+these reports. Optional schema catalog strings are sanitized separately. Keep real dump files and passphrases private.
 
 ```bash
 bash scripts/drill/drill.sh teardown
@@ -298,3 +297,56 @@ output. Running only those three files reproduces all four failures (20 passed /
 drill.sh and `tsc --noEmit -p tsconfig.check.json` pass. Compose 5.8.1 parsing,
 entrypoint execution, capability sufficiency and Docker synthetic success remain
 unverified until the owner runs `bash scripts/drill/drill.sh synthetic`.
+
+## 2026-12-25 addendum — owner-confirmed DB backup / restore PASS
+
+本節取代上方較早的 DB drill pending／NOT VERIFIED 紀錄；證據來自 owner 回報，worker 未讀取真實備份或報告、未連線服務。
+
+- **0.3 DB 備份與還原 PASS（public-schema、隔離演練範圍）**：owner 於 2026-12-24 建立新的加密 public-schema dump（批次 timestamp `20261224T183837Z`），作為 PRIMARY baseline；較早 dump 的密語無法確認，因此建立新副本。舊成功、failed／partial dumps 全部保留，沒有刪除。分類位置僅記 `~/trip-record-backups/database/`。
+- Synthetic **PASS（exit 0）**；新 dump real drill **PASS**，image `postgres:17.6`、`server_version_num=170006`，faithful／compatibility 兩模式各 **0 restore errors**。Faithful：`data_restore=pass`、`schema_objects=pass`、`permissions_acl=pass`（ACL restored）；compatibility（`--no-owner --no-acl`）：data／schema pass，permissions `not_verified`。兩模式 `external_dependencies=not_verified`、`app_usability=not_verified`。Teardown **PASS**，無殘留 containers。
+- 已還原 13 public tables；13 PK、14 FK 全 validated、0 orphan rows；唯一外部 FK 為 `trip_members.user_id → auth.users`。3 unique、2 check constraints；17 indexes、0 invalid；0 sequences（UUID PK）、0 triggers、0 public functions。Extensions：pgcrypto、plpgsql、uuid-ossp；extension reference inventory 不完整，外部依賴仍未驗證。
+- 13 表 RLS 全 disabled；anon、authenticated、service_role 各自對每表持有全部 8 種 table privileges。這是 dump 還原事實，不是安全上線狀態。Data API 維持 disabled、Storage lockdown 保留，待 owner release gates。
+- R2 inventory 為 2026-12-24T17:18Z，新 DB dump 為 2026-12-24T18:38Z，約 **80 分鐘 snapshot skew**。Reconcile 必須記錄此時間差，小幅差異須依快照時間解讀，不能直接推定物件遺失。
+
+DB PASS 不涵蓋 Auth users／identities、完整 Supabase services、外部依賴或應用可用性。Phase 0 整體仍 **PARTIAL**：Auth export scope、Storage service restore、完整 local Supabase integration、正式／實機功能驗收、其餘雲端盤點與治理項目依原清單追蹤；完整本機媒體還原屬可選。R2 sample restore 已 PASS。真實欄位 catalog 與 inferred baseline 的校正仍待完成。
+
+### Owner-confirmed restored row counts
+
+| Public table | Rows |
+|---|---:|
+| trips | 6 |
+| trip_members | 5 |
+| groups | 3 |
+| group_members | 6 |
+| trip_itinerary | 118 |
+| trip_expenses | 100 |
+| trip_photos | 543 |
+| trip_accommodations | 5 |
+| trip_bucket_list | 7 |
+| trip_journals | 1 |
+| trip_member_ticket_status | 0 |
+| trip_memos | 0 |
+| wish_places | 0 |
+
+既有六項 baseline counts（trips、trip_members、groups、trip_itinerary、trip_expenses、trip_photos）全部相符。
+
+### Optional schema catalog (offline tooling)
+
+Owner 可在 synthetic／real command 加 `--schema-catalog`。預設不輸出 catalog；啟用後只含 public 表排序欄位、型別、NOT NULL、default 存在與安全 expression、constraint／index definitions、各角色 column privilege 彙總。非白名單 default／不安全 literals 以 `redacted` 取代；email、URL、UUID、長 literal 不輸出。這些是 schema metadata，不是 row data；仍須先審查才分享。
+
+離線比較：`node scripts/drill/compare-schema.mjs <synthetic-catalog-file>`；或用 `-` 從 stdin 接收 CSV／TSV。JSON 接受 report 的 `modes[0].metrics.schema_catalog`、metrics catalog 或 catalog array。CSV／TSV 必須有 `table_name,column_name,format_type,is_nullable,ordinal_position` header（也接受 `data_type`，可加 `udt_name,character_maximum_length,numeric_precision,numeric_scale`）；建議直接提供 PostgreSQL `format_type` 避免 information_schema 型別別名／typmod 遺失。工具將 repo inferred baseline 載入全新 PGlite，列出逐表名稱／型別／NOT NULL 差異與欄位順序相符與否；缺表明示 present=false，不將缺失輸入判定為 MATCH。只用本機檔案，不連線 DB。
+
+Owner 唯讀欄位查詢（僅供 owner 在已授權 session 執行；worker 未執行）：輸出可存為上述 CSV／TSV，不包含 default 或任何資料列。
+
+```sql
+SELECT c.table_schema, c.table_name, c.column_name,
+       format_type(a.atttypid, a.atttypmod) AS format_type,
+       c.is_nullable, c.ordinal_position
+FROM information_schema.columns c
+JOIN pg_namespace n ON n.nspname = c.table_schema
+JOIN pg_class t ON t.relnamespace = n.oid AND t.relname = c.table_name
+JOIN pg_attribute a ON a.attrelid = t.oid AND a.attname = c.column_name
+WHERE c.table_schema = 'public' AND t.relkind IN ('r', 'p')
+  AND a.attnum > 0 AND NOT a.attisdropped
+ORDER BY c.table_name, c.ordinal_position;
+```

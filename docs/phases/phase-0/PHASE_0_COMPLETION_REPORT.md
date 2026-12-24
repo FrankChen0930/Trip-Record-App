@@ -293,3 +293,21 @@ Docker/PG17 runtime acceptance remains pending owner execution.
 
 
 本次 worker 本機檢查（2026-12-25）：scripts **61/61、exit 0**（沙箱 subprocess EPERM 後，經自動核准於沙箱外離線重跑）；unit runner **42/42、exit 0**；typecheck **exit 0**；scripts ESLint **exit 0、0 diagnostics**；backup shell syntax 逐檔 **5/5、exit 0**；diff whitespace **exit 0**。舊版純合成 v1 archive fixture 已驗證並完整本機還原；這些結果不升級 owner 尚未執行的 DB drill 或 production API 驗收。沒有 commit、雲端連線或既有備份變動。
+
+## 2026-12-25 addendum — owner-confirmed DB backup / restore PASS
+
+本節取代上方較早的 DB drill pending／NOT VERIFIED 紀錄；證據來自 owner 回報，worker 未讀取真實備份或報告、未連線服務。
+
+- **0.3 DB 備份與還原 PASS（public-schema、隔離演練範圍）**：owner 於 2026-12-24 建立新的加密 public-schema dump（批次 timestamp `20261224T183837Z`），作為 PRIMARY baseline；較早 dump 的密語無法確認，因此建立新副本。舊成功、failed／partial dumps 全部保留，沒有刪除。分類位置僅記 `~/trip-record-backups/database/`。
+- Synthetic **PASS（exit 0）**；新 dump real drill **PASS**，image `postgres:17.6`、`server_version_num=170006`，faithful／compatibility 兩模式各 **0 restore errors**。Faithful：`data_restore=pass`、`schema_objects=pass`、`permissions_acl=pass`（ACL restored）；compatibility（`--no-owner --no-acl`）：data／schema pass，permissions `not_verified`。兩模式 `external_dependencies=not_verified`、`app_usability=not_verified`。Teardown **PASS**，無殘留 containers。
+- 已還原 13 public tables；13 PK、14 FK 全 validated、0 orphan rows；唯一外部 FK 為 `trip_members.user_id → auth.users`。3 unique、2 check constraints；17 indexes、0 invalid；0 sequences（UUID PK）、0 triggers、0 public functions。Extensions：pgcrypto、plpgsql、uuid-ossp；extension reference inventory 不完整，外部依賴仍未驗證。
+- 13 表 RLS 全 disabled；anon、authenticated、service_role 各自對每表持有全部 8 種 table privileges。這是 dump 還原事實，不是安全上線狀態。Data API 維持 disabled、Storage lockdown 保留，待 owner release gates。
+- R2 inventory 為 2026-12-24T17:18Z，新 DB dump 為 2026-12-24T18:38Z，約 **80 分鐘 snapshot skew**。Reconcile 必須記錄此時間差，小幅差異須依快照時間解讀，不能直接推定物件遺失。
+
+DB PASS 不涵蓋 Auth users／identities、完整 Supabase services、外部依賴或應用可用性。Phase 0 整體仍 **PARTIAL**：Auth export scope、Storage service restore、完整 local Supabase integration、正式／實機功能驗收、其餘雲端盤點與治理項目依原清單追蹤；完整本機媒體還原屬可選。R2 sample restore 已 PASS。真實欄位 catalog 與 inferred baseline 的校正仍待完成。
+
+### 2026-12-25 worker — catalog enhancement verification
+
+新增選用的 `--schema-catalog`（預設關閉），涵蓋 ordered columns／type／NOT NULL／安全 defaults、sanitized constraint／index definitions、column privilege counts；另有離線 PGlite inferred-baseline comparator，支援 drill JSON 或 CSV／TSV。合成案例包含欄位新增／缺失、型別／nullable 差異、排序，以及 email／URL／UUID／長 literals 遮蔽；未讀真實備份或資料列。
+
+本次檢查：`npm run test:scripts` **69/69、exit 0**（沙箱內四項既有 subprocess 空輸出；取得自動核准後於沙箱外離線重跑通過）；`npm test` **exit 0，runner 45/45 test files**；`npm run test:db` **41/41、exit 0**；`npm run typecheck` **exit 0**；`npx eslint scripts` **exit 0、零診斷**。以上為 worker 合成測試，與 owner 的 real Docker drill 證據分開；未連網、未部署、未 commit。

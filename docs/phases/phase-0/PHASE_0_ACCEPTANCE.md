@@ -60,14 +60,14 @@
 |---|---|---|---|---|
 | Git（程式碼與歷史） | PASS | PASS | PASS | PASS |
 | 未追蹤的 AI 工具與設定 | PASS | PASS | PASS（checksum） | NOT VERIFIED |
-| DB Schema（public only） | PASS（`db-public-backup.sh`；新 live flow 未驗證） | PASS（owner 2026-12-24） | PASS（owner checksum + decrypt + pg_restore 串流） | NOT VERIFIED |
-| DB 資料（public only） | PASS（`db-public-backup.sh`） | PASS（owner 2026-12-24） | PASS（13 表、六項筆數） | NOT VERIFIED |
+| DB Schema（public only） | PASS（`db-public-backup.sh`；新 live flow 未驗證） | PASS（owner 2026-12-24） | PASS（owner checksum + decrypt + pg_restore 串流） | PASS（new PRIMARY；isolated drill） |
+| DB 資料（public only） | PASS（`db-public-backup.sh`） | PASS（owner 2026-12-24） | PASS（13 表、六項筆數） | PASS（new PRIMARY；isolated data_restore） |
 | R2 物件清單、keys、大小、etag | PASS | PASS（owner 2026-12-24/25） | PASS（owner） | — |
 | R2 物件內容（照片、影片、縮圖） | PASS | PASS（owner：1078 objects） | PASS（checksum + decrypt listing） | PASS（owner sample：5 objects）；full local 尚未跑 |
 | Supabase Storage（trip-covers／trip-photos） | PASS（owner manual flow；repo helper available） | PASS（owner：1 + 3 objects） | PASS（AES256 + SHA-256 + 原檔比較） | NOT VERIFIED |
 | 加密（gpg AES256 與金鑰復原流程） | PASS（tty→fd 3） | PASS（owner DB；本輪 random GPG selftest） | DB 由 owner 驗證；媒體未驗證 | — |
 | Manifest、checksum、筆數比對 | PASS（`manifest.mjs`、`verify.mjs`，以合成資料測試） | — | — | — |
-| 隔離環境還原演練 | PASS（Docker owner-run tooling ready） | NOT YET RUN（synthetic → real） | — | NOT VERIFIED |
+| 隔離環境還原演練 | PASS（Docker owner-run tooling ready） | PASS（owner synthetic／real） | PASS | PASS（DB isolated；app not_verified） |
 
 | 容量與安全項目 | 結果 | 說明 |
 |---|---|---|
@@ -211,3 +211,15 @@ or implemented by this addendum.
 5. **Local Supabase stack 決策**：docker group（root-equivalent）、rootless 或維持 sudo-only；本次不更改群組或 daemon。
 
 既有成功、failed／partial 備份保持原樣。僅以 `~/trip-record-backups/database/`、`~/trip-record-backups/r2/`、`~/trip-record-backups/storage/` 記錄分類位置；私人檔案名稱、manifest keys、credentials、hostnames 與帳號資訊不公開。詳見 [Backup and recovery](../../ops/BACKUP_AND_RECOVERY.md)。
+
+## 2026-12-25 addendum — owner-confirmed DB backup / restore PASS
+
+本節取代上方較早的 DB drill pending／NOT VERIFIED 紀錄；證據來自 owner 回報，worker 未讀取真實備份或報告、未連線服務。
+
+- **0.3 DB 備份與還原 PASS（public-schema、隔離演練範圍）**：owner 於 2026-12-24 建立新的加密 public-schema dump（批次 timestamp `20261224T183837Z`），作為 PRIMARY baseline；較早 dump 的密語無法確認，因此建立新副本。舊成功、failed／partial dumps 全部保留，沒有刪除。分類位置僅記 `~/trip-record-backups/database/`。
+- Synthetic **PASS（exit 0）**；新 dump real drill **PASS**，image `postgres:17.6`、`server_version_num=170006`，faithful／compatibility 兩模式各 **0 restore errors**。Faithful：`data_restore=pass`、`schema_objects=pass`、`permissions_acl=pass`（ACL restored）；compatibility（`--no-owner --no-acl`）：data／schema pass，permissions `not_verified`。兩模式 `external_dependencies=not_verified`、`app_usability=not_verified`。Teardown **PASS**，無殘留 containers。
+- 已還原 13 public tables；13 PK、14 FK 全 validated、0 orphan rows；唯一外部 FK 為 `trip_members.user_id → auth.users`。3 unique、2 check constraints；17 indexes、0 invalid；0 sequences（UUID PK）、0 triggers、0 public functions。Extensions：pgcrypto、plpgsql、uuid-ossp；extension reference inventory 不完整，外部依賴仍未驗證。
+- 13 表 RLS 全 disabled；anon、authenticated、service_role 各自對每表持有全部 8 種 table privileges。這是 dump 還原事實，不是安全上線狀態。Data API 維持 disabled、Storage lockdown 保留，待 owner release gates。
+- R2 inventory 為 2026-12-24T17:18Z，新 DB dump 為 2026-12-24T18:38Z，約 **80 分鐘 snapshot skew**。Reconcile 必須記錄此時間差，小幅差異須依快照時間解讀，不能直接推定物件遺失。
+
+DB PASS 不涵蓋 Auth users／identities、完整 Supabase services、外部依賴或應用可用性。Phase 0 整體仍 **PARTIAL**：Auth export scope、Storage service restore、完整 local Supabase integration、正式／實機功能驗收、其餘雲端盤點與治理項目依原清單追蹤；完整本機媒體還原屬可選。R2 sample restore 已 PASS。真實欄位 catalog 與 inferred baseline 的校正仍待完成。

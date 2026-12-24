@@ -1,4 +1,20 @@
 \set ON_ERROR_STOP on
+-- Defense in depth: sanitize expressions before they leave PostgreSQL.
+CREATE OR REPLACE FUNCTION pg_temp.drill_expression(v text, is_default boolean) RETURNS text
+LANGUAGE plpgsql AS $expr$
+DECLARE literal text;
+BEGIN
+ IF v IS NULL THEN RETURN NULL; END IF;
+ IF length(v)>2048 OR v ~* '(@|://|[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})' THEN RETURN 'redacted'; END IF;
+ IF is_default THEN
+  IF v ~ $re$^(now\(\)|gen_random_uuid\(\)|uuid_generate_v4\(\)|true|false|[+-]?[0-9]+(\.[0-9]+)?|'[A-Za-z0-9_ -]{0,32}'(::(text|character varying))?)$$re$ THEN RETURN v; END IF;
+  RETURN 'redacted';
+ END IF;
+ FOR literal IN SELECT (regexp_matches(v, $re$'((?:[^']|'')*)'$re$, 'g'))[1] LOOP
+  IF literal !~ '^[A-Za-z0-9_ -]{0,32}$' THEN RETURN 'redacted'; END IF;
+ END LOOP;
+ RETURN v;
+END $expr$;
 -- Only catalog metadata and aggregates leave the container. Never SELECT row values.
 CREATE OR REPLACE FUNCTION pg_temp.drill_metrics() RETURNS jsonb LANGUAGE plpgsql AS $body$
 DECLARE
@@ -48,6 +64,22 @@ BEGIN
  'external_function_references',(SELECT count(*) FROM pg_proc p WHERE p.pronamespace='public'::regnamespace AND p.prokind IN ('f','p') AND lower(p.prosrc) ~ '"?(auth|storage)"?[[:space:]]*[.]'),
  'external_fk_references',(SELECT count(*) FROM pg_constraint c JOIN pg_class t ON t.oid=c.confrelid JOIN pg_namespace n ON n.oid=t.relnamespace WHERE c.connamespace='public'::regnamespace AND c.contype='f' AND n.nspname IN ('auth','storage'))
  );
+ IF current_setting('drill.include_schema_catalog',true) = 'on' THEN
+  result := result || jsonb_build_object('schema_catalog',(
+   SELECT coalesce(jsonb_agg(jsonb_build_object('name',c.relname,
+    'columns',(SELECT coalesce(jsonb_agg(jsonb_build_object('name',a.attname,'format_type',format_type(a.atttypid,a.atttypmod),
+     'not_null',a.attnotnull,'has_default',d.oid IS NOT NULL,
+     'default_expression',pg_temp.drill_expression(pg_get_expr(d.adbin,d.adrelid),true)) ORDER BY a.attnum),'[]')
+     FROM pg_attribute a LEFT JOIN pg_attrdef d ON d.adrelid=a.attrelid AND d.adnum=a.attnum
+     WHERE a.attrelid=c.oid AND a.attnum>0 AND NOT a.attisdropped),
+    'constraints',(SELECT coalesce(jsonb_agg(jsonb_build_object('name',x.conname,'definition',pg_temp.drill_expression(pg_get_constraintdef(x.oid),false)) ORDER BY x.conname),'[]') FROM pg_constraint x WHERE x.conrelid=c.oid),
+    'indexes',(SELECT coalesce(jsonb_agg(jsonb_build_object('name',x.indexname,'definition',pg_temp.drill_expression(x.indexdef,false)) ORDER BY x.indexname),'[]') FROM pg_indexes x WHERE x.schemaname='public' AND x.tablename=c.relname),
+    'column_privileges',(SELECT coalesce(jsonb_agg(jsonb_build_object('role',lower(x.grantee),'privilege',lower(x.privilege_type),'columns',x.n,'grantable_columns',x.g) ORDER BY x.grantee,x.privilege_type),'[]') FROM (
+     SELECT grantee,privilege_type,count(*) n,count(*) FILTER(WHERE is_grantable='YES') g
+     FROM information_schema.column_privileges WHERE table_schema='public' AND table_name=c.relname AND grantee IN ('anon','authenticated','service_role','PUBLIC') GROUP BY grantee,privilege_type) x)
+    ) ORDER BY c.relname),'[]') FROM pg_class c WHERE c.relnamespace='public'::regnamespace AND c.relkind IN ('r','p')
+  ));
+ END IF;
  RETURN result;
 END $body$;
 SELECT pg_temp.drill_metrics();

@@ -130,7 +130,7 @@ PGlite 是 inferred baseline 上的 auth.users／auth.identities／storage.objec
 
 Browser mock 有 bearer session 與有限 RLS predicate，對外請求阻擋；不是正式 OAuth／JWT／DB／R2／Realtime 驗證。既有 expected failures／skips 保留，不降低斷言。iPhone／Pixel 是 Chromium emulation，非真機或 WebKit。
 
-2026-12-25 owner 已關閉 R2 public development URL（無 custom domain）並將兩 Storage buckets private。**簽名 URLs 在權限撤銷後仍可能有效至到期（最多 15 分鐘），已下載副本不可追回**。Realtime DELETE 的 primary key／時間 metadata 是 owner 接受的 hotfix residual，不可宣稱 unbound authenticated 完全收不到任何 metadata。R2 刪除／DB row 及引用查核不具跨系統原子性。正式 release 仍需備份復原、schema／Auth gate、SQL caller-role gate，以及啟 API 後 browser／API／Storage／R2／Realtime smoke，詳見 [部署計畫](HOTFIX_1_0_DEPLOYMENT.md) 與 [設計](HOTFIX_1_0_DESIGN.md)。
+2026-12-25 owner 已關閉 R2 public development URL（無 custom domain）並將兩 Storage buckets private。**簽名 URLs 在權限撤銷後仍可能有效至到期（最多 15 分鐘），已下載副本不可追回**。Realtime DELETE 的 primary key／時間 metadata 是 owner 接受的 hotfix residual，不可宣稱 unbound authenticated 完全收不到任何 metadata。R2 刪除／DB row 及引用查核不具跨系統原子性。備份與隔離 DB 復原已 PASS；正式 release 仍需真實欄位 schema／Auth gate、SQL caller-role gate，以及啟 API 後 browser／API／Storage／R2／Realtime smoke，詳見 [部署計畫](HOTFIX_1_0_DEPLOYMENT.md) 與 [設計](HOTFIX_1_0_DESIGN.md)。
 
 ## ESLint 完整檔案參數
 
@@ -224,3 +224,21 @@ Storage inventory／legacy cleanup（2026-12-25，本機實作）：baseline 直
 PGlite 新增 initial lockdown、all-table inventory、rename drift／WITH CHECK drift、switch-over refusal、cleanup／rollback media ACL snapshots、non-media client CRUD denied、caller gate 失敗整體回滾、lockdown present/absent cleanup 測試。Cleanup rollback 精確恢復 catalog 七個 legacy definitions；media restrictive guards 仍生效。正式 owner caller fixtures／交易 gate／SDK smoke 尚未執行；完整 emergency restore 與 optional later cleanup 見 [Storage runbook](STORAGE_MEDIA_SWITCHOVER.md)。
 
 本批 required local checks：`npm run typecheck` PASS；`npm test` PASS（25 runner tests）；`npm run test:db` PASS（41 tests）；`npm run test:scripts` PASS（18 tests）；`npx eslint` changed files PASS（0 errors；SQL／Markdown 因 repo 無對應 ESLint config 而 ignored warnings）。未改 app code，未跑 e2e。未讀取真實 dotenv、未連網／cloud、未 commit、未套用正式環境。
+
+## 2026-12-25 release blocker update
+
+- **PASS — DB backup + isolated restore drill**：新 PRIMARY encrypted public dump 完整性驗證、synthetic exit 0、real PostgreSQL 17.6 faithful／compatibility 各 0 errors、teardown 無殘留。Faithful data／schema／ACL pass；compatibility data／schema pass、ACL not_verified。外部依賴與 app usability 均未驗證；詳見 [restore results](../ops/RESTORE_DRILL_RUNBOOK.md)。這項不再是 pending blocker。
+- **OPEN — verify SQL assumptions against real column catalog**：fingerprint DIFF 的完整清單為 `trip_accommodations`、`trip_bucket_list`、`trip_expenses`、`trip_members`、`trip_itinerary`、`trip_member_ticket_status`、`trip_photos`、`trips`。等待 owner 唯讀 information_schema listing，逐欄核對名稱／型別／nullable／順序，並 review SQL／程式／測試；不得直接套 inferred baseline。
+
+| DIFF table | 依賴的 hotfix objects／假設（仍 OPEN） |
+|---|---|
+| trips | `group_id` 的 scalar UUID 假設影響 `app_can_access_trip`、trip SELECT／write policies 與所有子表授權；`cover_url` 影響 cover reference trigger／Storage read policies；`default_transport` 影響 app 更新與 RETURNING 相容性。8 → 9 欄，新增欄未知。 |
+| trip_photos | `trip_id/url/storage_path/is_storage` 影響 `app_photo_object_shared`、`hotfix_photo_reference` trigger、photo RLS、Storage read helpers 與 signed URL／delete routes；7 → 8 欄，是否有 uploader 欄仍未知，若存在須審查 caller/admin delete gate。 |
+| trip_members | `user_id/email/pin/role` 與名冊欄位型別影響 `app_current_member_id`、active/admin/read-member helpers、claim／admin binding RPC、欄位 GRANT／REVOKE 及 RPC 回傳型別。欄數相同但 fingerprint DIFF。 |
+| trip_member_ticket_status | `itinerary_id` 影響 ticket RLS 的 itinerary → trip 存取與 INSERT／UPSERT；5 → 6 欄，額外欄未知。 |
+| trip_itinerary | `trip_id` 影響 itinerary RLS 與 ticket parent access；14 → 17 欄，額外欄／型別／nullable 未核對，app CRUD 仍待驗證。 |
+| trip_expenses | `trip_id` 影響 `hotfix_allow_all`／`hotfix_guard_all` policies；amount、payer、participants、split_type、split_details、is_transfer 等 app CRUD／RETURNING 型別假設仍待核對。 |
+| trip_accommodations | `trip_id` 的 parent access policies 與 app 住宿欄位（含 check_in/check_out）型別／nullable 假設。 |
+| trip_bucket_list | `trip_id` 的 parent access policies 與 app 備選池欄位型別／nullable 假設。 |
+
+MATCH 的五表：group_members、groups、trip_journals、trip_memos、wish_places；指紋不驗 defaults／完整依賴。不能把表結構彙總通過當作 hotfix SQL 相容性核准。其餘 Auth checklist、Storage caller-role gate、reconcile、部署與真實 smoke 仍 OPEN；Data API 持續停用，lockdown 保留。Reconcile 須記錄 R2 17:18Z／DB 18:38Z 約 80 分鐘 snapshot skew（2026-12-24）。
