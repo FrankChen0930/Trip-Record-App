@@ -28,15 +28,6 @@ before(async()=>{
     insert into storage.buckets(id,name,public) values('trip-covers','trip-covers',true),('trip-photos','trip-photos',true),('other','other',true);
     grant usage on schema storage to anon,authenticated;
     grant all on storage.objects to anon,authenticated;
-    -- SYNTHETIC ONLY: representative seven legacy permissive policies.
-    -- Production names/definitions remain unknown. Four unconditional TO PUBLIC.
-    create policy synthetic_select on storage.objects for select to public using(true);
-    create policy synthetic_insert on storage.objects for insert to public with check(true);
-    create policy synthetic_update on storage.objects for update to public using(true) with check(true);
-    create policy synthetic_delete on storage.objects for delete to public using(true);
-    create policy synthetic_extra1 on storage.objects for select to authenticated using(bucket_id='trip-covers');
-    create policy synthetic_extra2 on storage.objects for insert to authenticated with check(bucket_id='trip-photos');
-    create policy synthetic_extra3 on storage.objects for delete to anon using(bucket_id='trip-photos');
     insert into storage.objects(bucket_id,name,owner) values
      ('trip-covers','${coverA}','${id(2)}'),('trip-covers','${coverB}','${id(22)}'),
      ('trip-covers','covers/legacy.jpg','${id(2)}'),
@@ -127,6 +118,84 @@ test('R5-1 references cannot grant known cross-group Storage objects',async()=>{
     await denied('insert into trip_photos(trip_id,url,is_storage) values($1,$2,false)',[id(40),'legacy/b.jpg']);
     assert.equal((await rows("select name from storage.objects where name='legacy/b.jpg'")).length,0);
   });
+});
+test('read-only preflight inventories every storage table and reports only differing names',async()=>{
+  await db.exec('begin');
+  try {
+    // Reproduce initial production state inside a disposable transaction.
+    await db.exec(rollback.replace(/^begin;|^commit;/gm,''));
+    await db.exec("create policy bucket_inventory_probe on storage.buckets for select to public using(true)");
+    const preflight=await sql('hotfix/storage_policy_preflight_readonly.sql');
+    const reports=await db.exec(preflight);
+    assert.ok(reports[0].rows.some(r=>r.tablename==='buckets' && r.policyname==='bucket_inventory_probe'));
+    assert.ok(reports[1].rows.some(r=>r.id==='other'));
+    assert.deepEqual(reports.at(-1).rows,[{fingerprint:'MATCH',differing_policy_names:[]}]);
+    await db.exec('alter policy "all 156oi09_0" on storage.objects rename to renamed_legacy');
+    assert.deepEqual((await db.exec(preflight)).at(-1).rows,[{fingerprint:'DRIFT',differing_policy_names:['all 156oi09_0','renamed_legacy']}]);
+    await assert.rejects(db.exec(forward),/STORAGE_POLICY_DRIFT/);
+  } finally { await db.exec('rollback; reset role'); }
+});
+async function configureCleanupChecks() {
+  for(const [key,value] of Object.entries({member:id(2),admin:id(1),unbound:id(999),own_cover:coverA,own_photo:'legacy/a.jpg',other_cover:coverB,other_photo:'legacy/b.jpg'})) {
+    await db.query("select set_config($1,$2,false)",['app_hotfix.check_'+key,value]);
+  }
+}
+async function mediaAccessSnapshot() {
+  const result=[];
+  for(const [role,user] of [['anon',null],['authenticated',999],['authenticated',2],['authenticated',22],['authenticated',1]]) {
+    result.push(await as(role,user,()=>rows("select bucket_id,name from storage.objects where bucket_id in ('trip-covers','trip-photos') order by bucket_id,name")));
+  }
+  return result;
+}
+test('cleanup preserves media ACL, denies other buckets, rollback restores exact legacy policies under guards',async()=>{
+  await configureCleanupChecks();
+  await db.exec("insert into storage.objects(bucket_id,name) values('other','non-media-probe')");
+  const before=await mediaAccessSnapshot();
+  const cleanup=await sql('hotfix/20261225000300_storage_legacy_policy_cleanup.sql');
+  const undo=await sql('hotfix/20261225000300_storage_legacy_policy_cleanup.rollback.sql');
+  const originals=await rows("select policyname,permissive,roles,cmd,qual,with_check from pg_policies where schemaname='storage' and tablename='objects' order by policyname");
+  await db.exec(cleanup);
+  assert.deepEqual(await mediaAccessSnapshot(),before);
+  assert.equal((await rows("select * from pg_policies where schemaname='storage' and tablename='objects'")).length,12);
+  for(const [role,user] of [['anon',null],['authenticated',999],['authenticated',2],['authenticated',1]]) await as(role,user,async()=>{
+    assert.equal((await rows("select * from storage.objects where bucket_id='other'")).length,0);
+    await denied("insert into storage.objects(bucket_id,name) values('other','blocked')");
+    assert.equal((await rows("update storage.objects set name=name where bucket_id='other' returning id")).length,0);
+    assert.equal((await rows("delete from storage.objects where bucket_id='other' returning id")).length,0);
+  });
+  await as('authenticated',2,async()=>{
+    await rows("insert into storage.objects(bucket_id,name,owner) values('trip-covers',$1,auth.uid())",[`covers/${id(40)}/cleanup-probe.jpg`]);
+    await denied("insert into storage.objects(bucket_id,name,owner) values('trip-covers',$1,auth.uid())",[`covers/${id(41)}/cleanup-probe.jpg`]);
+    await denied("insert into storage.objects(bucket_id,name) values('trip-photos','cleanup-probe.jpg')");
+  });
+  await as('authenticated',1,async()=>{
+    assert.equal((await rows("delete from storage.objects where name=$1 returning id",[`covers/${id(40)}/cleanup-probe.jpg`])).length,1);
+    await denied("insert into storage.objects(bucket_id,name) values('trip-photos','cleanup-admin-probe.jpg')");
+  });
+  await db.exec(undo);
+  assert.deepEqual(await mediaAccessSnapshot(),before);
+  assert.deepEqual(await rows("select policyname,permissive,roles,cmd,qual,with_check from pg_policies where schemaname='storage' and tablename='objects' order by policyname"),originals);
+  await as('anon',null,async()=>assert.equal((await rows("select * from storage.objects where bucket_id='other'")).length,1));
+  await db.exec("delete from storage.objects where bucket_id='other'");
+});
+test('cleanup refuses renamed or changed policies and caller failures roll back every drop',async()=>{
+  const cleanup=await sql('hotfix/20261225000300_storage_legacy_policy_cleanup.sql');
+  await db.exec('alter policy "all 156oi09_0" on storage.objects rename to renamed_legacy');
+  await assert.rejects(db.exec(cleanup),/STORAGE_POLICY_DRIFT: all 156oi09_0, renamed_legacy/);
+  await db.exec('rollback; alter policy renamed_legacy on storage.objects rename to "all 156oi09_0"');
+  await db.exec('alter policy "all 156oi09_2" on storage.objects with check (true)');
+  await assert.rejects(db.exec(cleanup),/STORAGE_POLICY_DRIFT: all 156oi09_2/);
+  await db.exec('rollback; drop policy "all 156oi09_2" on storage.objects; create policy "all 156oi09_2" on storage.objects for update to public using(true)');
+  await db.query("select set_config('app_hotfix.check_member',$1,false)",[id(999)]);
+  await assert.rejects(db.exec(cleanup),/STORAGE_CALLER_FIXTURES_MUST_DIFFER/);
+  await db.exec('rollback');
+  assert.equal((await rows("select * from pg_policies where schemaname='storage' and tablename='objects'")).length,19);
+  await configureCleanupChecks();
+  await db.exec(await sql('hotfix/storage_media_relock.sql'));
+  await db.exec(cleanup);
+  await as('authenticated',1,async()=>assert.equal((await rows('select * from storage.objects')).length,0));
+  await db.exec(await sql('hotfix/20261225000300_storage_legacy_policy_cleanup.rollback.sql'));
+  await db.exec('drop policy trip_record_emergency_lockdown on storage.objects');
 });
 test('admin reads all, may delete legacy; trip-photos writes still forbidden; helper uses empty search_path',async()=>{
   await as('authenticated',1,async()=>{

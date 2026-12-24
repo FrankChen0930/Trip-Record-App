@@ -7,11 +7,78 @@
 -- Apply -> verify all caller roles (candidate checks in a rolled-back savepoint)
 -- -> only owner drops trip_record_emergency_lockdown -> final checks -> COMMIT.
 -- Any failed check: ROLLBACK. This file NEVER drops/alters the emergency lockdown.
--- 7 legacy permissive policies: names/definitions PENDING OWNER LISTING.
--- Phase 1 cleanup requires exact pg_policies names; never guess production names.
--- Read-only inventory:
--- select policyname,permissive,roles,cmd,qual,with_check from pg_policies
--- where schemaname='storage' order by tablename,policyname;
+-- Exact legacy names/definitions are recorded in the verified baseline.
+-- Initial install requires the exact eight-policy production fingerprint.
+-- Reapplication accepts the exact hotfix set plus seven legacy policies, with or
+-- without lockdown; no unknown or modified policies are silently accepted.
+-- Owner override: change ONLY this boolean to true after reviewing DRIFT and
+-- recording the inventory/differences privately. Default refuses unknown policies.
+do $fingerprint$
+declare owner_override_drift boolean := false; differing_names text;
+begin
+ if not exists(select 1 from pg_catalog.pg_policies where schemaname='storage' and tablename='objects'
+  and policyname='hotfix_media_authenticated_select') then
+ with expected_raw(policyname,permissive,roles,cmd,qual,with_check) as (values
+ ('Public Delete/Update Covers','PERMISSIVE',array['public']::name[],'ALL','(bucket_id = ''trip-covers''::text)',NULL),
+ ('Public Insert Covers','PERMISSIVE',array['public']::name[],'INSERT',NULL,'(bucket_id = ''trip-covers''::text)'),
+ ('Public Read Covers','PERMISSIVE',array['public']::name[],'SELECT','(bucket_id = ''trip-covers''::text)',NULL),
+ ('all 156oi09_0','PERMISSIVE',array['public']::name[],'SELECT','true',NULL),
+ ('all 156oi09_1','PERMISSIVE',array['public']::name[],'INSERT',NULL,'true'),
+ ('all 156oi09_2','PERMISSIVE',array['public']::name[],'UPDATE','true',NULL),
+ ('all 156oi09_3','PERMISSIVE',array['public']::name[],'DELETE','true',NULL),
+ ('trip_record_emergency_lockdown','RESTRICTIVE',array['anon','authenticated']::name[],'ALL','(bucket_id <> ALL (ARRAY[''trip-covers''::text, ''trip-photos''::text]))','(bucket_id <> ALL (ARRAY[''trip-covers''::text, ''trip-photos''::text]))')), expected as (
+ select * from expected_raw
+), actual as (
+ select policyname,permissive,roles,cmd,qual,with_check from pg_catalog.pg_policies
+ where schemaname='storage' and tablename='objects'
+), differences as (
+ select coalesce(e.policyname,a.policyname) as policyname
+ from expected e full join actual a using(policyname)
+ where e.policyname is null or a.policyname is null
+ or row(e.permissive,e.roles,e.cmd,regexp_replace(replace(lower(btrim(coalesce(e.qual,'<null>'))),'::text',''),'\s+',' ','g'),regexp_replace(replace(lower(btrim(coalesce(e.with_check,'<null>'))),'::text',''),'\s+',' ','g'))
+ is distinct from row(a.permissive,a.roles,a.cmd,regexp_replace(replace(lower(btrim(coalesce(a.qual,'<null>'))),'::text',''),'\s+',' ','g'),regexp_replace(replace(lower(btrim(coalesce(a.with_check,'<null>'))),'::text',''),'\s+',' ','g'))
+)
+select string_agg(policyname, ', ' order by policyname) into differing_names from differences;
+ else
+ with expected_raw(policyname,permissive,roles,cmd,qual,with_check) as (values
+ ('Public Delete/Update Covers','PERMISSIVE',array['public']::name[],'ALL','(bucket_id = ''trip-covers''::text)',NULL),
+ ('Public Insert Covers','PERMISSIVE',array['public']::name[],'INSERT',NULL,'(bucket_id = ''trip-covers''::text)'),
+ ('Public Read Covers','PERMISSIVE',array['public']::name[],'SELECT','(bucket_id = ''trip-covers''::text)',NULL),
+ ('all 156oi09_0','PERMISSIVE',array['public']::name[],'SELECT','true',NULL),
+ ('all 156oi09_1','PERMISSIVE',array['public']::name[],'INSERT',NULL,'true'),
+ ('all 156oi09_2','PERMISSIVE',array['public']::name[],'UPDATE','true',NULL),
+ ('all 156oi09_3','PERMISSIVE',array['public']::name[],'DELETE','true',NULL),
+ ('trip_record_emergency_lockdown','RESTRICTIVE',array['anon','authenticated']::name[],'ALL','(bucket_id <> ALL (ARRAY[''trip-covers''::text, ''trip-photos''::text]))','(bucket_id <> ALL (ARRAY[''trip-covers''::text, ''trip-photos''::text]))'),
+ ('hotfix_media_anon_select','RESTRICTIVE',array['anon']::name[],'SELECT','(bucket_id <> ALL (ARRAY[''trip-covers''::text, ''trip-photos''::text]))',NULL),
+ ('hotfix_media_anon_insert','RESTRICTIVE',array['anon']::name[],'INSERT',NULL,'(bucket_id <> ALL (ARRAY[''trip-covers''::text, ''trip-photos''::text]))'),
+ ('hotfix_media_anon_update','RESTRICTIVE',array['anon']::name[],'UPDATE','(bucket_id <> ALL (ARRAY[''trip-covers''::text, ''trip-photos''::text]))','(bucket_id <> ALL (ARRAY[''trip-covers''::text, ''trip-photos''::text]))'),
+ ('hotfix_media_anon_delete','RESTRICTIVE',array['anon']::name[],'DELETE','(bucket_id <> ALL (ARRAY[''trip-covers''::text, ''trip-photos''::text]))',NULL),
+ ('hotfix_media_authenticated_select','RESTRICTIVE',array['authenticated']::name[],'SELECT','((bucket_id <> ALL (ARRAY[''trip-covers''::text, ''trip-photos''::text])) OR app_storage_media_allowed(bucket_id, name, ''select''::text, owner))',NULL),
+ ('hotfix_media_authenticated_insert','RESTRICTIVE',array['authenticated']::name[],'INSERT',NULL,'((bucket_id <> ALL (ARRAY[''trip-covers''::text, ''trip-photos''::text])) OR app_storage_media_allowed(bucket_id, name, ''insert''::text, owner))'),
+ ('hotfix_media_authenticated_update','RESTRICTIVE',array['authenticated']::name[],'UPDATE','((bucket_id <> ALL (ARRAY[''trip-covers''::text, ''trip-photos''::text])) OR app_storage_media_allowed(bucket_id, name, ''update''::text, owner))','app_storage_media_allowed(bucket_id, name, ''update''::text, owner, id)'),
+ ('hotfix_media_authenticated_delete','RESTRICTIVE',array['authenticated']::name[],'DELETE','((bucket_id <> ALL (ARRAY[''trip-covers''::text, ''trip-photos''::text])) OR app_storage_media_allowed(bucket_id, name, ''delete''::text, owner))',NULL),
+ ('hotfix_media_allow_select','PERMISSIVE',array['authenticated']::name[],'SELECT','(bucket_id = ANY (ARRAY[''trip-covers''::text, ''trip-photos''::text]))',NULL),
+ ('hotfix_media_allow_insert','PERMISSIVE',array['authenticated']::name[],'INSERT',NULL,'(bucket_id = ANY (ARRAY[''trip-covers''::text, ''trip-photos''::text]))'),
+ ('hotfix_media_allow_update','PERMISSIVE',array['authenticated']::name[],'UPDATE','(bucket_id = ANY (ARRAY[''trip-covers''::text, ''trip-photos''::text]))','(bucket_id = ANY (ARRAY[''trip-covers''::text, ''trip-photos''::text]))'),
+ ('hotfix_media_allow_delete','PERMISSIVE',array['authenticated']::name[],'DELETE','(bucket_id = ANY (ARRAY[''trip-covers''::text, ''trip-photos''::text]))',NULL)), expected as (
+ select * from expected_raw where policyname <> 'trip_record_emergency_lockdown' or exists(select 1 from pg_catalog.pg_policies where schemaname='storage' and tablename='objects' and policyname='trip_record_emergency_lockdown')
+), actual as (
+ select policyname,permissive,roles,cmd,qual,with_check from pg_catalog.pg_policies
+ where schemaname='storage' and tablename='objects'
+), differences as (
+ select coalesce(e.policyname,a.policyname) as policyname
+ from expected e full join actual a using(policyname)
+ where e.policyname is null or a.policyname is null
+ or row(e.permissive,e.roles,e.cmd,regexp_replace(replace(lower(btrim(coalesce(e.qual,'<null>'))),'::text',''),'\s+',' ','g'),regexp_replace(replace(lower(btrim(coalesce(e.with_check,'<null>'))),'::text',''),'\s+',' ','g'))
+ is distinct from row(a.permissive,a.roles,a.cmd,regexp_replace(replace(lower(btrim(coalesce(a.qual,'<null>'))),'::text',''),'\s+',' ','g'),regexp_replace(replace(lower(btrim(coalesce(a.with_check,'<null>'))),'::text',''),'\s+',' ','g'))
+)
+select string_agg(policyname, ', ' order by policyname) into differing_names from differences;
+ end if;
+ if differing_names is not null and not owner_override_drift then
+  raise exception 'STORAGE_POLICY_DRIFT: %', differing_names;
+ end if;
+ raise notice 'Storage fingerprint: %', case when differing_names is null then 'MATCH' else 'DRIFT: ' || differing_names end;
+end $fingerprint$;
 create schema if not exists app_hotfix_1_0;
 create table if not exists app_hotfix_1_0.media_policy_restore(lockdown_present boolean not null);
 revoke all on app_hotfix_1_0.media_policy_restore from public,anon,authenticated;
