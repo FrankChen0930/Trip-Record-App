@@ -5,10 +5,24 @@
 - **說明：** 以下都是 Agent 依安全規則**不能代為執行**、或**缺少權限、工具**的事項。
 - **重要：** 請**不要**把密碼、Token、API Key 貼到對話中。需要憑證的步驟，一律寫進本機的忽略檔，由腳本自行讀取。
 
-## 優先順序總覽
+## 優先順序總覽（2026-12-25 更新）
 
-| # | 事項 | 平台 | 費用 | 會不會改正式環境 | 解除哪些阻礙 |
-|---|---|---|---|---|---|
+H4 **DONE**：本機 PG client 17.12；H5-DB **DONE**：owner 於 2026-12-24 完成 public 加密 dump 與完整性驗證。DB 還原仍未驗證。以下優先順序取代原本順序：
+
+| 順序 | Owner action | 狀態 / 目的 |
+|---|---|---|
+| 1 | H5-Media：依 MEDIA_BACKUP_RUNBOOK 建立私有 config，執行 R2 / Storage inventory、容量規劃、下載、加密、verify、與 dump 對帳 | 待執行；Data API 必須保持 disabled |
+| 2 | 安裝 PG17 server；停用／停止套件的 system service | 待 owner sudo；已有 PGDG source，無須 Docker |
+| 3 | 依 RESTORE_DRILL_RUNBOOK 跑 public restore drill（必要時另跑 preserve-owner-acl） | 待執行；不能把 checksum 當 restore |
+| 4 | 決定 Auth/users 與 identities/session 的匯出／復原範圍 | public dump 不包含 Auth；UUID stub 不算帳號備份 |
+| 5 | H1：私下將正式設定與備份密語存入密碼管理器；複製已驗證密文與 checksum 到獨立離線位置 | 不貼到對話；不清理既有備份或失敗目錄 |
+| 6 | H3/H7–H9：補齊 Auth/Storage、Vercel、R2、Google 後台設定盤點 | 只記錄不含個資的摘要；不執行舊 REST 盤點 |
+| 7 | H6：需要完整 Supabase Auth/Storage 本機測試時再選 Docker 方案 | 不阻擋原生 PG17 public drill |
+| 8 | H10/H11：MCP 資格、repo 可見性、後續治理決策 | 既有待決策事項 |
+
+詳見 [MEDIA_BACKUP_RUNBOOK](../../ops/MEDIA_BACKUP_RUNBOOK.md)、[RESTORE_DRILL_RUNBOOK](../../ops/RESTORE_DRILL_RUNBOOK.md)。下列 2026-12-24 條目保留作歷史；凡涉及 REST 盤點、passphrase-file、缺 client 或舊還原流程者已被本次指引取代。
+
+---|---|---|---|---|---|
 | H1 | 把 `.env.local` 備份到密碼管理器 | 本機 | 無 | 否 | 復原能力 |
 | H2 | 決定是否讓 Agent 執行唯讀雲端盤點，或自己執行 | 本機 / Claude Code | 無 | 否（唯讀） | 0.2 Supabase/R2 盤點、真實 schema 欄位核對 |
 | H3 | 在 Supabase Dashboard 確認專案狀態與備份 | Supabase | 無（只查看） | 否 | 0.2 / 0.3 |
@@ -34,20 +48,9 @@
 - **完成後驗證：** 密碼管理器裡能看到所有變數名稱：`NEXT_PUBLIC_SUPABASE_URL`、`NEXT_PUBLIC_SUPABASE_ANON_KEY`、`NEXT_PUBLIC_R2_PUBLIC_URL`、`NEXT_PUBLIC_GOOGLE_MAPS_KEY`、`NEXT_PUBLIC_GOOGLE_MAP_ID`、`GOOGLE_PLACES_API_KEY`、`R2_ACCOUNT_ID`、`R2_ACCESS_KEY_ID`、`R2_SECRET_ACCESS_KEY`、`R2_BUCKET`、`ALLOWED_ORIGINS`（以實際存在的為準）。
 - **影響：** 災難復原。
 
-## H2. 唯讀雲端盤點（Supabase PostgREST schema、各表筆數、成員綁定統計、R2 物件清單、CORS、lifecycle）
+## H2. 舊雲端盤點流程已停用
 
-- **目的：** 補上稽核無法確認的實際資料：表、欄位、型別、筆數、綁定完成度、R2 容量。這些也是規劃備份容量的依據。
-- **現況：** 腳本已寫好，在程式內載入 `.env.local`，只輸出統計與 metadata，不輸出任何值或資料列。但 Agent 執行時**被安全機制擋下**，因為涉及讀取正式憑證。
-- **選項 A（建議）：** Claude Code 會在本輪結束時再送出一次該指令，畫面上出現核准提示時選擇允許即可。
-- **選項 B：** 自己在 WSL 執行：
-  ```bash
-  cd /home/frank/projects/travel-record-project/my-trip-app
-  node scripts/ops/cloud-inventory.mjs /home/frank/trip-record-backups/inventory-$(date +%Y%m%d)
-  ```
-- **費用：** 無。只有數十次 REST HEAD/GET，以及 R2 ListObjects 約 1–3 次（Class A，遠低於免費額度）。
-- **正式環境變更：** 無，全部唯讀。
-- **完成後驗證：** `/home/frank/trip-record-backups/inventory-20261224/cloud-inventory-summary.json` 存在，裡面有 `row_counts`、`member_binding` 與 `r2.object_count`。
-- **影響：** 0.2 Supabase/R2 驗收、0.3 容量估算、把 baseline schema 從「推導」升級為「部分驗證」。
+Production Data API 已由 owner disabled，必須保持。**不要執行**舊 `scripts/ops/cloud-inventory.mjs`，也不讓 Agent 讀取正式設定或連線雲端。DB 盤點改用 owner 已有加密 dump 的本機串流檢查；R2/Storage 使用新的私有 config 與專用 API，由 owner 執行。已確認 facts 見本文件 addendum。
 
 ## H3. Supabase Dashboard 檢查（只查看，不修改）
 
@@ -65,47 +68,22 @@
 - **完成後驗證：** 把以上數值（不含個資）告訴 Agent，或寫進 `docs/decisions/HUMAN_DECISION_LOG.md`。
 - **影響：** 0.2、0.3 備份策略、Phase 1 RLS 設計。
 
-## H4. 安裝 PostgreSQL client
+## H4. 安裝 PostgreSQL client — DONE
 
-- **目的：** 用 `pg_dump` 做 schema 與資料備份；用 `psql` 執行本機 seed。
-- **步驟（WSL，需要 sudo 密碼）：**
-  1. 從 H3 得知伺服器的 PostgreSQL 主版本：Supabase 新專案多為 15 或 17，可在 Dashboard 的 Database → Settings 看到。
-  2. 安裝相同或更新的主版本。Ubuntu 24.04 內建 16，若伺服器是 17，需要 PGDG 套件庫：
-     ```bash
-     sudo apt install -y postgresql-common
-     sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
-     sudo apt install -y postgresql-client-17
-     ```
-  3. 確認：`pg_dump --version`。
-- **費用：** 無。**正式環境變更：** 無。
-- **影響：** H5、0.3。
+2026-12-25 本機檢查：psql、pg_dump、pg_restore 17.12，GnuPG 2.4.4。PGDG source 已存在。尚缺 server binaries，owner 另執行：
 
-## H5. 建立備份憑證檔並執行備份
+```bash
+sudo apt-get install -y postgresql-17
+sudo systemctl disable --now postgresql
+# WSL 無 systemd 時：
+sudo service postgresql stop
+```
 
-- **目的：** 讓 `scripts/backup/*` 能在**不碰 `.env.local`** 的前提下，執行 DB、R2、Storage 的唯讀備份。
-- **步驟：**
-  1. 建立檔案（不在 repo 內）：
-     ```bash
-     install -d -m 700 ~/.config/trip-record-backup
-     touch ~/.config/trip-record-backup/backup.env && chmod 600 ~/.config/trip-record-backup/backup.env
-     ```
-  2. 用編輯器填入以下變數。值從各平台的 Dashboard 取得，**不要貼給 AI**。
-     - `SUPABASE_DB_URL`：Supabase → Connect → Session pooler 或 Direct connection string（含 DB 密碼）。建議另外建立一個唯讀 DB 角色，下一點說明。
-     - `SUPABASE_URL`、`SUPABASE_SERVICE_ROLE_KEY`：只用於下載 Storage 封面。
-     - `R2_ACCOUNT_ID`、`R2_ACCESS_KEY_ID`、`R2_SECRET_ACCESS_KEY`、`R2_BUCKET`：建議在 Cloudflare 另外建立 **Object Read only** 的 API token 給備份用。
-  3. （建議）唯讀 DB 角色需要在 Supabase SQL Editor 執行 `create role ... with login password ...; grant select ...`。**這會改變正式環境的角色**，屬於正式變更，是否要做由你決定；也可以直接使用現有的 postgres 連線字串，只執行唯讀指令。
-  4. 執行前檢查容量（預設 D: 剩餘 < 50 GB 就停止）：
-     ```bash
-     cd /home/frank/projects/travel-record-project/my-trip-app
-     node scripts/backup/preflight.mjs --help
-     ```
-  5. 依 `docs/ops/BACKUP_AND_RECOVERY.md` 的順序執行：preflight → `db-dump` → `r2-inventory` → `r2-download` → `storage-backup` → `manifest` → `encrypt` → `verify`。每支腳本都有 `--help`，也可以請 Agent 在你核准後逐步執行。
-  6. 加密用的 passphrase 檔（`~/.config/trip-record-backup/passphrase`）第一次執行時會自動產生。**請立刻把內容存到密碼管理器**，否則備份將無法解密。
-- **費用：** R2 egress 免費；GET 屬 Class B，約數千次，免費額度是每月 1,000 萬次。Supabase 讀取不計費，但大量讀取會占用免費方案的 egress（約 5 GB/月），DB 很小，影響可忽略。
-- **磁碟：** 預估 1–2 GB（R2 原圖與縮圖約 0.8–1.2 GB，加密副本再一倍；完成後可刪除未加密的暫存）。D: 目前剩約 79 GB。
-- **正式環境變更：** 無（第 3 點的唯讀角色除外）。
-- **完成後驗證：** `node scripts/backup/verify.mjs` 回報 checksum 全部一致，物件數與 inventory 相同，DB 各表筆數與 H2 的統計一致。
-- **影響：** 0.3 全部；Phase 1 任何 DB 或權限修改之前的必要條件。
+## H5. 備份 — DB DONE；媒體待執行
+
+**H5-DB DONE**：owner 於 2026-12-24 完成 public-only `public.dump.gpg` + `SHA256SUMS`，已驗證 checksum、解密、pg_restore 串流與六項筆數。還原 NOT VERIFIED。保留成功備份與兩個失敗／partial 目錄原樣。
+
+**H5-Media**：依 MEDIA_BACKUP_RUNBOOK 的新順序執行。Config 僅 `--config ~/.config/trip-record-backup/backup.env`，600、repo 外；GPG 密語僅 tty→fd 3，不建立 passphrase 檔。Storage service role 高權限 key 建議完成後移除。R2 使用 read-only token；未執行雲端備份，不得將工具通過測試標記成媒體完整性 PASS。
 
 ## H6. 安裝 Docker（建立本機 Supabase）
 
@@ -180,3 +158,11 @@
 5. **唯讀 DB 角色**（H5 第 3 點）是否建立。
 6. **開發分支要不要 push 到 GitHub 做遠端備份？** 目前已經有本機 bundle，push 需要你明確授權。
 7. **`STATUS.md` 舊內容與 `supabase/legacy-migrations/p9_member_roles.sql` 含真實成員暱稱**，早已在公開 repo 的歷史中。要不要在後續 commit 移除？改寫 Git 歷史要另外決定，不建議；改成 Private 通常就夠了。
+
+## 2026-12-25 addendum — 已完成與剩餘 owner actions
+
+**H4 DONE；H5-DB DONE。** owner 2026-12-24 public 加密 dump 已 executed + integrity verified；DB restore NOT VERIFIED。保留既有成功與兩個 failed/partial 目錄，不搬移、覆寫或刪除。
+
+Owner 確認 Supabase Healthy、Free、Singapore、PG 17.6、13 表、RLS 全 disabled、anon/authenticated broad grants、Data API disabled（必須保持）、Dashboard No backups。筆數 trips=6、trip_members=5、groups=3、trip_itinerary=118、trip_expenses=100、trip_photos=543；2 bound / 3 unbound。本機 client 17.12、GnuPG 2.4.4、PGDG source 已確認，無 Docker、無 server binaries。
+
+剩餘優先順序：**媒體 config + R2/Storage 備份／加密／verify／對帳 → PG17 server 安裝並停止 system service → local public drill → Auth/users export decision → 獨立離線副本與後台設定盤點 → 完整 Supabase 本機測試／其他決策**。這些操作都由 owner 在私有終端完成；不要傳送密碼或私有 manifest。完整可複製指令與 stop/resume 規則已寫在兩份 runbook。

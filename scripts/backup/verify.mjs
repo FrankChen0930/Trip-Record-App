@@ -1,8 +1,8 @@
 import { resolve, join } from 'node:path';
 import { lstat, realpath } from 'node:fs/promises';
-import { cli, dryRun, entry, readJson, safeKey, refuse } from './common.mjs';
+import { cli, dryRun, entry, readJson, safeKey, refuse, configure } from './common.mjs';
 import { buildManifest } from './manifest.mjs';
-import { hashFile, inventory } from './objects.mjs';
+import { fileVerified, inventory } from './objects.mjs';
 export async function verifyManifest(root, manifest) {
   if (manifest.version !== 1 || manifest.algorithm !== 'sha256' || !Array.isArray(manifest.files)) refuse('Checksum manifest invalid');
   const actual=await buildManifest(root);
@@ -32,14 +32,14 @@ export async function compareObjects(root, manifest) {
     const actual=await realpath(path); const base=await realpath(root);
     if (!actual.startsWith(base+'/') || (await lstat(path)).isSymbolicLink()) refuse('Object escaped backup root');
     const s=await lstat(path); if (!s.isFile() || s.size !== object.size) refuse('Object count/size mismatch');
-    const md5=(await import('./objects.mjs')).singlePartMd5(object.etag);
-    if (md5 && await hashFile(path,'md5') !== md5) refuse('Object MD5 mismatch');
+    if (!await fileVerified(path,object)) refuse('Object verification failed');
   }
   return {count:checked.count,bytes:checked.bytes};
 }
 export async function main() {
   const args=cli({'objects-manifest':{type:'string'},'objects-root':{type:'string'},'expected-rows':{type:'string'},'actual-rows':{type:'string'}});
   if (dryRun(args,'verify SHA-256 set + optional inventory counts/object sizes/MD5 + optional row count comparison')) return;
+  await configure(args);
   const result=await verifyManifest(args.target,await readJson(join(args.target,'sha256-manifest.json')));
   if (args['objects-manifest']) {
     if (!args['objects-root']) refuse('--objects-root required');

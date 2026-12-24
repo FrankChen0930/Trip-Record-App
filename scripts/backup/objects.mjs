@@ -1,18 +1,18 @@
 import { createHash } from 'node:crypto';
 import { createReadStream, createWriteStream } from 'node:fs';
-import { stat, rm, open } from 'node:fs/promises';
+import { lstat, rm, open } from 'node:fs/promises';
 import { pipeline } from 'node:stream/promises';
 import { Readable, Transform } from 'node:stream';
-import { safeKey, refuse, safeDestination, diskBudget, limits, numberOption, atomicReplace } from './common.mjs';
-export function kindFor(key) { return /_thumb\.webp$/i.test(key) ? 'thumb' : /\.(mp4|mov|webm|m4v)$/i.test(key) ? 'video' : 'image'; }
+import { safeKey, refuse, safeDestination, guardedBudget, limits, numberOption, atomicReplace } from './common.mjs';
+export function kindFor(key) { return /_thumb\.webp$/i.test(key) ? 'thumbnail' : /\.(mp4|mov)$/i.test(key) ? 'video' : /\.(webp|jpe?g|png|gif)$/i.test(key) ? 'original' : 'other'; }
 export function normalizeEtag(etag) { return (etag ?? '').replaceAll('"','').toLowerCase(); }
 export function singlePartMd5(etag) { const e = normalizeEtag(etag); return /^[a-f0-9]{32}$/.test(e) ? e : null; }
 export function inventory(objects, provider, bucket) {
-  const keys = new Set(); const byKind = {image:{count:0,bytes:0},thumb:{count:0,bytes:0},video:{count:0,bytes:0}};
+  const keys = new Set(); const byKind = {original:{count:0,bytes:0},thumbnail:{count:0,bytes:0},video:{count:0,bytes:0},other:{count:0,bytes:0}};
   let bytes = 0;
   for (const object of objects) {
     safeKey(object.key);
-    if (/\.(part|receipt\.json)$/.test(object.key)) refuse('Inventory key uses reserved download suffix');
+    if (/\.(partial|part|receipt\.json)$/.test(object.key)) refuse('Inventory key uses reserved download suffix');
     if (keys.has(object.key) || !Number.isSafeInteger(object.size) || object.size < 0) refuse('Invalid or duplicate inventory object');
     keys.add(object.key); bytes += object.size;
     if (!Number.isSafeInteger(bytes)) refuse('Inventory byte total exceeds safe integer range');
@@ -37,21 +37,21 @@ export async function hashFile(path, algorithm = 'sha256') {
 }
 export async function fileVerified(path, object) {
   try {
-    const s = await stat(path);
+    const s = await lstat(path);
     if (!s.isFile() || s.size !== object.size) return false;
     const md5 = singlePartMd5(object.etag);
     // Multipart/no-etag resume needs an existing local SHA-256 receipt, not size alone.
     if (md5) return await hashFile(path,'md5') === md5;
+    if ((await lstat(`${path}.receipt.json`)).isSymbolicLink()) return false;
     const receipt = JSON.parse(await (await import('node:fs/promises')).readFile(`${path}.receipt.json`,'utf8'));
     return receipt.size === object.size && receipt.etag === normalizeEtag(object.etag) && receipt.sha256 === await hashFile(path);
   } catch { return false; }
 }
-export async function downloadObjects(manifest, args, fetchObject, checkDisk = diskBudget) {
+export async function downloadObjects(manifest, args, fetchObject, checkDisk = guardedBudget) {
   const {maxBytes} = limits(args);
-  if (manifest.bytes > maxBytes) refuse('Inventory exceeds --max-bytes');
   const concurrency = numberOption(args.concurrency ?? '2','--concurrency',{integer:true,min:1});
   if (concurrency > 8) refuse('--concurrency maximum is 8');
-  let next=0, consumed=0, reserved=0, failed=false, downloaded=0, resumed=0;
+  let next=0, attempted=0, consumed=0, reserved=0, failed=false, downloaded=0, resumed=0;
   const root = args.target;
   async function worker() {
     while (!failed && next < manifest.objects.length) {
@@ -62,20 +62,35 @@ export async function downloadObjects(manifest, args, fetchObject, checkDisk = d
         if (await fileVerified(path,object)) { resumed++; continue; }
         // Reserve synchronously before awaiting, so concurrent files are all budgeted.
         reserved += object.size; didReserve=true;
+
         await checkDisk(args,reserved,consumed);
-        part = `${path}.part`;
+        part = `${path}.partial`;
         // No partial-byte continuation: restart interrupted file, resume verified whole files.
         await rm(part,{force:true});
-        const source = await fetchObject(object);
-        let written=0;
-        const limit = new Transform({transform(chunk,encoding,callback) {
-          written += chunk.length;
-          if (written > object.size) callback(new Error('Object size limit exceeded')); else callback(null,chunk);
-        }});
-        await pipeline(source instanceof Readable ? source : Readable.from(source),limit,createWriteStream(part,{flags:'wx',mode:0o600}));
-        if (written !== object.size) refuse('Downloaded object size mismatch');
-        const md5 = singlePartMd5(object.etag);
-        if (md5 && await hashFile(part,'md5') !== md5) refuse('Downloaded object MD5 mismatch');
+        let ok=false;
+        for (let attempt=0; attempt<3; attempt++) {
+          if (attempted+object.size > maxBytes) refuse('Per-run retry byte budget exceeded');
+          attempted+=object.size;
+          await rm(part,{force:true});
+          try {
+            const source = await fetchObject(object);
+            let written=0;
+            const limit = new Transform({transform(chunk,encoding,callback) {
+              written += chunk.length;
+              if (written > object.size) callback(new Error('Object size limit exceeded')); else callback(null,chunk);
+            }});
+            await pipeline(source instanceof Readable ? source : Readable.from(source),limit,createWriteStream(part,{flags:'wx',mode:0o600}));
+            if (written !== object.size) refuse('Downloaded object size mismatch');
+            const md5 = singlePartMd5(object.etag);
+            if (md5 && await hashFile(part,'md5') !== md5) refuse('Downloaded object MD5 mismatch');
+            ok=true; break;
+          } catch {
+            if (attempt === 2) refuse('Download failed after retries');
+            await checkDisk(args,reserved,consumed);
+          }
+        }
+        if (!ok) refuse('Download failed');
+        const md5=singlePartMd5(object.etag);
         await atomicReplace(part,path);
         const receiptPath = await safeDestination(root,object.key+'.receipt.json');
         await rm(receiptPath,{force:true});
@@ -88,5 +103,14 @@ export async function downloadObjects(manifest, args, fetchObject, checkDisk = d
   }
   const results = await Promise.allSettled(Array.from({length:concurrency},worker));
   for (const result of results) if (result.status === 'rejected') throw result.reason;
-  console.log(JSON.stringify({downloaded,resumed,bytes_written:consumed,remote_integrity:'size + single-part MD5 only; multipart uses local SHA-256 receipt'}));
+  console.log(JSON.stringify({downloaded,resumed,bytes_written:consumed,attempted_bytes:attempted,remote_integrity:'size + single-part MD5 only; multipart uses local SHA-256 receipt'}));
+}
+
+export function summary(manifest) {
+  const by_prefix_shape={trip_day:{count:0,bytes:0},covers:{count:0,bytes:0},flat:{count:0,bytes:0},other_nested:{count:0,bytes:0}};
+  for (const o of manifest.objects) {
+    const shape=/^trips\/[^/]+\/day[0-9]+\/[^/]+$/.test(o.key)?'trip_day':/^covers\/[^/]+$/.test(o.key)?'covers':o.key.includes('/')?'other_nested':'flat';
+    by_prefix_shape[shape].count++; by_prefix_shape[shape].bytes+=o.size;
+  }
+  return {count:manifest.count,bytes:manifest.bytes,by_kind:manifest.by_kind,by_prefix_shape,multipart_count:manifest.multipart_count};
 }

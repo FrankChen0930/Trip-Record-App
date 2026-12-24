@@ -10,10 +10,10 @@ export const GiB = 1024 ** 3;
 export const repoRoot = fileURLToPath(new URL('../../', import.meta.url));
 export function cli(extra = {}) {
   const { values } = parseArgs({ options: {
-    'env-file': { type:'string' }, 'dry-run': { type:'boolean', default:false },
-    target: { type:'string', default:'/home/frank/trip-record-backups' },
+    config: { type:'string' }, 'env-file': { type:'string' }, 'dry-run': { type:'boolean', default:false },
+    target: { type:'string', default:undefined },
     'max-bytes': { type:'string' }, 'min-free-gb': { type:'string', default:'50' },
-    'host-drive-free-gb': { type:'string' }, ...extra,
+    ...extra,
   }, strict:true, allowPositionals:false });
   return values;
 }
@@ -31,7 +31,7 @@ export function required(env, names) {
 }
 export function parseDedicatedEnv(text) {
   const env = {};
-  const permitted = new Set(['R2_ACCOUNT_ID','R2_ACCESS_KEY_ID','R2_SECRET_ACCESS_KEY','R2_BUCKET','SUPABASE_DB_URL','BACKUP_SUPABASE_URL','SUPABASE_SERVICE_ROLE_KEY']);
+  const permitted = new Set(['R2_ACCOUNT_ID','R2_ACCESS_KEY_ID','R2_SECRET_ACCESS_KEY','R2_BUCKET','SUPABASE_DB_URL','BACKUP_SUPABASE_URL','SUPABASE_SERVICE_ROLE_KEY','DB_HOST','DB_USER','DB_PORT','DB_NAME','DB_CA_PATH','R2_PUBLIC_URL','BACKUP_ROOT']);
   for (const line of text.split(/\r?\n/)) {
     if (!line.trim() || line.trimStart().startsWith('#')) continue;
     const m = /^([A-Z][A-Z0-9_]*)=(.*)$/.exec(line);
@@ -44,13 +44,13 @@ export function parseDedicatedEnv(text) {
   return env;
 }
 export async function credentials(path) {
-  if (!path) refuse('--env-file is required (dedicated backup.env outside repository)');
+  if (!path) refuse('--config is required (dedicated backup.env outside repository)');
   const actual = await realpath(path);
   const rel = relative(repoRoot, actual);
   if (!rel.startsWith('..'+ '/') && rel !== '..' && !isAbsolute(rel)) refuse('Backup env file must be outside repository');
   if (basename(actual) !== 'backup.env') refuse('Dedicated credential file must be named backup.env');
   const s = await lstat(actual);
-  if (!s.isFile() || s.size > 65536 || (s.mode & 0o077)) refuse('Backup env file must be a small regular file with mode 600');
+  if (s.uid !== process.getuid() || !s.isFile() || s.size > 65536 || (s.mode & 0o077)) refuse('Backup env file must be a small regular file with mode 600');
   return parseDedicatedEnv(await readFile(actual, 'utf8'));
 }
 export function checkCapacity({ freeBytes, hostFreeGb, plannedBytes, maxBytes, minFreeGb }) {
@@ -63,33 +63,10 @@ export function checkCapacity({ freeBytes, hostFreeGb, plannedBytes, maxBytes, m
 export function cleanToolEnv() {
   return Object.fromEntries(['PATH','HOME','SystemRoot','WSL_DISTRO_NAME'].filter(k => process.env[k]).map(k => [k,process.env[k]]));
 }
-export function detectHostDrive() {
-  // Match this WSL distribution's Lxss registry entry; never guess another VHDX drive.
-  const script = String.raw`$d=$env:WSL_DISTRO_NAME; $x=Get-ChildItem 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Lxss' | Get-ItemProperty | Where-Object {$_.DistributionName -eq $d}; if (@($x).Count -ne 1) {exit 2}; $p=$x.BasePath.Replace('\\?\',''); $drive=[System.IO.Path]::GetPathRoot($p); $f=Get-PSDrive -Name $drive.Substring(0,1); @{drive=$drive;free_bytes=$f.Free} | ConvertTo-Json -Compress`;
-  const result = spawnSync('powershell.exe',['-NoProfile','-NonInteractive','-Command',script], { env:cleanToolEnv(), encoding:'utf8', windowsHide:true, timeout:10000 });
-  if (result.error || result.status !== 0) return null;
-  try {
-    const data = JSON.parse(result.stdout.trim());
-    if (!/^[A-Z]:\\$/i.test(data.drive) || !Number.isFinite(data.free_bytes) || data.free_bytes < 0) return null;
-    return { hostFreeGb:data.free_bytes/GiB, drive:data.drive, source:'Lxss registry + Get-PSDrive' };
-  } catch { return null; }
-}
-export function hostCapacity(args) {
-  const detected = detectHostDrive();
-  if (detected) return detected;
-  return { hostFreeGb:numberOption(args['host-drive-free-gb'],'--host-drive-free-gb'), drive:'explicit override (verify D:)', source:'manual fallback' };
-}
-export async function privateDir(path) { await mkdir(path,{ recursive:true, mode:0o700 }); }
-export async function diskBudget(args, plannedBytes, consumedBytes = 0) {
-  const targetStat = await lstat(args.target);
-  if (!targetStat.isDirectory() || targetStat.isSymbolicLink() || (targetStat.mode & 0o077)) refuse('Backup target must be a private directory (mode 700)');
-  const { maxBytes, minFreeGb } = limits(args);
-  const s = await statfs(args.target);
-  const host = hostCapacity(args);
-  // With manual fallback, subtract bytes written since start. With detection, use current free bytes.
-  const hostFreeGb = host.hostFreeGb - (host.source === 'manual fallback' ? consumedBytes/GiB : 0);
-  checkCapacity({freeBytes:Number(s.bavail)*Number(s.bsize), hostFreeGb, plannedBytes, maxBytes:maxBytes-consumedBytes, minFreeGb});
-  return { freeBytes:Number(s.bavail)*Number(s.bsize), ...host, plannedBytes, maxBytes, minFreeGb };
+export async function privateDir(path) {
+  await mkdir(path,{ recursive:true, mode:0o700 });
+  const s=await lstat(path);
+  if (!s.isDirectory() || s.isSymbolicLink() || (s.mode & 0o077) || s.uid !== process.getuid()) refuse('Private directory must be owned by current user with mode 700');
 }
 export async function writeJson(path, value) {
   await privateDir(dirname(path));
@@ -98,7 +75,7 @@ export async function writeJson(path, value) {
 }
 export async function readJson(path) { return JSON.parse(await readFile(path,'utf8')); }
 export function safeKey(key) {
-  if (typeof key !== 'string' || !key || key.includes('\\') || key.startsWith('/') || key.includes('\0') || key.split('/').some(s => !s || s === '.' || s === '..')) refuse('Unsafe object/file key');
+  if (typeof key !== 'string' || !key || key.includes('\\') || key.startsWith('/') || /[\x00-\x1f\x7f]/.test(key) || key.split('/').some(s => !s || s === '.' || s === '..')) refuse('Unsafe object/file key');
   return key;
 }
 export async function safeDestination(root, key) {
@@ -139,3 +116,38 @@ export function pgConnection(value) {
   return { url, local, host, env:{...cleanToolEnv(), PGHOST:host, PGPORT:url.port || '5432', PGDATABASE:url.pathname.slice(1), PGUSER:decodeURIComponent(url.username), PGPASSWORD:decodeURIComponent(url.password), PGSSLMODE:mode, PGPASSFILE:'/dev/null', PGCONNECT_TIMEOUT:'10', PGAPPNAME:'trip-record-backup'} };
 }
 export function assertExpectedHost(host, expected) { if (!expected || host !== expected.toLowerCase()) refuse('--expect-host must match the explicit database host'); }
+
+export async function configure(args, {dataTarget=false}={}) {
+  if (dataTarget && !args.target) refuse('Explicit private media --target required');
+  const env=await credentials(args.config);
+  required(env,['BACKUP_ROOT']);
+  if (!isAbsolute(env.BACKUP_ROOT)) refuse('BACKUP_ROOT must be absolute');
+  await privateDir(env.BACKUP_ROOT);
+  const root=await realpath(env.BACKUP_ROOT);
+  const rel=relative(repoRoot,root);
+  if (rel === '' || (!rel.startsWith('../') && rel !== '..' && !isAbsolute(rel))) refuse('Backup root must be outside repository');
+  args.target=resolve(args.target || root);
+  if (dataTarget && (args.target===root || ['database','drills','git'].includes(relative(root,args.target).split('/')[0]))) refuse('Media target must be separate from existing database/drill/git backups');
+  if (args.target !== root && !args.target.startsWith(root+'/')) refuse('Target must be under BACKUP_ROOT');
+  if (args.target!==root) await safeDestination(root,relative(root,args.target));
+  await privateDir(args.target);
+  return env;
+}
+export async function guardedBudget(args, plannedBytes, consumedBytes=0) {
+  const max=numberOption(args['max-bytes'],'--max-bytes',{integer:true,min:1});
+  if (consumedBytes+plannedBytes > max) refuse('Capacity refused: per-run byte budget exceeded');
+  const mount=spawnSync('mountpoint',['-q','/mnt/d'],{stdio:'ignore',env:cleanToolEnv()});
+  if (mount.status !== 0) refuse('Capacity refused: /mnt/d must be mounted');
+  const [host,local]=await Promise.all([statfs('/mnt/d'),statfs(args.target)]);
+  checkCapacity({freeBytes:Number(local.bavail)*Number(local.bsize),hostFreeGb:Number(host.bavail)*Number(host.bsize)/GiB,plannedBytes,maxBytes:max-consumedBytes,minFreeGb:50});
+}
+export function planCapacity(bytes,count=0,chunkBytes=2*GiB) {
+  for (const n of [bytes,count,chunkBytes]) if (!Number.isSafeInteger(n) || n<0) refuse('Invalid plan');
+  // Include receipts, USTAR headers/padding, per-chunk framing and GPG overhead.
+  const tar=bytes+count*16384+10240;
+  const encrypted=tar+Math.ceil(tar/65536)*64+1048576;
+  const staging=Math.min(tar,chunkBytes)+1048576;
+  const total=bytes+encrypted+staging;
+  if (!Number.isSafeInteger(total)) refuse('Plan exceeds safe integer range');
+  return {download_bytes:bytes,encrypted_bytes:encrypted,staging_bytes:staging,total_bytes:total,reserve_bytes:50*GiB};
+}

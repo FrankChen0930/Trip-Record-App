@@ -1,185 +1,133 @@
-# Backup and recovery — Phase 0 tooling
+# Backup and recovery — 2026-12-25
 
-**No real backup or production connection was performed in this phase.** These are
-operator tools, not scheduled jobs. Running a live backup requires a separately
-authorized operation. `--dry-run` is always offline: no credential reads, subprocesses,
-network, passphrase creation or output files. No tool reads application `.env.local`.
+Production **Data API / PostgREST is disabled by the owner and must stay disabled**.
+These backup tools never call `/rest/v1`. PostgreSQL dump access, Storage API and
+R2 S3 access are separate. Only the owner runs commands that contact those services.
+No task in this work-line read application `.env.local`, connected to production,
+or changed an existing backup. The inferred repository migration remains inferred.
 
-| State | Meaning | Current result |
-|---|---|---|
-| Tool ready | Offline helpers, synthetic fixtures and dry-run paths verified | See Phase 0 verification report; live integrations remain untested |
-| Backup executed | Remote/local source was read and artifacts written | NOT executed |
-| Integrity verified | Full backup set hashes and requested inventory/count comparisons pass | Synthetic tests only; no real backup verified |
-| Restore verified | Isolated local restore completed and row counts checked | NOT executed (Docker absent) |
+| Source | Tool ready | Executed | Integrity verified | Restore verified |
+|---|---|---|---|---|
+| DB, **public only** | Yes; shell guards/GPG and synthetic parsers tested; new live flow untested | **Owner: 2026-12-24** | **Owner: 2026-12-24** — SHA256, decrypt, pg_restore SQL stream, 13 tables, six counts | **No** — server package absent |
+| R2 originals / thumbnails / videos | Synthetic download/resume/receipts and local archive smoke tested | No | No real media set | No |
+| Supabase Storage covers | Shared helpers tested; live Storage integration untested | No | No real cover set | No |
 
-Passing checksums does not prove a database restore, and a schema/config/login status
-does not prove remote connectivity. Do not mark the latter states from dry-run output.
+These are four distinct states. The owner's already verified encrypted dump is under
+`~/trip-record-backups/database/<timestamp>/`, containing `public.dump.gpg` and
+`SHA256SUMS`. **Never modify, move or delete it. Leave the two earlier failed/partial
+backup directories alone as well.** Their existence is not successful backup evidence.
+No private directory names, row data, object keys, URLs or personal identifiers belong
+in published reports. Public table/schema/role identifiers and aggregate counts are safe.
 
-## Private storage and capacity
+## Private configuration
 
-Default location: `/home/frank/trip-record-backups` (outside Git, **chmod 700**,
-not cloud-synced). Use a new dated subdirectory per backup; do not overwrite snapshots.
-The WSL VHDX resides on Windows **D:**. Last operator context: approximately **79 GB
-free**; this is not a current measurement. Deleting Linux files does not automatically
-shrink the host VHDX or immediately recover D: capacity.
+Owner setup and exact per-run commands are in [MEDIA_BACKUP_RUNBOOK.md](MEDIA_BACKUP_RUNBOOK.md)
+and [RESTORE_DRILL_RUNBOOK.md](RESTORE_DRILL_RUNBOOK.md). Copy
+`scripts/backup/backup.env.example` to `~/.config/trip-record-backup/backup.env`.
+Use mode **600**, owner=current user; config and backup directories mode **700**.
+Specify `--config` explicitly. Config must be a small regular file named `backup.env`,
+outside this repository after realpath resolution. Backup root must also be outside
+this repository. Targets must be beneath that root; symlink object paths are refused.
+The file is parsed as literal `NAME=value`, never sourced or evaluated. Use absolute
+paths; no `$HOME` or `~` expansion. Unknown/duplicate names are refused.
 
-Both the target filesystem and the Windows VHDX host drive must retain at least
-`--min-free-gb 50` (50 GiB; all tool calculations use 1024³). `--max-bytes` is a required
-positive per-operation cap for downloads/dumps/encryption/decryption/restore. Estimate
-object bytes from inventories; add DB dumps, plaintext tar, extracted drill copy and
-encrypted copies. Do not add nominal free space across the two drives: the stricter
-limit wins. Reserve headroom for other Windows/WSL writes.
-
-Preflight queries only local disk information. When `powershell.exe` is available it
-matches `WSL_DISTRO_NAME` to the Lxss registry `BasePath`, then reads free bytes on
-that drive. No network. If unavailable, it refuses unless the operator supplies a
-fresh, explicit `--host-drive-free-gb` reading. This manual fallback cannot detect
-concurrent writes by other processes; rerun preflight/update the value as needed.
-Never blindly reuse the historical 79 GB value. Downloads recheck before **each
-file**, reserving all concurrent in-flight sizes; manual free space also subtracts
-bytes written during the run. Resume reuses verified whole files, not partial ranges.
-
-```bash
-# Offline examples only — safe to run without credentials
-node scripts/backup/preflight.mjs --dry-run
-node scripts/backup/r2-inventory.mjs --dry-run
-node scripts/backup/r2-download.mjs --dry-run
-node scripts/backup/db-dump.mjs --dry-run
-node scripts/backup/storage-backup.mjs --dry-run
-node scripts/backup/encrypt.mjs --dry-run
-node scripts/backup/decrypt.mjs --dry-run
-node scripts/backup/manifest.mjs --dry-run
-node scripts/backup/verify.mjs --dry-run
-node scripts/backup/restore-drill.mjs --dry-run
-```
-
-For a real capacity-only check (no credentials/network), create the private directory,
-then run `preflight.mjs --target <private-dir> --max-bytes <cap> --estimated-bytes
-<estimate> --host-drive-free-gb <fresh-reading>`. It stops if either projected free
-space is below 50 GiB or the estimate exceeds the cap. Exact equality is permitted.
-Disk operations may fail for other reasons even after preflight succeeds.
-
-## Dedicated credentials (never application dotenv)
-
-Only pass `--env-file ~/.config/trip-record-backup/backup.env`. File must be outside
-this repo (realpath checked), named `backup.env`, regular, mode 600, at most 64 KiB.
-Parent configuration directory should be mode 700. No inheritance from process env,
-SDK credential chain, `.env.local`, shell expansion or dotenv fallback. Keep local
-restore credentials in a **different** outside-repository directory's `backup.env`.
-
-Supported names in that file (fill manually outside the repository; no values here):
-
-| Names | Use |
+| Config names | Purpose |
 |---|---|
-| R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET | Explicit R2 account/token/bucket; prefer read-only List/Get token |
-| SUPABASE_DB_URL | Dedicated PostgreSQL dump/restore connection URL, percent-encode reserved password characters |
-| BACKUP_SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY | Explicit Supabase Storage endpoint and private service key |
+| DB_HOST, DB_USER, DB_PORT, DB_NAME | DB endpoint, no password in config; `pg_dump -W` prompts |
+| DB_CA_PATH | Local trusted CA; `PGSSLMODE=verify-full` is mandatory |
+| BACKUP_ROOT | Private root for new backup sets and sanitized drill reports |
+| R2_ACCOUNT_ID, R2_BUCKET, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY | Dedicated **read-only** List/Get token |
+| R2_PUBLIC_URL | Optional exact media origin for legacy URL-only row mapping; absent means no guessing |
+| BACKUP_SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY | Storage API only, bucket `trip-covers` |
 
-The parser accepts plain `NAME=value` or quoted values; duplicate/unknown names are
-refused. It does not evaluate `$()`, `${...}`, backticks or backslash escapes.
-Credentials and SDK/subprocess errors are never printed. Backup files themselves
-contain sensitive data and must be encrypted before being copied elsewhere.
-Use a dedicated direct DB connection where available; transaction pooler behavior,
-pg_dump server version, certificates and permissions need live operator verification.
+The Storage service role key is **highly privileged**. Prefer adding it only for the
+owner's cover-backup run, then removing it from this local config. Never put credentials
+in argv, terminal logs, Git or chat. No passphrase file is used: shell scripts read a
+secret from the interactive tty, pass it to GPG on **fd 3**, and unset it on exit.
+The backup secret and its confirmation are never exported or passed in argv. Keep a
+separate recoverable copy in a password manager. GPG uses an isolated temporary home,
+`--no-options`, no cache and AES256. `umask 077`, `ulimit -c 0` apply in every shell tool.
 
-## Tools and artifacts
+## Tools
 
-All commands are Node ESM, invoked with `node scripts/backup/<name>.mjs`. Common
-flags: `--target`, `--env-file`, `--dry-run`, `--max-bytes`, `--min-free-gb`,
-`--host-drive-free-gb`. Only credential-consuming tools require `--env-file`;
-local checksum/encryption tools use explicit paths/passphrase only.
-
-| Tool | Additional flags / behavior |
+| Entry point | Behavior |
 |---|---|
-| preflight | `--estimated-bytes`; checks both disks and cap; prints only capacity estimates |
-| r2-inventory | Read-only ListObjectsV2 pagination -> `r2-inventory.json` with key,size,etag,last_modified; count/bytes by image/thumb/video; multipart count |
-| r2-download | `--manifest <r2-inventory.json>`, `--concurrency 2` (1–8). Target should be `<set>/r2-objects`. Confirms provider/bucket/totals; If-Match on downloads; `.part` + atomic rename; verifies exact size and MD5 only for 32-hex single-part ETags |
-| db-dump | `--expect-host <exact-host>` required; optional `--include-auth-users` explicitly sensitive. pg_dump version detected; emits `schema-full.sql` (all schemas, privileges/policies), `baseline-sanitized.sql` (public schema, no owners, retains ACLs), `public-data.sql`; optional `auth-users-SENSITIVE.sql`. Stream byte cap; refuses existing artifacts |
-| storage-backup | Recursively lists only `trip-covers` -> `storage-inventory.json`; `--download` downloads into `<target>/storage-objects` using service key and common capacity/verification checks |
-| manifest | Creates `sha256-manifest.json` for the completed backup set (excluding itself); rejects symlinks, special files and `.part` artifacts |
-| verify | Verifies exact file set + SHA-256; optional `--objects-manifest <inventory> --objects-root <dir>` checks all listed object count/size and available MD5; optional `--expected-rows <json> --actual-rows <json>` compares table/count maps |
-| encrypt | `--input <backup-set-dir> --output <outside-input-dir>/set.gpg`, optional `--passphrase-file`; USTAR archive + gpg symmetric AES256. Reserve both temporary tar and encrypted size |
-| decrypt | `--input <set.gpg> --output <private-path>/set.tar`, optional `--passphrase-file`; bounded plaintext stdout, no missing-passphrase generation, refuses existing output |
-| restore-drill | `--input <set.gpg>`, optional `--scratch-parent <private-dir>`, `--passphrase-file`; decrypts to private scratch, safe USTAR extraction, verifies SHA-256; optional `--restore-db --app-env test --env-file <LOCAL-only backup.env>` attempts empty-local-public-schema restore and count comparison; `--restore-auth-users` explicitly permits the optional sensitive auth.users dump |
+| `db-public-backup.sh backup` | `pg_dump 17 -W`, custom public-schema archive, TLS CA verification, bounded ciphertext `.partial` then rename, SHA256SUMS and local streaming verification |
+| `db-public-backup.sh verify` | Reads an existing set without modifying it; checksum → GPG decrypt → `pg_restore --file=-` → aggregate table/COPY counts |
+| `db-public-backup.sh gpg-selftest` | Offline random-file encrypt/decrypt roundtrip with a throwaway secret; no config or user secret |
+| `r2-inventory.mjs` | ListObjectsV2 only, pagination guard; private inventory of key/size/etag/last_modified, aggregate kind and prefix-shape summary |
+| `capacity-plan.mjs` | Budgets download + ciphertext + staging; refuses if cap or either disk reserve would be exceeded |
+| `r2-download.mjs` | GetObject only, If-Match, bounded concurrency 1–8 (default 2), three application attempts, whole-file resume, `.partial` then rename, local SHA256 receipts |
+| `storage-backup.mjs` | Storage API recursive listing and optional guarded download; `--manifest` resumes without relisting; no PostgREST |
+| `media-archive.sh encrypt / verify` | Verified objects + SHA receipts into deterministic USTAR chunks (≤2 GiB tar each), streamed to GPG, SHA256SUMS, decrypt/list checks |
+| `reconcile.sh` | Existing encrypted dump → data-only selected-table COPY stream → in-process parser → counts only; no plaintext SQL on disk |
+| `restore-drill.sh` | Throwaway normal-user PG17 cluster, unix socket only, prerequisite stubs, public restore, aggregate JSON/Markdown reports and automatic stop |
+| `manifest.mjs / verify.mjs` | Optional whole-set private SHA256 manifest and object comparison |
 
-Downloads create local SHA-256 receipt sidecars. Multipart ETags **are not MD5**;
-remote verification is size-only for multipart/non-MD5 ETags, and resume then requires
-a matching local SHA-256 receipt. That receipt verifies local consistency, not a
-cryptographic proof against the remote source. Run the whole-set SHA-256 manifest
-and inventory comparison after downloads. Unsafe keys, traversal, reserved sidecar
-suffixes, file/directory collisions and symlink paths are refused. Repeated listings
-are not immutable snapshots; a changing source can require relisting/retrying.
+Old `db-dump.mjs`, `encrypt.mjs`, `decrypt.mjs`, `restore-drill.mjs` live entrypoints
+now refuse and direct operators to the tty shell tools. Their former passphrase-file
+and database-URL restore flows are retired. `--dry-run` on the existing Node entrypoints
+remains offline (no config/network/output files). `--env-file` is not an alternative to
+`--config`. Fixed disk reserve is 50 **GiB**; a smaller legacy flag cannot lower it.
 
-`db-dump` uses PG* environment variables instead of putting passwords on process
-arguments. PGPASSFILE=/dev/null and psql -X prevent inherited password/service/rc
-fallbacks; URL connection override options are refused. Local and remote database
-URLs are both allowed for **read-only dump**, explicitly labeled in db-metadata.json.
-Remote URLs default to verify-full TLS. Use correct certificates; do not weaken
-verification to work around a connection failure without an operator decision.
+## Capacity, resuming and integrity limits
 
-Each dump has its own pg_dump snapshot. `row-counts.json` uses sequential `psql`
-counts when available; otherwise records BLOCKED. It is **not** a shared snapshot
-with the dumps. For precise recovery/count comparisons, quiesce writers or add a
-separately reviewed exported-snapshot workflow; this phase does not suspend production.
-`updated_at`/triggers/policies/grants/roles and hosted platform compatibility need review
-of the real dump. The inferred repository baseline is not a substitute for a backup.
+Every bulk job checks the backup filesystem **and mounted `/mnt/d`**, preserving
+50 GiB on both and budgeting planned work. No manual free-space override is accepted.
+WSL's virtual free space does not establish Windows D: free space. Historical 79 GB
+figures are not current measurements. VHDX space is not automatically reclaimed by
+Linux deletion. Concurrent unrelated disk writes can still cause failure.
 
-The baseline-sanitized artifact is a **public-schema/no-owner** recovery input, not
-a verified portable migration or a scrub of SQL comments/defaults/ACL role names.
-Review it before ever versioning it. Full schema and public data can contain sensitive
-values; optional auth.users contains account metadata/password hashes and is flagged
-SENSITIVE. OAuth identity/session tables, auth.identities, Supabase platform roles,
-R2 CORS, Vercel settings and Google credentials are not recovered by public-data restore.
+`--max-bytes` is a positive job budget, not an inventory count. The planner includes
+download bytes, encrypted output with headers/receipts and conservative staging;
+archive production actually streams tar and avoids a plaintext staging tar. Each
+attempted file reserves its full byte size against the download run budget; retries
+also consume it conservatively. Verified existing files consume no download budget.
+A very small budget may stop a run; repeat the **same inventory and target** with a
+sufficient budget. The initial footprint guard remains conservative on resumed sets.
+The cluster drill monitors space/size while restoring and checks again afterward.
 
-## Encryption and key recovery
+A 32-hex single-part ETag is checked as MD5. Multipart/other ETags are **not MD5**:
+exact size + SHA256 receipt recorded after download establishes local consistency,
+not independent remote cryptographic integrity. Corruption of same-size local files
+invalidates resume. No partial-byte range continuation; interrupted files restart.
+Inventories are not immutable cloud snapshots; a changing remote set may require a
+new dated inventory. There is **no remote Delete/Put/Copy command path** in R2 backup
+modules, protected by a source regression test. Storage listing uses POST read
+operations; no upload/delete endpoint is used.
 
-Live encryption creates a missing passphrase at
-`~/.config/trip-record-backup/passphrase` using 32 random bytes encoded as base64,
-mode 600; its directory is private. **Only its path is printed.** Store a separate
-copy in a password manager and test access before trusting encrypted backups.
-Never commit, log, cloud-sync or keep the sole passphrase copy alongside ciphertext.
-If the key is lost, symmetric encryption cannot be recovered. Decrypt refuses to
-generate a new key. Existing passphrase permissions must be private.
+Encryption refuses an existing/nonempty archive target. After interruption, keep
+that directory and use a fresh archive target; reuse verified downloaded objects.
+It does not automatically delete plaintext objects, receipts or manifests. Manifests
+with keys stay mode 600 in the private backup directory. Cipher hashes authenticate
+local consistency only; retain an independent checksum copy and verified encrypted
+copy offline. SSD/WSL deletion is not secure erasure. Do not delete source staging or
+old backups as part of this procedure.
 
-Plaintext source dumps remain until an operator verifies encrypted recovery and
-chooses a retention policy. Temporary tar/partial cipher files are removed on handled
-failure/success, but a crash can leave plaintext partials in private directories.
-No secure-erasure claim is made for SSDs or WSL VHDX. Include the original SHA-256
-manifest inside the encrypted archive. Copy ciphertext and its separately recorded
-SHA-256 to an independent offline destination after verification; redundancy and
-retention are operator tasks, not automatic remote writes in this toolset.
+## Reconciliation rules and scope
 
-## Restore drill and limits
+App sources: `app/api/photos/presign/route.ts`, `features/photos/api.ts`,
+`features/photos/lib/keys.ts`, `scripts/backfill-thumbs.mjs`, `features/trips/api.ts`.
+R2 keys are `trips/<trip-id>/day<0..99>/<filename>.<extension>`. For `is_storage=true`,
+`storage_path` is authoritative; URL-only legacy rows map only with an exact configured
+R2 origin. Invalid storage paths are counted as unmapped/missing; external links are
+counted separately, never downloaded. The thumbnail rule is **remove the final
+extension and append `_thumb.webp`**, preserving the stem/case; videos `.mp4/.mov`
+(case insensitive) do not require thumbnails. Imported stems may contain underscores.
+No attempt is made to recreate missing media or thumbnails.
 
-The extractor accepts only regular USTAR files/directories produced by encrypt,
-with capacity limits and checked header checksums. It rejects traversal, links,
-duplicate names, special entries and extension headers. Scratch is mode 700 under
-an explicitly chosen parent (default /tmp); plaintext files are mode 600. Budget
-for both decrypted archive and extracted copy. Scratch is retained for inspection;
-remove it manually under an approved retention policy.
+Photos extraction retains only id/url/storage_path/is_storage/created_at in memory.
+Counts include rows, matched/missing row objects, distinct expected thumbnails,
+missing/orphan thumbnails, orphan non-thumbnail objects, duplicate references (extra
+references beyond the first), external URLs, storage rows and unmapped storage rows.
+Orphan counts compare one dump snapshot to one inventory, so review timestamp skew.
+**543 photo rows never implies 543 objects**: duplicates, external links, thumbnails
+and orphan files all change cardinality.
 
-Database restore calls the same Test Database Guard with **localOnly=true**, requiring
-an explicit development/test APP_ENV argument and local API + DB endpoints from the
-dedicated LOCAL `backup.env`. Remote allowlists cannot bypass it. The service role key
-supplies the guard's explicit API-key presence input; credentials still come only from
-that file. It requires a reachable psql connection and an **empty public schema**;
-it never drops/resets an existing schema. On a fresh local Supabase instance, do not
-apply the repo inferred baseline before this drill. Bound members reference auth.users. For an empty local Supabase with those bindings,
-include the optional sensitive dump during backup and explicitly pass
-`--restore-auth-users` during the drill; it additionally requires EMPTY local auth.users.
-The order is public schema, optional auth.users data, then public data. Without the
-necessary Auth records (or on vanilla PostgreSQL without preprovisioned Supabase
-schemas/roles), restore can fail; it never invents synthetic identities for real
-backups or drops foreign keys to force success. This does not restore auth.identities
-or complete login capability.
-
-Restore uses one transaction with
-`psql -X --set=ON_ERROR_STOP=1` for sanitized public schema + data; the full hosted
-schema dump is retained but not blindly replayed into Supabase-managed schemas.
-
-Without `--restore-db` or without local PostgreSQL, the tool reports **BLOCKED** and
-exits 2 after integrity checks. A row-count match marks **public DB restore only**;
-auth users/identities, Storage uploads, media HTTP playback, OAuth and complete service
-recovery are not verified. Storage/R2 restores (uploads) are intentionally absent:
-these tools only list/download remote sources. Never point a local endpoint at an SSH
-forward to production; host guards cannot identify what a local port forwards to.
+Covers use `trips.cover_url`, exact Supabase origin and
+`/storage/v1/object/public/trip-covers/covers/<filename>`. The app generates those
+keys through `uploadCover`. Other/external cover URLs count separately. Reconciliation
+reports never contain keys or URLs. Public-schema backup excludes Auth accounts,
+identities/sessions, platform schemas and external service settings. A successful
+public restore with auth UUID dependency stubs does not verify login, complete
+Supabase service recovery, or uploading/playing back media.

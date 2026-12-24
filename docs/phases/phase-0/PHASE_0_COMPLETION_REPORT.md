@@ -203,3 +203,37 @@
 | 韓國旅程時程（剩約 3 週） | Phase 1 聚焦在安全、備份與少量 P2 修正；大型功能依 Roadmap 排程 |
 
 **是否具備進入 Phase 1 的條件：** **有條件具備。** 完成 H5（備份）與 H3 或 H4（真實 schema）之前，Phase 1 只能做不碰正式環境的工作；詳見 `PHASE_0_ACCEPTANCE.md`。
+
+## 2026-12-25 addendum — Phase 0 work-line A
+
+本節取代上方 2026-12-24 關於 DB 尚未備份、缺 client 與舊工具流程的歷史描述。分支 `wt/phase0-backup`；本輪無 commit、無 `.env.local` 讀取、無正式／雲端連線、無修改既有備份。
+
+| 階段 | 更新狀態 | 證據與範圍 |
+|---|---|---|
+| 0.2 | PARTIAL | owner 確認 Supabase Healthy、Free、Singapore、PG 17.6；13 tables，RLS 全 disabled，anon/authenticated broad grants；**Data API disabled 且必須保持**；Dashboard No backups；2 bound / 3 unbound members。其餘平台設定仍待 owner |
+| 0.3 DB public | 備份 executed + integrity verified；restore NOT VERIFIED | owner 於 **2026-12-24** 成功建立 `public.dump.gpg` + `SHA256SUMS`，驗證 decrypt→pg_restore 串流、13 表與六項筆數。現有成功與兩個 failed/partial 目錄均保留原樣 |
+| 0.3 R2 / Storage | 工具 ready（synthetic）；executed / integrity / restore 均未驗證 | 私有 config、inventory / download / capacity / resume / checksums、分塊 tty GPG、dump COPY 對帳；未接正式服務 |
+| 0.4 | PARTIAL | 本機 psql / pg_dump / pg_restore **17.12**，GnuPG **2.4.4**；PGDG source `/etc/apt/sources.list.d/pgdg.sources` 已確認。無 Docker、無 PG17 server binaries；原生 unix-socket drill 仍待 owner 安裝與執行 |
+
+六項 owner baseline：trips **6**、trip_members **5**、groups **3**、trip_itinerary **118**、trip_expenses **100**、trip_photos **543**。照片列數不是物件數；R2 原檔、縮圖、影片、外部連結與重複引用分開計數，Storage cover 取自 trips.cover_url。推導 migration 仍是 INFERRED，不把私有 dump 或 schema 資料加入 repo。
+
+主要實作在 `scripts/backup/`：`backup.env.example`、`lib.sh`、`db-public-backup.sh`、`capacity-plan.mjs`、R2 / Storage 工具、`media-archive.sh/.mjs`、`reconcile.sh/.mjs`、`dump-inspect.mjs`、`restore-drill.sh`、`drill-report.mjs` 與合成測試。舊 DB URL / passphrase-file live entrypoints 已停用。所有 production-touching 指令僅供 owner 執行。
+
+已測：GPG random-file roundtrip；合成媒體 tty→tar→GPG→checksum→decrypt-list smoke（容量命令 mock）；合成 download / resume / retry / hash、COPY / key mapping / reconcile、config 權限、capacity、report/error sanitizer，以及真實 PGlite SQL catalog / FK anti-join 執行。**PG17 cluster restore 未端到端測試**；缺 initdb/postgres/pg_ctl，無 sudo。未安裝 `@electric-sql/pglite-socket` 或其他依賴，也未執行 npm install；shared node_modules symlink 保持。
+
+Owner 下一步：依 [MEDIA_BACKUP_RUNBOOK](../../ops/MEDIA_BACKUP_RUNBOOK.md) 完成 R2 / covers，再依 [RESTORE_DRILL_RUNBOOK](../../ops/RESTORE_DRILL_RUNBOOK.md) 安裝 server 並執行 drill，接著決定 Auth/users export 範圍。Checksum 通過只代表完整性，不代表 Auth、Storage、媒體播放或整體服務還原。
+
+本輪 work-line A 最終檢查（2026-12-25，本機合成資料）：
+
+| Check | Result |
+|---|---|
+| `npm run test:scripts` | **36/36 PASS**，含 PGlite aggregate catalog / FK SQL |
+| `npm test` | **426/426 PASS** |
+| `npx tsc --noEmit -p tsconfig.check.json` | **PASS，0 diagnostics** |
+| `npx eslint scripts` | **PASS，0 errors / warnings** |
+| `bash -n`（repo 所有 `.sh`） | **7 files PASS** |
+| `shellcheck` | **NOT RUN：未安裝** |
+| `db-public-backup.sh gpg-selftest` | **PASS，65,536 random bytes roundtrip** |
+| 合成媒體 encrypt + separate verify | **exit 0 / 0**，3 次 tty prompts；capacity mocked，非實際磁碟或雲端驗證 |
+| 缺 server 的 drill guard | **exit 2**，PGDG confirmed，列出精確 owner install / stop 指令 |
+| `git diff --check` / 私有 endpoint-user 掃描 | **PASS / 0 matches** |

@@ -40,15 +40,15 @@
 
 | 項目 | 結果 | 說明 |
 |---|---|---|
-| CLI、SDK、授權盤點 | PASS | 只有 `gh` 已登入；沒有 docker、supabase、vercel、wrangler、gcloud、pg_dump |
+| CLI、SDK、授權盤點 | PASS | 2026-12-25：PG client 17.12、GnuPG 2.4.4；沒有 Docker 或 PG server binaries；雲端登入不在本輪使用 |
 | Vercel：正式站運作 | PASS | HTTP 200，Vercel edge `hkg1` |
 | Vercel：正式部署 commit | PASS | `c3c6686`（GitHub Deployments API） |
 | Vercel：Git integration | PASS | push 到 main 時自動部署 Production（Deployments 紀錄） |
 | Vercel：方案、Node 版本、env 名稱、domains、Fluid、用量 | BLOCKED | 沒有 Vercel 登入 → HUMAN_ACTION H7 |
-| Supabase：專案是否運作、是否暫停、region、方案 | BLOCKED | 唯讀盤點腳本被安全機制擋下；沒有 Dashboard 權限 → H2、H3 |
-| Supabase：實際 schema、constraints、RLS、policies、grants、extensions | BLOCKED | 需要 DB 連線或 Dashboard → H3、H4、H5 |
-| Supabase：Auth providers、成員綁定統計 | BLOCKED | → H2、H3 |
-| Supabase：Storage bucket、備份與 PITR | BLOCKED | → H3 |
+| Supabase：專案是否運作、是否暫停、region、方案 | PASS（owner 確認） | Healthy、Free、Singapore、PG 17.6；Data API disabled，必須保持 |
+| Supabase：實際 schema、constraints、RLS、policies、grants、extensions | PARTIAL | owner 確認 13 表、全數 RLS disabled、anon/authenticated broad grants；public dump 已備份，尚未校正 inferred baseline 或驗證完整 dependency/restore |
+| Supabase：Auth providers、成員綁定統計 | PARTIAL | owner 確認 2 bound / 3 unbound；Auth/users export decision 尚待處理 |
+| Supabase：Storage bucket、備份與 PITR | PARTIAL | owner 確認 Dashboard No backups；Storage 媒體尚未備份 |
 | R2：bucket、物件數、容量、CORS、lifecycle | BLOCKED | → H2、H8 |
 | R2：public access、custom domain | BLOCKED | → H8 |
 | Google Cloud：API、key 限制、billing、quota、OAuth | BLOCKED | → H9 |
@@ -60,14 +60,14 @@
 |---|---|---|---|---|
 | Git（程式碼與歷史） | PASS | PASS | PASS | PASS |
 | 未追蹤的 AI 工具與設定 | PASS | PASS | PASS（checksum） | NOT VERIFIED |
-| DB Schema（含 constraints、policies、grants） | PASS（`db-dump.mjs`） | BLOCKED | NOT VERIFIED | NOT VERIFIED |
-| DB 資料（所有業務表） | PASS（`db-dump.mjs`） | BLOCKED | NOT VERIFIED | NOT VERIFIED |
+| DB Schema（public only） | PASS（`db-public-backup.sh`；新 live flow 未驗證） | PASS（owner 2026-12-24） | PASS（owner checksum + decrypt + pg_restore 串流） | NOT VERIFIED |
+| DB 資料（public only） | PASS（`db-public-backup.sh`） | PASS（owner 2026-12-24） | PASS（13 表、六項筆數） | NOT VERIFIED |
 | R2 物件清單、keys、大小、etag | PASS（`r2-inventory.mjs`） | BLOCKED | NOT VERIFIED | — |
 | R2 物件內容（照片、影片、縮圖） | PASS（`r2-download.mjs`，容量 guard 與 MD5 驗證） | BLOCKED | NOT VERIFIED | NOT VERIFIED |
 | Supabase Storage（封面） | PASS（`storage-backup.mjs`） | BLOCKED | NOT VERIFIED | NOT VERIFIED |
-| 加密（gpg AES256 與金鑰復原流程） | PASS | NOT VERIFIED（passphrase 尚未建立） | — | — |
+| 加密（gpg AES256 與金鑰復原流程） | PASS（tty→fd 3） | PASS（owner DB；本輪 random GPG selftest） | DB 由 owner 驗證；媒體未驗證 | — |
 | Manifest、checksum、筆數比對 | PASS（`manifest.mjs`、`verify.mjs`，以合成資料測試） | — | — | — |
-| 隔離環境還原演練 | PASS（`restore-drill.mjs`） | BLOCKED（沒有 Docker 或本機 Postgres） | — | NOT VERIFIED |
+| 隔離環境還原演練 | PARTIAL（`restore-drill.sh`，純 helper / PGlite SQL 已測） | BLOCKED（缺 PG17 server；不需 Docker） | — | NOT VERIFIED |
 
 | 容量與安全項目 | 結果 | 說明 |
 |---|---|---|
@@ -76,7 +76,7 @@
 | 預估備份容量 | PARTIAL | 依歷史紀錄估計 1–2 GB；需要 H2 的實際數字 |
 | 費用評估 | PASS | R2 egress 免費、Class B 遠低於額度、DB 很小 |
 | 安全存放位置 | PASS | `/home/frank/trip-record-backups`（700 權限，不在 Git、不同步雲端） |
-| 備份腳本**不讀取** `.env.local` | PASS | 只接受明確指定的 `--env-file`；已用 grep 審查 |
+| 備份腳本**不讀取** `.env.local` | PASS | 只接受明確指定的 `--config`；已用 grep 審查 |
 
 ## Phase 0.4 — 開發與測試環境隔離：**PARTIAL**
 
@@ -152,3 +152,17 @@
 2. H3 或 H4：取得正式 schema。
 
 另外強烈建議先完成 H6（Docker 本機 Supabase），讓 RLS 開發有隔離環境。在這些完成之前，Phase 1 只能做不碰正式環境的工作：程式修正、lint、依賴升級評估、RLS 設計與本機測試。
+
+## 2026-12-25 addendum — 0.2 / 0.3 / 0.4 最新驗收
+
+本節及已更新的 0.2/0.3 表格優先於 2026-12-24 歷史結果。
+
+- **0.2 PARTIAL**：owner 確認 Healthy / Free / Singapore / PG 17.6；13 public tables，RLS 全 disabled，anon/authenticated broad grants；**Data API 已由 owner disabled，必須保持**；Dashboard 顯示 No backups；成員 **2 bound / 3 unbound**。不執行舊 REST 盤點。
+- **0.3 PARTIAL**：H5-DB DONE。owner 於 **2026-12-24** 完成 public-only 加密 dump 並驗證 SHA256SUMS、decrypt / pg_restore 串流、13 表與 baseline：trips=6、trip_members=5、groups=3、trip_itinerary=118、trip_expenses=100、trip_photos=543。DB restore 未驗證；R2 / Storage 尚未執行與驗證。成功備份與兩個 failed/partial 目錄保持原樣。
+- **0.4 PARTIAL**：本機 PG client **17.12**、GnuPG **2.4.4** 可用；PGDG apt source 已確認；沒有 Docker 或 PG17 server binaries。新增 normal-user / unix-socket-only cluster drill 工具不需要 Docker，但完整 PG17 drill 尚未執行。Auth/users stub 只是 dump 所引用 UUID 的本機 dependency，不是帳號還原。
+
+備份 config 僅允許 repo 外私有 `backup.env`（600）加明確 `--config`；密語只走 tty→GPG fd 3；`/mnt/d` 與 target 各保留 50 GiB。Manifest keys 只寫私有目錄；公開輸出與 drill 報告只有統計／安全 object OIDs。無正式連線，無讀取 `.env.local`，無 commit。
+
+已通過的 synthetic / local 測試不升級 R2 / Storage 或 DB restore 的正式驗收狀態。Phase 1 正式 DB／權限變更前仍需補齊媒體備份及完整性驗證，並先做隔離還原。Owner 指令見 [MEDIA_BACKUP_RUNBOOK](../../ops/MEDIA_BACKUP_RUNBOOK.md) 與 [RESTORE_DRILL_RUNBOOK](../../ops/RESTORE_DRILL_RUNBOOK.md)。
+
+本輪檢查：scripts **36/36**、unit **426/426**、typecheck **0 diagnostics**、scripts ESLint **0 errors / warnings**、repo 所有 shell `bash -n` **7/7**；GPG selftest 與合成媒體 tty archive/verify 通過（capacity mock）。`shellcheck` 未安裝，未執行。真實 PG17 restore 與所有 live cloud 流程仍未驗證。
