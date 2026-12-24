@@ -120,3 +120,20 @@ test('dead locks are reclaimed but surviving children prevent cleanup', () => {
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('phase1 e2e snapshot has its own bounded namespace and lock', () => {
+  const root = fixture();
+  let off, on;
+  try {
+    off = prepareWorkspace(root, { purpose: 'e2e' });
+    on = prepareWorkspace(root, { purpose: 'e2e-phase1' });
+    assert.notEqual(off.directory, on.directory);
+    assertNoEnvFiles(on.directory);
+    assert.throws(() => prepareWorkspace(root, { purpose: 'e2e-phase1' }), /already in use/);
+    assert.throws(() => prepareWorkspace(root, { purpose: '../arbitrary' }), /Invalid isolation purpose/);
+  } finally {
+    off?.release(); on?.release();
+    removeIdleWorkspace(root, 'e2e'); removeIdleWorkspace(root, 'e2e-phase1');
+    rmSync(root, { recursive: true, force: true });
+  }
+});

@@ -654,7 +654,7 @@ export default function PlanPage() {
 
       <DndContext sensors={sensors} onDragStart={handleDragStart} onDragEnd={handleDragEnd}>
         <div ref={panels.containerRef} className="flex-1 min-h-0 overflow-x-auto flex">
-        <div style={panels.style} className="plan-panels flex-1 min-w-0 flex flex-col lg:flex-row overflow-hidden">
+        <div style={panels.style} className="plan-panels flex-1 min-w-0 flex flex-col lg:flex-row overflow-x-hidden overflow-y-auto lg:overflow-hidden">
 
           {/* 常駐地圖：可調整寬高，搜尋／探索附近／定位維持原有行為。 */}
           <div data-plan-map className="plan-map-panel relative min-w-0">
@@ -671,7 +671,8 @@ export default function PlanPage() {
           {resizeHandle('mobile')}
 
           {/* Spreadsheet Board（右側視窗化，內部捲動） */}
-          <div className="flex-1 min-h-0 min-w-0 lg:min-w-[320px] overflow-auto custom-scrollbar bg-[var(--color-bg-page)] p-3">
+          {/* 手機文字換行或放大地圖時，保留表頭下方的操作空間；不足時由面板區捲動。 */}
+          <div className="flex-1 min-h-64 lg:min-h-0 min-w-0 lg:min-w-[320px] overflow-auto custom-scrollbar bg-[var(--color-bg-page)] p-3">
             
             <div className="bg-surface border text-[var(--color-ink)] border-[var(--color-border)] rounded-xl shadow-sm flex flex-col w-max">
               

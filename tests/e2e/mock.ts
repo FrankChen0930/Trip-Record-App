@@ -1,13 +1,15 @@
 import { readFileSync } from 'node:fs';
 import { test as base, expect } from '@playwright/test';
 import { seed, id, type Row } from './seed';
+import { phase1Rpc, seedPhase1 } from './phase1-rpc';
 export { expect, id };
 export const png = readFileSync('tests/e2e/fixtures/photo.png');
 export type Write = { table: string; method: string; body: unknown; query: string };
-export const test = base.extend<{ mock: { writes: Write[]; blocked: string[]; tables: Record<string, Row[]> }; member: number | null; rpcAvailable: boolean }>({
+export const test = base.extend<{ mock: { writes: Write[]; blocked: string[]; tables: Record<string, Row[]>; switchActor: (member: number) => Promise<void> }; phase1: boolean; member: number | null; rpcAvailable: boolean }>({
+  phase1: [false, { option: true }],
   member: [22, { option: true }],
   rpcAvailable: [true, { option: true }],
-  mock: [async ({ page, context, member, rpcAvailable, baseURL }, use) => {
+  mock: [async ({ page, context, member, rpcAvailable, baseURL, phase1 }, use) => {
     const tables = seed(), writes: Write[] = [], blocked: string[] = [];
     // Private media fixtures: exercise actual client signed-URL paths, never r2.dev.
     for (const photo of tables.trip_photos) {
@@ -18,21 +20,32 @@ export const test = base.extend<{ mock: { writes: Write[]; blocked: string[]; ta
     for (const [index, trip] of tables.trips.entries()) trip.cover_url = index === 0
       ? `http://127.0.0.1:54321/storage/v1/object/public/trip-covers/covers/${trip.id}/legacy.jpg`
       : `covers/${trip.id}/synthetic.jpg`;
+    if (phase1) seedPhase1(tables);
     let signedSequence = 0;
     let next = 1000;
     // Synthetic auth session, no PIN/local identity. 99 represents signed-in unbound.
-    const userId = member === null ? null : id(member === 20 ? 1 : member === 21 ? 2 : member);
+    let userId = member === null ? null : id(member === 20 ? 1 : member === 21 ? 2 : member);
     for (const m of tables.trip_members) if (m.id === id(22) || m.id === id(23)) m.user_id = m.id;
     const user = { id: userId, email: 'session@example.test', aud: 'authenticated', role: 'authenticated', user_metadata: {}, app_metadata: { provider: 'google' } };
     const token = `mock-session-${member}`;
     const session = { access_token: token, refresh_token: 'synthetic-refresh', token_type: 'bearer', expires_at: Math.floor(Date.now()/1000)+3600, expires_in: 3600, user };
     await context.addInitScript(({ session, signedIn }) => {
       localStorage.removeItem('my_member_id');
+      const actor = localStorage.getItem('mock-phase1-actor');
+      if (actor) session.user.id = actor;
       if (signedIn) localStorage.setItem('sb-127-auth-token', JSON.stringify(session));
       else localStorage.removeItem('sb-127-auth-token');
     }, { session, signedIn: member !== null });
-    const me = tables.trip_members.find(m => m.user_id === userId);
+    let me = tables.trip_members.find(m => m.user_id === userId);
     const myGroups = tables.group_members.filter(g => g.member_id === me?.id).map(g => g.group_id);
+    const phaseRpc = phase1Rpc(tables, () => tables.trip_members.find(m => m.user_id === userId), () => userId, () => id(next++));
+    const switchActor = async (actor: number) => {
+      userId = id(actor === 20 ? 1 : actor === 21 ? 2 : actor);
+      user.id = userId;
+      me = tables.trip_members.find(m => m.user_id === userId);
+      myGroups.splice(0, myGroups.length, ...tables.group_members.filter(g => g.member_id === me?.id).map(g => g.group_id));
+      await page.evaluate(value => localStorage.setItem('mock-phase1-actor', value), userId);
+    };
     const canTrip = (tripId: unknown) => !!me && tables.trips.some(t => t.id === tripId && (me.role === 'admin' || myGroups.includes(t.group_id)));
     const canRead = (table: string, row: Row): boolean => {
       if (!me) return false;
@@ -54,6 +67,10 @@ export const test = base.extend<{ mock: { writes: Write[]; blocked: string[]; ta
     // Context guard covers popups; explicit page guard covers every page request.
     const handler: Parameters<typeof page.route>[1] = async route => {
       const req = route.request(), url = new URL(req.url());
+      if (phase1) {
+        me = tables.trip_members.find(m => m.user_id === userId);
+        myGroups.splice(0, myGroups.length, ...tables.group_members.filter(g => g.member_id === me?.id).map(g => g.group_id));
+      }
       if (!['127.0.0.1', 'localhost'].includes(url.hostname)) { blocked.push(req.url()); await route.abort('blockedbyclient'); return; }
       const json = (data: unknown, status = 200, headers = {}) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(data), headers });
       if (url.pathname.startsWith('/api/') && (req.headers().authorization !== `Bearer ${token}` || !me)) { await json({ error: 'MEMBER_REQUIRED' }, 403); return; }
@@ -103,6 +120,13 @@ export const test = base.extend<{ mock: { writes: Write[]; blocked: string[]; ta
       }
       if (url.pathname.startsWith('/realtime/')) { await route.abort(); return; }
       if (url.pathname.startsWith('/rest/v1/rpc/')) {
+        const rpcName = url.pathname.split('/').at(-1)!;
+        if (phase1) {
+          const args = req.postDataJSON() ?? {};
+          writes.push({ table: rpcName, method: req.method(), body: args, query: '' });
+          const response = phaseRpc(rpcName, args);
+          if (response) { await json(response.error ?? response.data, response.error ? 400 : 200); return; }
+        }
         if (!rpcAvailable) { await json({code:'PGRST202'},404); return; }
         if (url.pathname.endsWith('/app_claim_member_by_verified_email')) { await json(me ? 'ALREADY_BOUND' : 'EMAIL_MISMATCH'); return; }
         if (url.pathname.endsWith('/app_list_members')) {
@@ -155,6 +179,6 @@ export const test = base.extend<{ mock: { writes: Write[]; blocked: string[]; ta
     };
     await context.route('**/*', handler);
     await page.route('**/*', handler);
-    await use({ writes, blocked, tables });
+    await use({ writes, blocked, tables, switchActor });
   }, { auto: true }],
 });

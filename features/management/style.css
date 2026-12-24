@@ -1,0 +1,21 @@
+.mgmt { color: var(--color-ink); font-size: 15px; }
+.mgmt-header { display: flex; gap: 24px; padding: 18px 24px; border-bottom: 1px solid var(--color-border-hairline); background: var(--color-surface); }
+.mgmt-main { max-width: 760px; margin: auto; padding: 24px 20px 130px; display: grid; gap: 20px; }
+.mgmt h1 { font-size: 26px; font-weight: 900; letter-spacing: -.025em; }
+.mgmt h2 { font-size: 19px; font-weight: 700; margin-bottom: 10px; }
+.mgmt h3 { font-weight: 700; }
+.mgmt p { line-height: 1.7; margin: 8px 0; overflow-wrap: anywhere; }
+.mgmt small, .mgmt-muted { color: var(--color-ink-muted); }
+.mgmt-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.mgmt button, .mgmt select, .mgmt-link { min-height: 44px; }
+.mgmt-link { display: inline-flex; align-items: center; padding: 10px 14px; border-radius: var(--radius-control); color: var(--color-primary-strong); background: var(--color-primary-soft); font-weight: 700; }
+.mgmt-nav { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; }
+.mgmt-nav a { padding: 20px 14px; background: var(--color-surface); border: 1px solid var(--color-border-hairline); border-radius: var(--radius-card); font-weight: 700; }
+.mgmt form, .mgmt-list { display: grid; gap: 16px; }
+.mgmt label { display: grid; gap: 7px; }
+.mgmt select, .mgmt input:not([type=checkbox]) { width: 100%; min-height: 44px; background: var(--color-surface); color: var(--color-ink); border: 1px solid var(--color-border-strong); border-radius: var(--radius-control); padding: 8px; }
+.mgmt :is(a,button,input,select):focus-visible { outline: 3px solid var(--color-primary); outline-offset: 3px; }
+.mgmt-dialog { max-width: min(440px,calc(100vw - 32px)); margin: auto; padding: 24px; background: var(--color-surface); border: 1px solid var(--color-border-strong); border-radius: var(--radius-card); }
+.mgmt-dialog::backdrop { background: var(--color-overlay); }
+.mgmt [role=alert] { padding: 12px; background: var(--color-danger-soft); color: var(--color-danger-ink); border-radius: var(--radius-control); }
+.mgmt-token { overflow-wrap: anywhere; user-select: all; }

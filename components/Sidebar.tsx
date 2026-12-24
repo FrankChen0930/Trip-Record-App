@@ -6,6 +6,8 @@ import { useAppTheme } from '@/features/theme/useAppTheme';
 import { APP_THEMES } from '@/features/theme/theme';
 import { useParams } from 'next/navigation';
 import { Home, Tags, Users, Map, Book, DollarSign, Camera, LayoutDashboard, X, FileText, Compass } from 'lucide-react';
+import { TripSettingsEntry } from '@/features/management/Entry';
+import '@/features/management/style.css';
 import { AuthStatus } from '@/features/auth/components/AuthStatus';
 
 interface SidebarProps {
@@ -50,6 +52,7 @@ export default function Sidebar({ isOpen, onClose, currentPage }: SidebarProps) 
 
           {tripId && (
             <div className="mt-4 pt-4 border-t border-[var(--color-border)] space-y-1">
+              <TripSettingsEntry tripId={String(tripId)} />
               <p className="text-[11px] font-bold text-[var(--color-ink-muted)] uppercase tracking-[0.2em] mb-3 px-4">CURRENT TRIP</p>
               <NavLink href={`/trip/${tripId}`} onClick={onClose} icon={<Map className="w-5 h-5" />} label="行程細節" sub="Itinerary" active={currentPage === 'itinerary'} color="blue" />
               <NavLink href={`/trip/${tripId}/plan`} onClick={onClose} icon={<LayoutDashboard className="w-5 h-5" />} label="行程規劃" sub="Planning Mode" active={currentPage === 'plan'} color="indigo" />

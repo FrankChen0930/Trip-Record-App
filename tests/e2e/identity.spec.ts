@@ -53,3 +53,17 @@ test.describe('MOCK BACKEND — PIN removed and app-first compatibility',()=>{
     await expect(page.getByRole('heading',{name:'FixtureAlpha',exact:true})).toBeVisible();
   });
 });
+
+test.describe('MOCK BACKEND — phase1 flag remains off by default', () => {
+  test.use({ member: 20 });
+  test('legacy members unchanged and no membership RPC calls', async ({ page }) => {
+    const calls: string[] = [];
+    page.on('request', request => { if (/\/rpc\/app_(current_membership|list_invitations|list_trip_participants|trip_role)/.test(request.url())) calls.push(request.url()); });
+    await page.goto('/members');
+    await expect(page.getByRole('button', { name: '+ 新增成員', exact: true })).toBeVisible();
+    await expect(page.getByRole('link', { name: '管理中心', exact: true })).toHaveCount(0);
+    await page.goto('/groups');
+    await expect(page.getByRole('heading', { name: 'Synthetic Circle Beta', exact: true })).toBeVisible();
+    expect(calls).toEqual([]);
+  });
+});

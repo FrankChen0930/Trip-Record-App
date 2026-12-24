@@ -1,10 +1,16 @@
 'use client';
-import { useParams } from 'next/navigation';
+import { membershipEnabled } from '@/features/management/hooks';
+import { usePathname, useParams } from 'next/navigation';
 import Link from 'next/link';
 import { useTrip } from '@/features/trips/hooks/useTrip';
 import { useGroupMembers } from '@/features/groups/hooks/useGroups';
 import { useCurrentMember } from '@/features/members/hooks/useCurrentMember';
 export default function TripAccessLayout({ children }: { children: React.ReactNode }) {
+  const pathname = usePathname();
+  if (membershipEnabled && pathname.endsWith('/settings')) return children;
+  return <LegacyTripAccess>{children}</LegacyTripAccess>;
+}
+function LegacyTripAccess({ children }: { children: React.ReactNode }) {
   const { id } = useParams<{ id: string }>();
   const trip = useTrip(id);
   const groups = useGroupMembers();

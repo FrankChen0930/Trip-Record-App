@@ -1,5 +1,8 @@
 'use client';
 import QueryError from '@/components/QueryError';
+import { ManagementEntry } from '@/features/management/Entry';
+import { membershipEnabled } from '@/features/management/hooks';
+import '@/features/management/style.css';
 
 import { useState } from 'react';
 import Sidebar from '@/components/Sidebar';
@@ -144,7 +147,7 @@ export default function GroupsPage() {
                       </div>
                       <div className="flex items-center gap-2">
                         <div className="w-4 h-4 rounded-full" style={{ backgroundColor: group.color }} />
-                        {isAdmin && (
+                        {isAdmin && !membershipEnabled && (
                           <>
                             <button onClick={() => openEditModal(group)} className="w-8 h-8 rounded-xl flex items-center justify-center text-[var(--color-ink-muted)] hover:text-[var(--color-primary-strong)] hover:bg-[var(--color-primary-soft)] transition-all">✎</button>
                             <button onClick={() => handleDeleteGroup(group.id, group.name)} className="w-8 h-8 rounded-xl flex items-center justify-center text-[var(--color-ink-muted)] hover:text-red-500 hover:bg-red-50 transition-all">✕</button>
@@ -160,7 +163,7 @@ export default function GroupsPage() {
                           {m.nickname}
                         </span>
                       ))}
-                      {isAdmin && (
+                      {isAdmin && !membershipEnabled && (
                         <button
                           onClick={() => setManagingGroupId(isManaging ? null : group.id)}
                           className="text-xs text-[var(--color-ink-muted)] px-2 py-1 rounded-lg hover:bg-[var(--color-primary-soft)] transition-colors font-bold"
@@ -203,7 +206,7 @@ export default function GroupsPage() {
         )}
 
         {/* 建立群組限管理員（p9） */}
-        {isAdmin && (
+        {isAdmin && !membershipEnabled && (
           <button
             onClick={() => { closeModal(); setModalOpen(true); }}
             className="w-full border-2 border-dashed border-[var(--color-border-strong)] py-4 rounded-xl text-sm text-[var(--color-ink-muted)] hover:bg-[var(--color-primary-soft)] hover:border-[var(--color-primary)] hover:text-[var(--color-primary-strong)] transition-all font-medium"
@@ -250,6 +253,7 @@ export default function GroupsPage() {
         </form>
       </Modal>
 
+      {membershipEnabled && <div className="max-w-xl mx-auto px-6 pb-28"><ManagementEntry /></div>}
       <BottomTabs />
     </div>
   );

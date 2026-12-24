@@ -1,5 +1,8 @@
 'use client';
 import QueryError from '@/components/QueryError';
+import { ManagementEntry } from '@/features/management/Entry';
+import { membershipEnabled } from '@/features/management/hooks';
+import '@/features/management/style.css';
 
 import { useState } from 'react';
 import Sidebar from '@/components/Sidebar';
@@ -118,7 +121,7 @@ export default function MembersPage() {
                       {m.role === 'admin' && <span className="text-[11px] font-bold text-amber-600 bg-amber-50 px-2.5 py-1 rounded-lg">管理員</span>}
                       {m.id === myId && <span className="text-[11px] font-bold text-[var(--color-primary-strong)] bg-[var(--color-primary-soft)] px-2.5 py-1 rounded-lg">是我</span>}
                       {/* 刪除限管理員；鈕常駐（行動裝置沒有 hover） */}
-                      {isAdmin && m.id !== myId && (
+                      {isAdmin && !membershipEnabled && m.id !== myId && (
                         <button onClick={() => handleDelete(m.id, m.nickname)} className="w-8 h-8 rounded-xl flex items-center justify-center text-[var(--color-ink-subtle)] hover:text-red-400 hover:bg-red-50 transition-all">✕</button>
                       )}
                     </div>
@@ -130,7 +133,7 @@ export default function MembersPage() {
         </div>
 
         {/* 新增成員限管理員（p9） */}
-        {isAdmin && (
+        {isAdmin && !membershipEnabled && (
           <button
             onClick={() => setAddModalOpen(true)}
             className="w-full border-2 border-dashed border-[var(--color-border-strong)] py-4 rounded-xl text-sm text-[var(--color-ink-muted)] hover:bg-[var(--color-primary-soft)] hover:border-[var(--color-primary)] hover:text-[var(--color-primary-strong)] transition-all font-medium"
@@ -180,6 +183,7 @@ export default function MembersPage() {
         </form>
       </Modal>
 
+      {membershipEnabled && <div className="max-w-xl mx-auto px-6 pb-28"><ManagementEntry /></div>}
       <BottomTabs />
     </div>
   );

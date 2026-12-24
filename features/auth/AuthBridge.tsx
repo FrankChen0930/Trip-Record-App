@@ -10,6 +10,8 @@ import { useSessionStore } from '@/stores/session';
 import type { Member } from '@/lib/types';
 import { authorizationFailure } from './authorizationFailure';
 import LoginScreen from './components/LoginScreen';
+import { membershipEnabled } from '@/features/management/hooks';
+import { membershipsApi } from '@/features/memberships/api';
 
 export function AuthBridge({ children }: { children: React.ReactNode }) {
   const { session, loading } = useSession();
@@ -27,9 +29,18 @@ export function AuthBridge({ children }: { children: React.ReactNode }) {
     void supabase.removeAllChannels();
     if (userId) void (async () => {
       try {
-        const claim = await authApi.claimVerifiedEmail();
-        // Pre-RLS deployment: missing RPC is allowed ONLY for existing user_id bindings.
-        if (claim.error && claim.error.code !== 'PGRST202') throw { ...claim.error, status: claim.status };
+        if (membershipEnabled) {
+          // Phase 1 disables automatic email claims; invitations grant membership explicitly.
+          const membership = await membershipsApi.current();
+          if (membership?.status !== 'active') {
+            if (!cancelled) setResult({ user: userId, member: null, failure: null });
+            return;
+          }
+        } else {
+          const claim = await authApi.claimVerifiedEmail();
+          // Pre-RLS deployment: missing RPC is allowed ONLY for existing user_id bindings.
+          if (claim.error && claim.error.code !== 'PGRST202') throw { ...claim.error, status: claim.status };
+        }
         const { data, error, status } = await supabase.from('trip_members')
           .select('id,nickname,real_name,role,user_id,created_at').eq('user_id', userId).limit(2);
         if (error) throw { ...error, status };
@@ -47,8 +58,13 @@ export function AuthBridge({ children }: { children: React.ReactNode }) {
 
   if (pathname === '/login') return children;
   if (loading) return <p role="status" className="p-8">確認登入狀態中…</p>;
+  const invitation = membershipEnabled && pathname.startsWith('/invite/');
+  if (invitation && !session) return children;
   if (!session) return <LoginScreen />;
   if (!result || result.user !== userId) return <p role="status" className="p-8">確認成員資格中…</p>;
+  // Mount public invitation queries only after the account-change cache reset above.
+  // Otherwise clear() can remove an observed preview and leave it pending forever.
+  if (invitation) return children;
   if (!result.member) return <div className="min-h-screen flex flex-col items-center justify-center gap-4 p-8" role="alert">
     <h1 className="text-xl font-bold">{result.failure === 'maintenance' ? '服務維護中，請稍後再試' : result.failure ? '授權確認失敗' : '尚未獲得授權'}</h1>
     <p>{result.failure === 'maintenance' ? '服務恢復後，請按重試或重新整理。' : result.failure ? '請重試，或聯絡管理員。' : '請聯絡管理員，確認預先指定的登入信箱。'}</p>
