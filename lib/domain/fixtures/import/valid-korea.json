@@ -1,0 +1,42 @@
+{
+  "schema_version": "1.0",
+  "request_id": "demo-korea-001",
+  "mode": "direct",
+  "target": {
+    "type": "trip",
+    "id": "demo-trip-01"
+  },
+  "items": [
+    {
+      "client_ref": "cafe-01",
+      "kind": "candidate",
+      "payload": {
+        "name_local": "예시 카페",
+        "name_zh": "範例咖啡廳",
+        "country": "KR",
+        "city": "Seoul",
+        "category": "cafe",
+        "estimated_cost": {
+          "amount_minor": "6000",
+          "currency": "KRW",
+          "unit": "person"
+        }
+      },
+      "sources": [
+        {
+          "platform": "official",
+          "url": "https://example.org/demo-cafe",
+          "title": "範例來源",
+          "provider": "範例提供者",
+          "obtained_on": "2026-12-24",
+          "last_verified_on": "2026-12-24",
+          "visibility": "public",
+          "field": "estimated_cost",
+          "status": "estimate"
+        }
+      ],
+      "depends_on": [],
+      "intent": "discuss"
+    }
+  ]
+}
