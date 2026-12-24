@@ -39,3 +39,48 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# Ruflo local secrets and runtime data
+.env
+.env.local
+.env.*.local
+.claude-flow/data/
+.claude-flow/logs/
+.claude-flow/sessions/
+
+# Codex local configuration
+.codex/
+# Claude Flow runtime data
+# Environment variables
+
+# Machine-local agent state
+.claude/settings.local.json
+.claude-flow/*.db*
+.claude-flow/*.rvf*
+.claude-flow/memory-package.json
+.swarm/
+
+# Ruflo generated local artifacts
+.claude-flow/models/
+.claude-flow/mods/
+.claude-flow/memory-smoke-result.json
+.claude/settings.json.bak-*
+
+# Embedding configuration contains this machine's model cache path
+.claude-flow/embeddings.json
+
+# Phase 0 local infrastructure and backup outputs
+!.env.example
+!.env.development.example
+!.env.test.example
+playwright-report/
+test-results/
+blob-report/
+.env.test.local
+.env.development.local
+supabase/.temp/
+supabase/.branches/
+backups/
+*.gpg
+*.dump
+tmp-backup*/

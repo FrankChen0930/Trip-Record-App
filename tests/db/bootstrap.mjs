@@ -1,0 +1,20 @@
+import { PGlite } from '@electric-sql/pglite';
+import { readFile, readdir } from 'node:fs/promises';
+import { guardTestDatabase } from '../../scripts/guard/test-database.mjs';
+export const baselineName = '20261224000000_baseline_inferred.sql';
+export async function bootstrap() {
+  // Explicit in-memory fixture, never reads caller credentials or any dotenv file.
+  guardTestDatabase({ APP_ENV: 'test', NEXT_PUBLIC_SUPABASE_URL: 'http://127.0.0.1:54321', NEXT_PUBLIC_SUPABASE_ANON_KEY: 'synthetic', SUPABASE_DB_URL: 'postgresql://postgres@127.0.0.1:54322/postgres' }, { localOnly: true });
+  const names = await readdir(new URL('../../supabase/migrations/', import.meta.url));
+  if (names.length !== 1 || names[0] !== baselineName) throw new Error('Unexpected migration chain (legacy p2b must never be applied)');
+  const db = new PGlite();
+  try {
+    await db.exec(`create schema auth;
+      create table auth.users (id uuid primary key, instance_id uuid, aud text, role text, email text, raw_app_meta_data jsonb, raw_user_meta_data jsonb, created_at timestamptz, updated_at timestamptz, email_confirmed_at timestamptz);
+      create function auth.uid() returns uuid language sql stable as $$ select null::uuid $$;
+      create role anon; create role authenticated; create role service_role;`);
+    await db.exec(await readFile(new URL(`../../supabase/migrations/${baselineName}`, import.meta.url), 'utf8'));
+    await db.exec(await readFile(new URL('../../supabase/seed.sql', import.meta.url), 'utf8'));
+    return db;
+  } catch (error) { await db.close(); throw error; }
+}
