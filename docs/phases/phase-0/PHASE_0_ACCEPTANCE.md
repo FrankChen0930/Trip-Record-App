@@ -166,3 +166,23 @@
 已通過的 synthetic / local 測試不升級 R2 / Storage 或 DB restore 的正式驗收狀態。Phase 1 正式 DB／權限變更前仍需補齊媒體備份及完整性驗證，並先做隔離還原。Owner 指令見 [MEDIA_BACKUP_RUNBOOK](../../ops/MEDIA_BACKUP_RUNBOOK.md) 與 [RESTORE_DRILL_RUNBOOK](../../ops/RESTORE_DRILL_RUNBOOK.md)。
 
 本輪檢查：scripts **36/36**、unit **426/426**、typecheck **0 diagnostics**、scripts ESLint **0 errors / warnings**、repo 所有 shell `bash -n` **7/7**；GPG selftest 與合成媒體 tty archive/verify 通過（capacity mock）。`shellcheck` 未安裝，未執行。真實 PG17 restore 與所有 live cloud 流程仍未驗證。
+
+## 2026-12-25 addendum — sudo-only Docker restore drill
+
+H6 infrastructure update (owner verified): WSL2 Ubuntu 24.04.4 with systemd has
+native Docker Engine CE 29.10.2 + Compose 5.8.1 installed; no Docker Desktop.
+Docker requires sudo. The owner is not in docker group; no membership/global daemon
+change is authorized or made here. Machine budget: 6 CPU, 11 GiB RAM; D: about
+77 GiB free, at least 50 GiB must remain (`df -Pk /mnt/d` only).
+
+Phase 0.4: Docker drill tooling is prepared under `scripts/drill/` and
+`docker/drill/`; see [RESTORE_DRILL_RUNBOOK.md](../../ops/RESTORE_DRILL_RUNBOOK.md).
+Owner Docker synthetic drill: **NOT YET RUN**. Real encrypted backup dual-mode
+restore drill: **NOT YET RUN**. This addendum does not upgrade recovery acceptance.
+APP_USABILITY remains NOT VERIFIED without Auth/PostgREST/Storage.
+
+Full local Supabase stack remains blocked under the current normal-user invocation:
+`supabase start` needs non-root Docker access, unavailable with sudo-only Docker.
+Later owner decision: docker group (root-equivalent), rootless Docker, or keep
+sudo-only Docker and use only the project Compose drill path. No option is selected
+or implemented by this addendum.

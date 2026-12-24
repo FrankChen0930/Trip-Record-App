@@ -237,3 +237,31 @@ Owner 下一步：依 [MEDIA_BACKUP_RUNBOOK](../../ops/MEDIA_BACKUP_RUNBOOK.md) 
 | 合成媒體 encrypt + separate verify | **exit 0 / 0**，3 次 tty prompts；capacity mocked，非實際磁碟或雲端驗證 |
 | 缺 server 的 drill guard | **exit 2**，PGDG confirmed，列出精確 owner install / stop 指令 |
 | `git diff --check` / 私有 endpoint-user 掃描 | **PASS / 0 matches** |
+
+## 2026-12-25 addendum — Docker drill preparation, no runtime acceptance
+
+H6 environment installation is owner-verified: WSL2 Ubuntu 24.04.4 with systemd,
+native Docker Engine CE 29.10.2 + Compose 5.8.1, sudo-only Docker, no Docker Desktop.
+The owner remains outside docker group; no global Docker configuration or access
+change was performed. Hardware: 6 CPU / 11 GiB RAM. D: about 77 GiB free, with a
+50 GiB reserve measured only through `df -Pk /mnt/d`.
+
+Prepared Docker restore tooling: official PG17 (exact 17.6 tag first), isolated
+Compose project, tmpfs DB data, faithful and compatibility restores, aggregate-only
+verification/sanitized JSON+Markdown reporting, and offline tests. Follow
+[RESTORE_DRILL_RUNBOOK.md](../../ops/RESTORE_DRILL_RUNBOOK.md).
+**Synthetic Docker drill NOT YET RUN; real backup restore NOT YET RUN.**
+No worker Docker/sudo execution or real backup decryption occurred. Recovery and
+application acceptance remain pending owner evidence; APP_USABILITY = NOT VERIFIED.
+
+Phase 0.4 full local Supabase still needs a later owner Docker-access decision:
+normal-user `supabase start` cannot use sudo-only Docker. Options: docker group
+(root-equivalent), rootless Docker, or retain sudo-only Docker and this project
+Compose drill path only. These options are recorded, not applied.
+
+Offline verification for this addendum: five new drill tests pass (including PGlite
+aggregate SQL and sanitizer/static hardening checks); ESLint, bash/JS syntax and
+repository TypeScript check pass. Full scripts suite: 44/47 pass, with three existing
+backup/dev child-stdout failures, also reproduced with only those two pre-existing
+test files (16/19 pass). No existing backup/dev file was changed to bypass them.
+Docker/PG17 runtime acceptance remains pending owner execution.

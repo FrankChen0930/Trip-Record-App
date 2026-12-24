@@ -166,3 +166,23 @@ sudo service postgresql stop
 Owner 確認 Supabase Healthy、Free、Singapore、PG 17.6、13 表、RLS 全 disabled、anon/authenticated broad grants、Data API disabled（必須保持）、Dashboard No backups。筆數 trips=6、trip_members=5、groups=3、trip_itinerary=118、trip_expenses=100、trip_photos=543；2 bound / 3 unbound。本機 client 17.12、GnuPG 2.4.4、PGDG source 已確認，無 Docker、無 server binaries。
 
 剩餘優先順序：**媒體 config + R2/Storage 備份／加密／verify／對帳 → PG17 server 安裝並停止 system service → local public drill → Auth/users export decision → 獨立離線副本與後台設定盤點 → 完整 Supabase 本機測試／其他決策**。這些操作都由 owner 在私有終端完成；不要傳送密碼或私有 manifest。完整可複製指令與 stop/resume 規則已寫在兩份 runbook。
+
+## 2026-12-25 addendum — H6 Docker installed; owner drill execution pending
+
+Owner confirms native Docker Engine CE 29.10.2 and Compose 5.8.1 on WSL2 Ubuntu
+24.04.4 with systemd (6 CPU / 11 GiB RAM). Docker is sudo-only; owner is not in the
+docker group and does not want that changed now. Docker Desktop is not required.
+H6 installation is owner-verified; this is not a restore-drill PASS.
+
+Docker drill tooling is ready for the owner commands in
+[RESTORE_DRILL_RUNBOOK.md](../../ops/RESTORE_DRILL_RUNBOOK.md): preflight → synthetic
+→ paste sanitized summary to coordinator → real `public.dump.gpg` → paste sanitized
+summary → teardown. Synthetic **NOT YET RUN**; real **NOT YET RUN**. Keep at least
+50 GiB free on D:, checking `df -Pk /mnt/d`, within approximately 27 GiB shared
+image/media/database/temp budget. Worker cannot execute Docker or sudo.
+
+Phase 0.4 full local Supabase remains blocked: normal-user `supabase start` cannot
+access sudo-only Docker. Owner can decide later between docker group
+(root-equivalent), rootless Docker, or keeping sudo-only Docker with the project
+Compose drill path only. No global permissions change is part of this work.
+Application Auth/PostgREST/Storage usability is NOT VERIFIED by the database drill.
