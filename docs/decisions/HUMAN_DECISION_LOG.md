@@ -48,3 +48,10 @@
 | 公開 repo 治理 | 是否提交仍 untracked 的 AGENTS／CLAUDE／tooling；是否維持 PUBLIC；安全工作文件與附件的發布範圍 |
 
 任何 OPEN 題目定案時補日期、來源、適用範圍與被取代紀錄。不得把「待確認」改成默認核准。
+
+## 2026-12-24（Phase 0 審查後）
+
+- **Phase 0 PARTIAL 結果已被接受**，改採平行推進：使用者自行處理正式環境登入、Docker、PostgreSQL client 與正式資料備份；Agent 持續進行不依賴正式環境的 Phase 1／2 工作。
+- **正式產品規格定案：** [`docs/spec/Trip_Record_Phase_1_2_Spec.md`](../spec/Trip_Record_Phase_1_2_Spec.md)（v1.0，使用者與 ChatGPT 確認）。規格優先於 Phase 0 報告中尚未確認的設計建議；上方 OPEN decisions 中已被規格回答的項目（群組與旅程權限、邀請制、未綁定成員、獨立同行名單、照片私人存取、收藏三種範圍、Owner 遵守一般權限、AI 低影響新增可直接執行、正式行程修改需確認）視為已決定。
+- **H2 雲端盤點暫停**：不再執行被 Auto Mode 擋下的指令，`scripts/ops/cloud-inventory.mjs` 保留供日後獨立審查。
+- **目前不授權**：讀取 `.env.local`、正式 DB 存取或 migration、修改正式 RLS／grants／Auth、操作正式 R2、修改 repo 可見性、push／merge／deploy、sudo 安裝、產生雲端費用。
