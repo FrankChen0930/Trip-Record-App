@@ -12,7 +12,19 @@ Triggers 與 Storage read policies 同置於 media forward SQL；media rollback 
 
 建立旅程原先 INSERT 預設 Unsplash URL，已改為 NULL，並保留 UI fallback；先取得 trip id 再上傳 UUID cover／UPDATE。browser `creates a circle trip with dates and edits its name` 改精確驗 NULL，既有 cover upload ordering assertions 保留。legacy 引用未重寫；admin 維護仍受既有 RLS／R4-4 約束。
 
-最新指定檢查結果待本輪完成後記錄；下方 media／R4／R3 表格是歷史紀錄。
+R6-1 本輪指定檢查（2026-12-25，本機合成資料；下方 media／R4／R3 表格仍是歷史紀錄）：
+
+| Command | Result |
+| --- | --- |
+| `npm run typecheck` | PASS |
+| `npx eslint lib/photoUrls.ts lib/photoUrls.test.ts tests/db/hotfix-rls.test.mjs tests/db/storage-media.test.mjs` | PASS |
+| `npm test` | PASS — 109 tests；R6 legacy signing tests 在原 HEAD route 有兩項預期 RED，修正後通過 |
+| `npm run test:db` | PASS — 38 tests；含兩項指定 R6-1、原 R4-4／R5-1、core rerun 與 rollback guard |
+| `npm run test:scripts` | PASS — 18 tests |
+| `LD_LIBRARY_PATH=/home/frank/.local/share/trip-record-pwlibs/root/usr/lib/x86_64-linux-gnu npm run test:e2e && npm run test:e2e:clean` | PASS — reporter: 110 passed／4 skipped；既有 P0-B1／P2-4 mobile expected-failure 標記未變，cleanup 完成 |
+| `node scripts/dev/with-isolated-env.mjs -- npm run build` | PASS — isolated webpack production build |
+
+未讀取真實 `.env*`、未連 cloud、未 commit；正式 owner reconcile／release gates 尚未執行。
 
 ## Owner 項目（media batch 更新；原 R3/R4 編號保留）
 
@@ -27,7 +39,7 @@ Triggers 與 Storage read policies 同置於 media forward SQL；media rollback 
 | 7 媒體 read/upload/delete | Read ACL reference injection 已以 R5-1 triggers 修正；其餘新 R2 signed GET route（15 分鐘／no-store／user RLS／key prefix），visible-page 批次 cache、一次錯誤刷新、thumbnail fallback／燈箱／影片；Storage signed covers／legacy photos，新 cover 存 path；PGlite 模擬 7 originals + lockdown，驗跨組／anon／unbound 拒絕、owner writes、legacy 保護、rollback/relock。 | Owner private buckets／R2 public OFF 已生效，不重跑；替代政策套用／caller gate／解除 lockdown 只按同交易 switch-over；再 owner enable API／真實媒體 smoke。已簽 URL 最多 15 分鐘有效、下載副本不可追回。 |
 | 7a Trip group（原 R3-7） | `R3-7` unit + browser：member 預設首個本人 group；create/edit 不提供 no-group；無 group 顯示說明並禁建。admin 保留 no-group。 | NULL-group 歷史旅程 admin-only，owner 確認相容性。 |
 | 8 Error honesty | `R3-8` unit + browser：roster error 可見、零列 trip UPDATE 顯示權限錯誤且保留表單；trips／itinerary／expenses／members／wish_places mutations 回傳 IDs 並檢查受影響 rows。 | retained restrictive policies 仍可拒絕合法操作；需真實 PostgREST smoke。NULL-owner wishes admin-only。 |
-| 9 Deployment／maintenance | `R3-9` unit + browser：404／503／network 顯示「服務維護中，請稍後再試」，與未授權／permission 分開，可 retry 恢復；保留缺 RPC PGRST202 的限定相容路徑。部署文件含 SET LOCAL caller role + 合成 JWT claims SQL gate 與停 API 優先 rollback。 | 停 API 時無正常 DB 功能；正式 owner SQL／enable／smoke 仍未執行。 |
+| 9 Historical compatibility／Deployment／maintenance | `R3-9` unit + browser：404／503／network 顯示「服務維護中，請稍後再試」，與未授權／permission 分開，可 retry 恢復；保留缺 RPC PGRST202 的限定相容路徑。部署文件含 SET LOCAL caller role + 合成 JWT claims SQL gate 與停 API 優先 rollback。R6-1：RLS-visible legacy R2 key 通過安全檢查即可簽讀；符合 current key 格式者仍須通過 trip prefix 檢查。僅 image 副檔名推導 thumbnail，其餘 thumb 請求回原檔並標 `thumbFallback:true`；client 直接呈現回傳 URL，現有 retry／原圖 fallback 保留。core BEFORE trigger 取代 WITH CHECK 的 path 規則，legacy path 未變可改 day 等非媒體欄位；改 path／trip_id／is_storage 需重驗，media replacement 與 media-only rollback 均保留此保護。unit rejection cases 與兩項 `R6-1` PGlite tests 驗證。 | 停 API 時無正常 DB 功能；正式 owner SQL／enable／smoke 仍未執行。release 前依 DEPLOYMENT 的 reconcile gate 核對現有 dump／inventory 的 non-conforming 與 missing aggregates；約 543 rows／1078 objects 僅供背景核對，不代表已驗證相容或逐列一物件。 |
 | 10 Login text | `R3-10`：登入文字改管理員預先指定 email 流程，無 PIN 認領承諾；unit + browser 驗證。 | 需與實際 Auth providers 設定一致。 |
 
 ## Review R4 disposition
@@ -37,7 +49,7 @@ Triggers 與 Storage read policies 同置於 media forward SQL；media rollback 
 | R4-1 High | Fixed locally | trips 的兩個 SELECT policies 改用列上 group_id + active member/admin 判斷。`R4-1 ...` PGlite 測試涵蓋 member/admin 建旅程 RETURNING，以及全部 13 表的 INSERT RETURNING；memo 回傳全欄、member 回傳 app 指定安全欄、ticket INSERT 與 conflict UPDATE 分支均驗證。 |
 | R4-2 Medium | Fixed locally | 改用 `lower(identity_data->>'email_verified') = 'true'`；malformed／數值／object／array／null／false 及 PostgreSQL 寬鬆布林別名均不認領，同 caller 另有有效 Google identity 時正常認領。 |
 | R4-3 Medium | Fixed locally | 以 pg_attrdef → pg_depend 找 default 參照的 sequence，保留 owned/identity sequence；僅授 authenticated USAGE。public 未擁有 sequence 及跨 schema default INSERT 均成功，SELECT/setval 仍拒絕，無關 sequence 不授權。preflight/postcheck 列 sequence schema/name、table/column 與 owned/default 來源；postcheck 顯示有效 ACL。rollback/reapply 驗證原 sequence ACL 還原。 |
-| R4-4 Low | Fixed locally | trip_photos 的 permissive/restrictive WITH CHECK 均限制 `trips/<trip_id>/` 前綴，允許 NULL 或 `is_storage=false` 的 HTTP(S) URL。INSERT/UPDATE 拒絕已存在他組 key、相似前綴與 legacy key；單改 is_storage=false 不能繞過。合法 key、NULL 與外部 URL 仍可寫入。歷史異常資料未重寫，原 read/delete 路徑保留。 |
+| R4-4 Low | Fixed locally | R6-1 將 `trips/<trip_id>/` 規則由 permissive/restrictive WITH CHECK 移至 BEFORE trigger；WITH CHECK 保留 trip access。INSERT／媒體 identity 改變拒絕他組 key、相似前綴與 legacy key，允許 NULL 或 `is_storage=false` 的 HTTP(S) URL。單改 is_storage=false 不能繞過。UPDATE 保留原 legacy path 可改非媒體欄位；不重寫歷史資料。 |
 | R4-5 Low | Fixed locally | 預設交通的 trip 單列更新仍要求回傳 id；整趟 itinerary batch 接受零列與多列，仍傳遞實際 DB error。`R4-5 ...` unit test 驗證上述四種結果。 |
 
 SELECT policy 稽核涵蓋全部其他 12 表：groups/group_members 直接以 row id/group_id + caller membership/admin 判斷；trip_members 的 app_can_read_member 對 admin INSERT 不依賴新列可見性，其他分支使用 caller id／既有 group_members；trip_itinerary、trip_accommodations、trip_photos、trip_expenses、trip_bucket_list、trip_memos、trip_journals 以 row.trip_id 查既有 parent；ticket 以 row.itinerary_id 查既有 itinerary/trip；wish_places 直接比 row.found_by 與 caller member id。未發現另一個需要回查剛插入同列才能通過的 SELECT policy。全部 app INSERT/UPSERT 接 `.select()` 的表均有 RETURNING 測試，另加 photos/journals，完整涵蓋 13 表。

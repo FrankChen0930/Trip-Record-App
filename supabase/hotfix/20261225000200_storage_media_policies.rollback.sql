@@ -23,9 +23,34 @@ drop policy if exists hotfix_media_allow_insert on storage.objects;
 drop policy if exists hotfix_media_allow_update on storage.objects;
 drop policy if exists hotfix_media_allow_delete on storage.objects;
 drop trigger if exists hotfix_cover_reference on public.trips;
-drop trigger if exists hotfix_photo_reference on public.trip_photos;
 drop function public.app_check_cover_reference();
-drop function public.app_check_photo_reference();
+-- Restore core R6-1 path protection; only the media URL rule is rolled back.
+create or replace function public.app_check_photo_reference()
+returns trigger language plpgsql security invoker set search_path = '' as $$
+begin
+ -- R6-1: WITH CHECK cannot compare OLD. Preserve legacy paths only when the
+ -- media identity is unchanged; changing is_storage or trip_id must revalidate.
+ if tg_op='INSERT' then
+  if new.storage_path is not null and not (
+   new.storage_path like 'trips/' || new.trip_id::text || '/%' or
+   (new.is_storage is false and new.storage_path ~* '^https?://')
+  ) then
+   raise exception using errcode='42501', message='HOTFIX_PHOTO_PATH_INVALID';
+  end if;
+ elsif new.storage_path is distinct from old.storage_path or
+       new.is_storage is distinct from old.is_storage or new.trip_id is distinct from old.trip_id then
+  if new.storage_path is not null and not (
+   new.storage_path like 'trips/' || new.trip_id::text || '/%' or
+   (new.is_storage is false and new.storage_path ~* '^https?://')
+  ) then
+   raise exception using errcode='42501', message='HOTFIX_PHOTO_PATH_INVALID';
+  end if;
+ end if;
+ return new;
+end $$;
+alter function public.app_check_photo_reference() owner to postgres;
+revoke all on function public.app_check_photo_reference() from public,anon,authenticated;
+
 drop function public.app_storage_media_allowed(text,text,text,uuid,uuid);
 drop table app_hotfix_1_0.media_policy_restore;
 commit;

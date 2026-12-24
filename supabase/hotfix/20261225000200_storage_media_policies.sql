@@ -43,6 +43,24 @@ create trigger hotfix_cover_reference before insert or update on public.trips
 create or replace function public.app_check_photo_reference()
 returns trigger language plpgsql security invoker set search_path = '' as $$
 begin
+ -- R6-1: WITH CHECK cannot compare OLD. Preserve legacy paths only when the
+ -- media identity is unchanged; changing is_storage or trip_id must revalidate.
+ if tg_op='INSERT' then
+  if new.storage_path is not null and not (
+   new.storage_path like 'trips/' || new.trip_id::text || '/%' or
+   (new.is_storage is false and new.storage_path ~* '^https?://')
+  ) then
+   raise exception using errcode='42501', message='HOTFIX_PHOTO_PATH_INVALID';
+  end if;
+ elsif new.storage_path is distinct from old.storage_path or
+       new.is_storage is distinct from old.is_storage or new.trip_id is distinct from old.trip_id then
+  if new.storage_path is not null and not (
+   new.storage_path like 'trips/' || new.trip_id::text || '/%' or
+   (new.is_storage is false and new.storage_path ~* '^https?://')
+  ) then
+   raise exception using errcode='42501', message='HOTFIX_PHOTO_PATH_INVALID';
+  end if;
+ end if;
  if tg_op='UPDATE' then
   if new.url is not distinct from old.url then return new; end if;
  end if;
@@ -50,7 +68,7 @@ begin
  -- The read helper recognizes Storage object URLs on any host (including legacy
  -- custom hosts), so reject all such aliases, not only *.supabase.co hosts.
  -- Bare object names are also read aliases. Empty/NULL url remains valid for R2
- -- rows; its storage_path is separately bounded by the R4-4 WITH CHECK rules.
+ -- rows; storage_path is bounded above before the URL/admin early returns.
  if (new.url <> '' and new.url !~* '^https?://') or
     new.url ~* '^https?://[^/]+/storage/' then
   raise exception using errcode='42501', message='HOTFIX_PHOTO_STORAGE_REFERENCE_FORBIDDEN';

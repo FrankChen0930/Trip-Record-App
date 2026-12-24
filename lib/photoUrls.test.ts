@@ -8,7 +8,7 @@ const request = (body: unknown, headers = {}) => new Request('https://app.test/a
   method: 'POST', headers: { host: 'app.test', origin: 'https://app.test', authorization: 'Bearer synthetic', ...headers }, body: JSON.stringify(body),
 });
 const body = { tripId: id(40), photoIds: [id(1), id(2), id(3), id(4)], variant: 'thumb', key: 'client/key.jpg' };
-function setup(rows = [{ id:id(1), trip_id:id(40), is_storage:true, storage_path:key }]) {
+function setup(rows: { id: string; trip_id: string; is_storage: boolean; storage_path: string | null }[] = [{ id:id(1), trip_id:id(40), is_storage:true, storage_path:key }]) {
   const calls: unknown[] = [];
   const q = { select: (v: string) => { calls.push(v); return q; }, eq: (k: string,v: string) => { calls.push([k,v]); return q; }, in: async (k: string,v: string[]) => { calls.push([k,v]); return {data:rows,error:null}; } };
   return { calls, deps: { authorize: async () => ({client:{from:(table: string)=>{calls.push(table);return q;}} as never,memberId:id(2),admin:false}),
@@ -62,4 +62,43 @@ test('RLS query failure cannot fall back to signing; empty and exactly 100-ID re
   assert.equal(response.status,503);assert.deepEqual(await response.json(),{error:'AUTHORIZATION_UNAVAILABLE'});
   assert.equal((await photoUrlsResponse(request({...body,photoIds:[]}),deps)).status,200);
   assert.equal((await photoUrlsResponse(request({...body,photoIds:Array.from({length:100},(_,i)=>id(i+1))}),deps)).status,200);
+});
+
+test('R6-1 RLS-visible legacy images sign originals and derive thumbnails only for image extensions',async()=>{
+  for(const path of ['legacy/IMG 001.JPG','old-photo.jpeg','trips/old-format/photo.jpg','archive/a..b.png',`trips/${id(40)}/old album/image.JPG`,'a'.repeat(508)+'.gif']) {
+    for(const variant of ['original','thumb']) {
+      const {calls,deps}=setup([{id:id(1),trip_id:id(40),is_storage:true,storage_path:path}]);
+      const response=await photoUrlsResponse(request({...body,variant}),deps);
+      assert.equal(response.status,200);
+      const signed=(await response.json())[id(1)];
+      assert.equal(signed.thumbFallback,undefined);
+      assert.deepEqual(calls.at(-1),{key:variant==='thumb'?path.replace(/\.[^/.]+$/,'')+'_thumb.webp':path,ttl:900});
+    }
+  }
+});
+test('R6-1 legacy keys without an image extension return the original with thumbFallback',async()=>{
+  for(const path of ['legacy/no-extension','legacy/clip.MOV','legacy/photo.bin','legacy/photo.jpg/opaque']) {
+    for(const variant of ['original','thumb']) {
+      const {calls,deps}=setup([{id:id(1),trip_id:id(40),is_storage:true,storage_path:path}]);
+      const response=await photoUrlsResponse(request({...body,variant}),deps);
+      assert.deepEqual(calls.at(-1),{key:path,ttl:900});
+      assert.deepEqual((await response.json())[id(1)],{url:'https://signed.test/object?token=synthetic',expiresAt:901000,
+        ...(variant==='thumb'?{thumbFallback:true}:{})});
+    }
+  }
+});
+test('R6-1 unsafe legacy paths and rows outside the requested RLS scope are never signed',async()=>{
+  for(const path of [null, '', 'a'.repeat(513), '/legacy/a.jpg','../a.jpg','legacy/../a.jpg','legacy/..',
+    'legacy\\a.jpg','legacy/line\n.jpg','legacy/\u0000.jpg','legacy/\u007f.jpg','legacy/\u0085.jpg',
+    'https://example.test/a.jpg','legacy/https://example.test/a.jpg']) {
+    const {calls,deps}=setup([{id:id(1),trip_id:id(40),is_storage:true,storage_path:path}]);
+    assert.deepEqual(await (await photoUrlsResponse(request(body),deps)).json(),{});
+    assert.ok(!calls.some(c=>c && typeof c==='object' && 'ttl' in c));
+  }
+  const {deps}=setup([
+    {id:id(1),trip_id:id(41),is_storage:true,storage_path:'legacy/hidden.jpg'},
+    {id:id(2),trip_id:id(40),is_storage:false,storage_path:'legacy/external.jpg'},
+    {id:id(99),trip_id:id(40),is_storage:true,storage_path:'legacy/unrequested.jpg'},
+  ]);
+  assert.deepEqual(await (await photoUrlsResponse(request(body),deps)).json(),{});
 });

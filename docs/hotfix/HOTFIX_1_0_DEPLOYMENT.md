@@ -18,6 +18,28 @@ pg_restore --list "$BACKUP_DIR/pre-hotfix.dump"
 
 保留 checksum、時間、工具版本、復原所需資訊與受控副本；依 `docs/ops/BACKUP_AND_RECOVERY.md` 在隔離本機復原並核對，僅 `pg_restore --list` 不足以證明備份可用。盤點 R2／Storage 原圖、影片、縮圖、封面；Postgres dump 不是物件備份。Supabase Free 的目前「沒有備份」不能靠 rollback SQL 補救。
 
+### R6-1 — release 前 owner historical photo reconcile（必要）
+
+使用既有成功且已 checksum 驗證的 DB dump 與同一備份批次的 R2 inventory，**不重新連線／抓取 production**。本 hotfix checkout 尚未包含 `scripts/backup/reconcile.sh`；現有工具位於 sibling `../my-trip-app/scripts/backup/`。Owner 在該 backup-tool checkout 執行以下操作形式（私有路徑由 owner 指定，不由本輪 worker 執行，也不讀真實 `.env*`）：
+
+```sh
+cd ../my-trip-app
+bash scripts/backup/reconcile.sh --config "$CONFIG" --dump-dir "$DB_SET" \
+  --kind r2 --manifest "$RUN/r2-inventory.json" --target "$RUN" \
+  --report reconcile-r2.json
+```
+
+`CONFIG` 指向 repo 外既有 private backup config；`DB_SET` 是既有成功的加密 DB dump 目錄，`RUN` 是既有 R2 inventory 目錄。工具需要互動 TTY，提示 dump passphrase；checksum → decrypt → pg_restore selected-table COPY stream → parser，無 DB／cloud connection，也不把明文 SQL 落盤。report 不覆寫既有檔；重跑可省略 `--report`。只保留／分享 aggregate report，勿輸出 row IDs、keys、URLs 或 inventory 明細。
+
+判讀目前工具的 counts：
+
+- `rows`／`is_storage_rows` 與 owner 已確認 snapshot 核對（production 約 543 photo rows、1078 R2 objects；不同時間點需另說明，物件數包含縮圖，不能要求與 rows 相等）。
+- `unmapped_storage_rows` 是 storage rows 的 key 無法依目前格式辨識的數量，作為 non-conforming aggregate；包含空 path／legacy 格式，**不表示物件確實不存在，也不涵蓋格式正確但 trip prefix 與 row 不符的情況**。
+- `rows_missing_object` 同時包含上述 unmapped rows 與可辨識但 inventory 無原檔的 rows；`rows_missing_object - unmapped_storage_rows` 才是目前工具已辨識 key 的 missing count。不可將 unmapped 全部當成已遺失或宣稱已確認可讀。Owner 須在離線私有副本另核對 legacy 原始 key 的 inventory exact match、row trip prefix 與安全檢查，補記「legacy present／legacy missing／unsafe」aggregates 後才可完成 release gate。
+- `thumbnails_missing` 可由 image 原圖 fallback 解決；無 image 副檔名的安全 legacy key 回原檔並標 `thumbFallback:true`。`orphan_objects`／`thumbnails_orphaned`／`duplicate_references` 先核對 snapshot 時間與 shared references，不據此刪物件或改寫 rows。
+
+任何 checksum／解密／解析失敗，或 missing／unsafe／non-conforming 尚未釐清，均保留 release gate。R6 只放寬 RLS-visible 安全 legacy keys 的讀取，以及 unchanged legacy storage_path 的非媒體 UPDATE；新 INSERT、改 storage_path／trip_id／is_storage 仍須通過 prefix／external 規則。core SQL 先裝 path trigger，media batch 擴充既有 URL guard；media-only rollback 還原 core path guard，完整 rollback 再移除 trigger/function，順序仍是 media → core。
+
 比對 inferred baseline 與 DESIGN 的六類假設，逐一審查實際 columns、FK、policies、function body/owner/security/search_path/ACL、所有 exposed views/schemas、role membership、triggers、default ACL、table owner、extension defaults、Storage bucket/policies、publication/replica identity。任一差異先修 SQL／程式／測試再 review。若照片存在 uploader 欄位，必須補 uploader==caller 或 admin 的刪除檢查。
 
 forward 會在未知 views／authenticated 可執行的未知 SECURITY DEFINER／新函式名稱碰撞時整筆拒絕，不要為通過而刪掉這個 guard。舊 p2b **不可執行或複製整份**；遇到其遺留函式應人工審查、撤銷不必要 EXECUTE，保留 review 證據。不可全域移除 policies。Snapshot 私有 schema 不加入 API exposed schemas，不授 schema usage，不提供使用者寫入。

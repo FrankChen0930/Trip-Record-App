@@ -142,14 +142,21 @@ test('admin reads all, may delete legacy; trip-photos writes still forbidden; he
 test('candidate transaction failure preserves lockdown; media rollback restores lockdown and seven original policies; relock idempotent',async()=>{
   // Core reapply and postcheck recognize only the reviewed media helper signature.
   await db.exec(await sql('hotfix/20261225000100_hotfix_rls.sql'));
+  // Core reapplication cannot downgrade the media reference-injection guard.
+  await as('authenticated',2,async()=>{
+    await denied('insert into trip_photos(trip_id,url,is_storage) values($1,$2,false)',[id(40),'trip-photos/legacy/b.jpg']);
+  });
   const reports=await db.exec(await sql('hotfix/postcheck_readonly.sql'));
   assert.ok(reports.some(report=>report.rows.some(row=>row.unexpected_executable_definers===0)));
   assert.deepEqual(reports.flatMap(report=>report.rows).filter(row=>row.trigger_name).map(row=>[row.trigger_name,row.tgenabled]).sort(),[['hotfix_cover_reference','O'],['hotfix_photo_reference','O']]);
   // Reapply media without overwriting the original lockdown-present snapshot.
   await db.exec('begin');await db.exec(forward);await db.exec('commit');
   await db.exec(rollback);
-  assert.equal((await rows("select tgname from pg_trigger where tgname in ('hotfix_cover_reference','hotfix_photo_reference')")).length,0);
-  assert.equal((await rows("select proname from pg_proc where proname in ('app_check_cover_reference','app_check_photo_reference')")).length,0);
+  assert.deepEqual(await rows("select tgname from pg_trigger where tgname in ('hotfix_cover_reference','hotfix_photo_reference')"),[{tgname:'hotfix_photo_reference'}]);
+  assert.deepEqual(await rows("select proname from pg_proc where proname in ('app_check_cover_reference','app_check_photo_reference')"),[{proname:'app_check_photo_reference'}]);
+  await as('authenticated',2,async()=>{
+    await denied('insert into trip_photos(trip_id,is_storage,storage_path) values($1,true,$2)',[id(40),`trips/${id(41)}/day1/blocked.jpg`]);
+  });
   for(const user of [2,1]) await as('authenticated',user,async()=>assert.equal((await rows('select * from storage.objects')).length,0));
   // Explicit dependency order: media rollback then core rollback, never CASCADE.
   await db.exec(await sql('hotfix/20261225000100_hotfix_rls.rollback.sql'));
