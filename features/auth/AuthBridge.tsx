@@ -1,74 +1,60 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { usePathname } from 'next/navigation';
+import { useQueryClient } from '@tanstack/react-query';
 import { useSession } from './hooks/useSession';
 import { authApi } from './api';
-import { ClaimMember } from './components/ClaimMember';
+import { supabase } from '@/lib/supabase/client';
+import { useSessionStore } from '@/stores/session';
+import type { Member } from '@/lib/types';
+import LoginScreen from './components/LoginScreen';
 
-// 橋接層：登入後把 Auth 帳號對應到 trip_members 成員，並把成員 id 寫入
-// localStorage 的 my_member_id —— 讓現有頁面（仍以此識別「我」）無痛沿用。
-// 對應順序：
-//   1) user_id（已認領/綁定過的帳號，換 email 也認得）
-//   2) email 對得到且該成員未被綁定 → 自動綁定
-//   3) 都對不到 → 顯示自助認領畫面（選成員 + 輸入 4 位 PIN）
-// P2b 開啟 RLS 後，可改為純 session 識別並移除這個橋接。
-export function AuthBridge() {
-  const { session } = useSession();
-  const [needsClaim, setNeedsClaim] = useState(false);
-
-  const email = session?.user?.email;
-  const userId = session?.user?.id;
-
+export function AuthBridge({ children }: { children: React.ReactNode }) {
+  const { session, loading } = useSession();
+  const pathname = usePathname();
+  const queryClient = useQueryClient();
+  const [result, setResult] = useState<{ user: string; member: Member | null; failed: boolean } | null>(null);
+  const [retry, setRetry] = useState(0);
+  const userId = session?.user.id;
+  const currentMember = useSessionStore(state => state.member);
   useEffect(() => {
     let cancelled = false;
-    (async () => {
-      // 未登入（或登出）：重置認領狀態
-      if (!email || !userId) {
-        setNeedsClaim(false);
-        return;
-      }
-
-      setNeedsClaim(false);
-      // 1) 已綁定過：直接以 user_id 認出
-      const { data: bound, error: boundError } = await authApi.findMemberByUserId(userId);
-      if (cancelled) return;
-      if (boundError) {
-        console.warn('查詢已綁定成員失敗', boundError);
-        return;
-      }
-      if (bound) {
-        if (typeof localStorage !== 'undefined') localStorage.setItem('my_member_id', bound.id);
-        setNeedsClaim(false);
-        return;
-      }
-
-      // 2) email 對得到且尚未被任何帳號綁定：自動綁定
-      const { data: member, error: memberError } = await authApi.findMemberByEmail(email);
-      if (cancelled) return;
-      if (memberError) {
-        console.warn('依信箱查詢成員失敗', memberError);
-        return;
-      }
-      if (member && !member.user_id) {
-        const { error: bindError } = await authApi.bindMember(member.id, userId);
-        if (cancelled) return;
-        if (bindError) {
-          console.warn('自動綁定成員失敗', bindError);
-          setNeedsClaim(true);
-          return;
+    useSessionStore.getState().setMember(null);
+    void queryClient.cancelQueries();
+    queryClient.clear();
+    void supabase.removeAllChannels();
+    if (userId) void (async () => {
+      try {
+        const claim = await authApi.claimVerifiedEmail();
+        // Pre-RLS deployment: missing RPC is allowed ONLY for existing user_id bindings.
+        if (claim.error && claim.error.code !== 'PGRST202') throw claim.error;
+        const { data, error } = await supabase.from('trip_members')
+          .select('id,nickname,real_name,role,user_id,created_at').eq('user_id', userId).limit(2);
+        if (error) throw error;
+        const member = data?.length === 1 ? data[0] as Member : null;
+        if (!cancelled) {
+          useSessionStore.getState().setMember(member);
+          setResult({ user: userId, member, failed: false });
         }
-        if (typeof localStorage !== 'undefined') localStorage.setItem('my_member_id', member.id);
-        setNeedsClaim(false);
-        return;
+      } catch {
+        if (!cancelled) setResult({ user: userId, member: null, failed: true });
       }
-
-      // 3) 對不到（或該 email 的成員已被別的帳號綁走）：進入自助認領
-      setNeedsClaim(true);
     })();
-
     return () => { cancelled = true; };
-  }, [email, userId]);
+  }, [userId, retry, queryClient]);
 
-  if (!needsClaim || !email || !userId) return null;
-  return <ClaimMember email={email} userId={userId} onClose={() => setNeedsClaim(false)} />;
+  if (pathname === '/login') return children;
+  if (loading) return <p role="status" className="p-8">確認登入狀態中…</p>;
+  if (!session) return <LoginScreen />;
+  if (!result || result.user !== userId) return <p role="status" className="p-8">確認成員資格中…</p>;
+  if (!result.member) return <div className="min-h-screen flex flex-col items-center justify-center gap-4 p-8" role="alert">
+    <h1 className="text-xl font-bold">{result.failed ? '授權確認失敗' : '尚未獲得授權'}</h1>
+    <p>{result.failed ? '請重試，或聯絡管理員。' : '請聯絡管理員，確認預先指定的登入信箱。'}</p>
+    <button onClick={() => { setResult(null); setRetry(n => n + 1); }}>重試</button>
+    <button onClick={() => void authApi.signOut()}>登出</button>
+  </div>;
+  if (currentMember?.user_id !== userId || currentMember?.id !== result.member.id)
+    return <p role="status" className="p-8">確認成員資格中…</p>;
+  return children;
 }

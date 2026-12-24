@@ -10,12 +10,16 @@ export function useSession() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    supabase.auth.getSession().then(({ data }) => {
-      setSession(data.session);
-      setLoading(false);
+    let live = true;
+    let changed = false;
+    const { data } = supabase.auth.onAuthStateChange((_event, s) => {
+      changed = true;
+      if (live) { setSession(s); setLoading(false); }
     });
-    const { data } = supabase.auth.onAuthStateChange((_event, s) => setSession(s));
-    return () => data.subscription.unsubscribe();
+    void supabase.auth.getSession().then(({ data, error }) => {
+      if (live && !changed) { setSession(error ? null : data.session); setLoading(false); }
+    }).catch(() => { if (live && !changed) { setSession(null); setLoading(false); } });
+    return () => { live = false; data.subscription.unsubscribe(); };
   }, []);
 
   return { session, loading };

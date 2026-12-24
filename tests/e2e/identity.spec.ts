@@ -23,10 +23,33 @@ test.describe('MOCK BACKEND — identity and UI visibility', () => {
     test.use({ member: null });
     test('asks for identity and offers login', async ({ page }) => {
       await page.goto('/');
-      await expect(page.getByText('請先驗證身分', { exact: true })).toBeVisible();
+      await expect(page.getByRole('heading', {name:'Trip Record', exact:true})).toBeVisible();
       await expect(page.getByRole('heading', { name: 'Synthetic Korea January', exact: true })).toHaveCount(0);
       await page.goto('/login');
       await expect(page.getByRole('button').filter({ has: page.getByRole('status').filter({ hasText: '使用 Google 帳號登入' }) })).toBeVisible();
     });
+  });
+});
+
+test.describe('MOCK BACKEND — signed-in unbound',()=>{
+  test.use({member:99});
+  test('clear denial, no PIN claim, no app content',async({page})=>{
+    await page.goto('/');
+    await expect(page.getByRole('heading',{name:'尚未獲得授權',exact:true})).toBeVisible();
+    await expect(page.getByText(/請聯絡管理員/)).toBeVisible();
+    await expect(page.locator('input[type=password]')).toHaveCount(0);
+    await expect(page.getByRole('heading',{name:'Synthetic Korea January',exact:true})).toHaveCount(0);
+  });
+});
+test.describe('MOCK BACKEND — PIN removed and app-first compatibility',()=>{
+  test.use({member:21,rpcAvailable:false});
+  test('existing binding works before SQL; local identity cannot switch session',async({page})=>{
+    await page.goto('/members');
+    await expect(page.getByRole('heading',{name:'FixtureAlpha',exact:true})).toBeVisible();
+    await expect(page.locator('input[type=password]')).toHaveCount(0);
+    await expect(page.getByText('切換身分',{exact:true})).toHaveCount(0);
+    await page.evaluate(()=>localStorage.setItem('my_member_id','00000000-0000-4000-8000-000000000020'));
+    await page.reload();
+    await expect(page.getByRole('heading',{name:'FixtureAlpha',exact:true})).toBeVisible();
   });
 });

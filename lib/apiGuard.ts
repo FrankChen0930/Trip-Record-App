@@ -1,4 +1,4 @@
-// 僅防止其他網站借用代理 API；真正的身分驗證仍待 P2b。
+// Origin is an additional browser guard. Routes also require server-verified bearer auth.
 export function isAllowedOrigin(req: Request, allowedOrigins: string, development: boolean): boolean {
   const source = req.headers.get('origin') ?? req.headers.get('referer');
   if (!source) return false;
@@ -18,5 +18,5 @@ export function isAllowedOrigin(req: Request, allowedOrigins: string, developmen
 export function checkOrigin(req: Request): Response | null {
   return isAllowedOrigin(req, process.env.ALLOWED_ORIGINS ?? '', process.env.NODE_ENV === 'development')
     ? null
-    : Response.json({ error: '不允許的請求來源' }, { status: 403 });
+    : Response.json({ error: 'ORIGIN_FORBIDDEN' }, { status: 403 });
 }

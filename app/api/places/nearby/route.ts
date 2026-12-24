@@ -1,3 +1,4 @@
+import { requireMember, authErrorResponse } from '@/lib/serverAuth';
 import { checkOrigin } from '@/lib/apiGuard';
 import { NextRequest, NextResponse } from 'next/server';
 import { placesFetch } from '@/lib/places';
@@ -14,6 +15,7 @@ export async function POST(req: NextRequest) {
   const denied = checkOrigin(req);
   if (denied) return denied;
   try {
+    await requireMember(req);
     const { lat, lng, kind } = await req.json();
     if (typeof lat !== 'number' || typeof lng !== 'number') {
       return NextResponse.json({ error: 'lat/lng 格式錯誤' }, { status: 400 });
@@ -33,7 +35,6 @@ export async function POST(req: NextRequest) {
     });
     return NextResponse.json({ places });
   } catch (e) {
-    const message = e instanceof Error ? e.message : String(e);
-    return NextResponse.json({ error: message }, { status: 500 });
+    return authErrorResponse(e);
   }
 }

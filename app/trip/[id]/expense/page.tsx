@@ -1,4 +1,5 @@
 'use client';
+import { useCurrentMember } from '@/features/members/hooks/useCurrentMember';
 
 import { useEffect, useState, useMemo, useSyncExternalStore } from 'react';
 import { useParams } from 'next/navigation';
@@ -53,17 +54,18 @@ export default function TripExpensePage() {
   const [splitDetails, setSplitDetails] = useState<Record<string, string>>({});
   const [selectedLedgerMember, setSelectedLedgerMember] = useState<string>('');
 
+  const { myId } = useCurrentMember();
+
   // 成員載入後初始化表單預設（代墊人、分攤對象、個人帳本預設為自己）；用 functional update 避免覆蓋使用者已改的值
   useEffect(() => {
     if (members.length === 0) return;
     setPayer(prev => prev || members[0].nickname);
     setSelectedFriends(prev => prev.length === 0 ? members.map(m => m.nickname) : prev);
-    const myId = typeof localStorage !== 'undefined' ? localStorage.getItem('my_member_id') : null;
     if (myId) {
       const me = members.find(m => m.id === myId);
       if (me) setSelectedLedgerMember(prev => prev || me.nickname);
     }
-  }, [members]);
+  }, [members, myId]);
 
   // 捲動視差
   useEffect(() => {

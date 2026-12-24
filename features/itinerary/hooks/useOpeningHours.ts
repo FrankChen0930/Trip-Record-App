@@ -1,3 +1,4 @@
+import { authFetch } from '@/lib/authFetch';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { itineraryApi } from '../api';
 import type { ItineraryItem } from '@/lib/types';
@@ -15,7 +16,7 @@ export function useOpeningHours(item: ItineraryItem): string[] | null {
     staleTime: Infinity,
     retry: 1,
     queryFn: async (): Promise<string[]> => {
-      const res = await fetch('/api/places/hours', {
+      const res = await authFetch('/api/places/hours', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ placeId: item.place_id }),

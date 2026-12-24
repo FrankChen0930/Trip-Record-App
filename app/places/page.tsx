@@ -1,4 +1,5 @@
 'use client';
+import { useCurrentMember } from '@/features/members/hooks/useCurrentMember';
 
 import { useEffect, useMemo, useState } from 'react';
 import dynamic from 'next/dynamic';
@@ -45,7 +46,9 @@ export default function PlacesPage() {
 
   const { data: places = [], isLoading } = useWishPlaces();
   // p9：發現者名單只列自己看得到的成員（同身分組）
-  const { visible: members } = useVisibleMembers();
+  const { visible } = useVisibleMembers();
+  const { myId, isAdmin } = useCurrentMember();
+  const members = isAdmin ? visible : visible.filter(m => m.id === myId);
   useStaleStatusCheck(places);
 
   const addWish = useAddWishPlace();
@@ -119,7 +122,7 @@ export default function PlacesPage() {
       lat: fCoord?.lat ?? null, lng: fCoord?.lng ?? null, place_id: fCoord?.placeId ?? null,
       address: fCoord ? fAddress : null, rating: fCoord ? fRating : null,
       source_type: fSource, source_url: fSourceUrl.trim() || null,
-      found_by: fFoundBy || null, expires_at: fExpires || null, note: fNote.trim() || null,
+      found_by: isAdmin ? fFoundBy || null : myId, expires_at: fExpires || null, note: fNote.trim() || null,
     };
     try {
       if (editing) await updateWish.mutateAsync({ id: editing.id, data: row });

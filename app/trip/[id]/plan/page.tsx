@@ -1,4 +1,6 @@
 'use client';
+import { authFetch } from '@/lib/authFetch';
+
 
 import { useEffect, useState, useMemo } from 'react';
 import { useParams, useRouter } from 'next/navigation';
@@ -338,7 +340,7 @@ export default function PlanPage() {
     if (!glistUrl.trim()) { toast('請先貼上清單分享連結', 'warning'); return; }
     setGlistLoading(true);
     try {
-      const res = await fetch('/api/places/import-list', {
+      const res = await authFetch('/api/places/import-list', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ url: glistUrl.trim() }),
       });

@@ -60,11 +60,9 @@ export default function HomePage() {
   const { confirm } = useConfirm();
 
   // 當前用戶所屬的群組
-  const [myId, setMyId] = useState<string | null>(null);
-  const { isAdmin } = useCurrentMember(); // p9：admin 看全部旅程/群組
+  const { myId, isAdmin } = useCurrentMember(); // p9：admin 看全部旅程/群組
 
   useEffect(() => {
-    try { setMyId(localStorage.getItem('my_member_id')); } catch { /* 儲存受限時保持未驗證。 */ }
     const handleScroll = () => setShowBackToTop(window.scrollY > 400);
     window.addEventListener('scroll', handleScroll);
     return () => window.removeEventListener('scroll', handleScroll);

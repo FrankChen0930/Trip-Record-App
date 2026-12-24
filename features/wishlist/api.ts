@@ -1,3 +1,4 @@
+import { authFetch } from '@/lib/authFetch';
 import { supabase } from '@/lib/supabase/client';
 
 export const wishlistApi = {
@@ -13,7 +14,7 @@ export const wishlistApi = {
 
 // 存活檢查（走自家代理，金鑰在伺服器）
 export async function fetchBusinessStatus(placeId: string): Promise<string | null> {
-  const res = await fetch('/api/places/details', {
+  const res = await authFetch('/api/places/details', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ placeId }),

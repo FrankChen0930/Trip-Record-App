@@ -6,7 +6,7 @@ import { groupsApi } from '@/features/groups/api';
 export function useAddMember() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async (payload: { real_name: string; nickname: string; pin: string; groupIds?: string[] }) => {
+    mutationFn: async (payload: { real_name: string; nickname: string; groupIds?: string[] }) => {
       const { groupIds, ...member } = payload;
       const { data, error } = await membersApi.create(member);
       if (error) throw error;

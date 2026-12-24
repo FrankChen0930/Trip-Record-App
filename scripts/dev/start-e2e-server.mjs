@@ -10,13 +10,17 @@ for (const name of readdirSync(tmpdir())) {
   if (name.startsWith('trip-record-e2e-')) rmSync(join(tmpdir(), name), { recursive: true, force: true });
 }
 const stage = mkdtempSync(join(tmpdir(), 'trip-record-e2e-'));
-const allowed = ['app', 'components', 'features', 'lib', 'stores', 'public', 'scripts/dev/with-isolated-env.mjs', 'scripts/guard/test-database.mjs', 'package.json', 'tsconfig.json', 'next.config.ts', 'postcss.config.mjs', '.env.example'];
+const allowed = ['app', 'components', 'features', 'lib', 'stores', 'public', 'scripts/dev/with-isolated-env.mjs', 'scripts/dev/isolated-build.mjs', 'scripts/guard/test-database.mjs', 'package.json', 'tsconfig.json', 'next.config.ts', 'postcss.config.mjs', '.env.example'];
 for (const name of allowed) {
   if (name.includes('/') || readdirSync(root).includes(name)) {
     mkdirSync(join(stage, name, '..'), { recursive: true });
     cpSync(join(root, name), join(stage, name), { recursive: true, filter: source => !basename(source).startsWith('.env') || source === join(root, '.env.example') });
   }
 }
+// Test-only dev indicator conflicts with the app's lower-left theme button.
+// Keep runtime error overlays enabled; preserve every original Next config setting.
+cpSync(join(stage, 'next.config.ts'), join(stage, 'next.base.config.ts'));
+writeFileSync(join(stage, 'next.config.ts'), "import base from './next.base.config'; export default { ...base, devIndicators: false };\n");
 symlinkSync(join(root, 'node_modules'), join(stage, 'node_modules'), 'dir');
 mkdirSync(join(stage, 'test-harness'));
 // Next's internal test hook avoids server-side Google font downloads.

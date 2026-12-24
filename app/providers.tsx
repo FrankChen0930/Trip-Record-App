@@ -20,8 +20,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
         <ConfirmProvider>
           <TransitionProvider>
             <OAuthErrorToast />
-            <AuthBridge />
-            {children}
+            <AuthBridge>{children}</AuthBridge>
           </TransitionProvider>
         </ConfirmProvider>
       </ToastProvider>

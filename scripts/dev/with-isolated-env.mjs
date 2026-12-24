@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { spawn } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
+import { isolatedBuild } from './isolated-build.mjs';
 import { guardTestDatabase } from '../guard/test-database.mjs';
 
 export function isolatedEnv(parent = {}, appEnv = 'development', template = readFileSync(new URL('../../.env.example', import.meta.url), 'utf8')) {
@@ -31,8 +32,9 @@ export async function main(args = process.argv.slice(2)) {
   // Next build owns NODE_ENV; explicit production is safe here because APP_ENV/URLs stay isolated.
   if (args.includes('build')) env.NODE_ENV = 'production';
   console.log(`Isolated ${appEnv}: Supabase loopback; external credentials overridden`);
-  const child = spawn(args[0], args.slice(1), { env, stdio: 'inherit' });
+  const snapshot = args.includes('build') ? isolatedBuild() : null;
+  const child = spawn(args[0], args.slice(1), { env: { ...env, ...snapshot?.env }, cwd: snapshot?.cwd, stdio: 'inherit' });
   for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => child.kill(signal));
-  await new Promise((resolve, reject) => { child.once('error', reject); child.once('exit', (code, signal) => { process.exitCode = code ?? (signal ? 1 : 0); resolve(); }); });
+  try { await new Promise((resolve, reject) => { child.once('error', reject); child.once('exit', (code, signal) => { process.exitCode = code ?? (signal ? 1 : 0); resolve(); }); }); } finally { snapshot?.cleanup(); }
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main().catch(() => { console.error('Isolated command refused or failed'); process.exitCode = 1; });
