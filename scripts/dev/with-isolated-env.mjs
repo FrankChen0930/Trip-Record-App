@@ -26,7 +26,7 @@ export function isolatedEnv(parent = {}, appEnv = 'development', template = '') 
   guardTestDatabase(env, { localOnly: true });
   return env;
 }
-export async function runIsolated(args, { root = process.cwd(), appEnv = 'development', purpose = 'command', watch = false, prepare, onSpawn } = {}) {
+export async function runIsolated(args, { root = process.cwd(), appEnv = 'development', purpose = 'command', watch = false, prepare, onSpawn, multiCurrency = false } = {}) {
   if (!args.length) throw new Error('Command required');
   // Turbopack cannot resolve dependencies symlinked outside its filesystem root.
   // Keep that root narrow: use webpack rather than granting access to the checkout.
@@ -34,6 +34,7 @@ export async function runIsolated(args, { root = process.cwd(), appEnv = 'develo
   const directNext = args.some(arg => /(?:^|[/\\])next(?:[/\\]dist[/\\]bin[/\\]next)?$/.test(arg)) && args.some(arg => ['dev', 'build'].includes(arg));
   if ((npmNext || directNext) && !args.includes('--webpack')) args = [...args, ...(npmNext && !args.includes('--') ? ['--'] : []), '--webpack'];
   const env = isolatedEnv(process.env, appEnv);
+  env.NEXT_PUBLIC_FEATURE_MULTI_CURRENCY = multiCurrency ? '1' : '0';
   if (args.includes('build')) env.NODE_ENV = 'production';
   if ((npmNext || directNext) && args.includes('dev')) env.NODE_ENV = 'development';
   const workspace = prepareWorkspace(root, { purpose });
@@ -46,7 +47,7 @@ export async function runIsolated(args, { root = process.cwd(), appEnv = 'develo
     assertNoEnvFiles(workspace.directory);
     console.log(`Isolated ${appEnv} workspace: ${workspace.directory}`);
     // Playwright owns and kills the entire E2E process group, including SIGKILL.
-    const grouped = process.platform !== 'win32' && purpose !== 'e2e';
+    const grouped = process.platform !== 'win32' && !['e2e', 'e2e-currency'].includes(purpose);
     child = spawn(args[0], args.slice(1), { cwd: workspace.directory, env, stdio: 'inherit', detached: grouped });
     if (child.pid) workspace.registerChild(grouped ? -child.pid : child.pid);
     const stop = (signal = 'SIGTERM') => {

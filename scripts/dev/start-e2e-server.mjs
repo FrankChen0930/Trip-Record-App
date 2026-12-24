@@ -14,4 +14,4 @@ const patchNextConfig = directory => {
 };
 process.exitCode = await runIsolated([
   process.execPath, 'node_modules/next/dist/bin/next', 'dev', '--webpack', '--hostname', '127.0.0.1', '--port', port,
-], { appEnv: 'test', purpose: 'e2e', prepare: patchNextConfig });
+], { appEnv: 'test', purpose: process.argv[3] === '--multi-currency' ? 'e2e-currency' : 'e2e', prepare: patchNextConfig, multiCurrency: process.argv[3] === '--multi-currency' });

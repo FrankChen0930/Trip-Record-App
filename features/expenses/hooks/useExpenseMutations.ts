@@ -35,8 +35,8 @@ export function useDeleteExpense(tripId: string | undefined) {
 export function useSettleDebt(tripId: string | undefined) {
   const invalidate = useInvalidateExpenses(tripId);
   return useMutation({
-    mutationFn: async (vars: { debtor: string; creditor: string; amount: number }) => {
-      const result = await expensesApi.insertTransfer(tripId, vars.debtor, vars.creditor, vars.amount);
+    mutationFn: async (vars: { debtor: string; creditor: string; amount: number; currency?: ExpenseInput['currency'] }) => {
+      const result = await expensesApi.insertTransfer(tripId, vars.debtor, vars.creditor, vars.amount, vars.currency);
       requireMutationRows(result);
     },
     onSuccess: () => invalidate(),

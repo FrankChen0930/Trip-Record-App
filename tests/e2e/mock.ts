@@ -7,8 +7,14 @@ export type Write = { table: string; method: string; body: unknown; query: strin
 export const test = base.extend<{ mock: { writes: Write[]; blocked: string[]; tables: Record<string, Row[]> }; member: number | null; rpcAvailable: boolean }>({
   member: [22, { option: true }],
   rpcAvailable: [true, { option: true }],
-  mock: [async ({ page, context, member, rpcAvailable, baseURL }, use) => {
+  mock: [async ({ page, context, member, rpcAvailable, baseURL }, use, testInfo) => {
     const tables = seed(), writes: Write[] = [], blocked: string[] = [];
+    if (testInfo.project.name === 'currency-mobile') {
+      for (const trip of tables.trips) trip.base_currency = 'TWD';
+      for (const exp of tables.trip_expenses) Object.assign(exp, { currency: 'TWD', amount_minor: String(Math.round(Number(exp.amount) * 100)), fx_rate_to_base: null, fx_source: 'none', fx_recorded_at: null, kind: 'actual', category: 'other', custom_label: '' });
+      tables.trip_fx_rates = [];
+      tables.trip_category_budgets = [];
+    }
     // Private media fixtures: exercise actual client signed-URL paths, never r2.dev.
     for (const photo of tables.trip_photos) {
       photo.is_storage = true;
@@ -131,7 +137,15 @@ export const test = base.extend<{ mock: { writes: Write[]; blocked: string[]; ta
           const proposed = Array.isArray(body) ? body : [body];
           if (method !== 'DELETE' && (['groups','group_members','trip_members'].includes(table) ? me?.role !== 'admin' :
             (method === 'POST' ? proposed.some(r=>!canWrite(table,r)) : rows.some(r=>!canWrite(table,{...r,...body}))))) { await json({error:'RLS_DENIED'},403); return; }
-          if (method === 'POST') { rows = (Array.isArray(body) ? body : [body]).map(row => ({ id: id(next++), created_at: '2026-12-24T00:00:00Z', ...row })); tables[table].push(...rows); }
+          if (method === 'POST') {
+            rows = proposed.map(row => {
+              const keys = url.searchParams.get('on_conflict')?.split(',');
+              const existing = req.headers().prefer?.includes('resolution=merge-duplicates') && keys ? tables[table].find(r => keys.every(k => r[k] === row[k])) : undefined;
+              if (existing) { Object.assign(existing, row); return existing; }
+              const created = { id: id(next++), created_at: '2026-12-24T00:00:00Z', ...row };
+              tables[table].push(created); return created;
+            });
+          }
           if (method === 'PATCH') rows.forEach(row => Object.assign(row, body));
           if (method === 'DELETE') tables[table] = tables[table].filter(row => !rows.includes(row));
           if (!req.headers().prefer?.includes('return=representation')) { await route.fulfill({ status: 204 }); return; }
@@ -143,7 +157,7 @@ export const test = base.extend<{ mock: { writes: Write[]; blocked: string[]; ta
         });
         rows = rows.slice(Number(url.searchParams.get('offset') ?? 0), url.searchParams.has('limit') ? Number(url.searchParams.get('offset') ?? 0) + Number(url.searchParams.get('limit')) : undefined);
         const select = url.searchParams.get('select');
-        if (select && select !== '*') rows = rows.map(row => Object.fromEntries(select.split(',').map(key => [key, row[key]])));
+        if (select && select !== '*') rows = rows.map(row => Object.fromEntries(select.split(',').map(expression => { const key = expression.split('::')[0]; return [key, row[key]]; })));
         const single = req.headers().accept?.includes('application/vnd.pgrst.object');
         if (single && rows.length !== 1) { await json({ code: 'PGRST116', message: 'Expected one row' }, 406); return; }
         await route.fulfill({ status: method === 'POST' ? 201 : 200, contentType: 'application/json', headers: { 'content-range': `0-${Math.max(0, count - 1)}/${count}`, 'access-control-expose-headers': 'content-range' }, body: method === 'HEAD' ? '' : JSON.stringify(single ? rows[0] : rows) }); return;

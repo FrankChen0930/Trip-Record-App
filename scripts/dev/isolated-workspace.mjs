@@ -38,7 +38,7 @@ function syncPath(source, target) {
 }
 
 export function workspaceDirectory(root, purpose = 'command') {
-  if (!['command', 'e2e'].includes(purpose)) throw new Error('Invalid isolation purpose');
+  if (!['command', 'e2e', 'e2e-currency'].includes(purpose)) throw new Error('Invalid isolation purpose');
   const key = createHash('sha256').update(resolve(root)).digest('hex').slice(0, 16);
   return join(tmpdir(), `trip-record-isolated-${key}-${purpose}`);
 }
@@ -110,7 +110,7 @@ export function prepareWorkspace(root, { purpose = 'command' } = {}) {
 
 // Used only by local CLI entrypoints already executing inside the wrapper's workspace.
 export function isWorkspace(root) {
-  return /^trip-record-isolated-[a-f0-9]{16}-(command|e2e)$/.test(basename(resolve(root))) && resolve(root, '..') === resolve(tmpdir());
+  return /^trip-record-isolated-[a-f0-9]{16}-(command|e2e|e2e-currency)$/.test(basename(resolve(root))) && resolve(root, '..') === resolve(tmpdir());
 }
 
 export function installOfflineHarness(directory) {
