@@ -4,11 +4,14 @@ import { seed, id, type Row } from './seed';
 export { expect, id };
 export const png = readFileSync('tests/e2e/fixtures/photo.png');
 export type Write = { table: string; method: string; body: unknown; query: string };
-export const test = base.extend<{ mock: { writes: Write[]; blocked: string[]; tables: Record<string, Row[]> }; member: number | null; rpcAvailable: boolean }>({
+export const test = base.extend<{ mock: { writes: Write[]; blocked: string[]; tables: Record<string, Row[]> }; member: number | null; rpcAvailable: boolean; clockTime: string | null }>({
   member: [22, { option: true }],
   rpcAvailable: [true, { option: true }],
-  mock: [async ({ page, context, member, rpcAvailable, baseURL }, use) => {
+  clockTime: [null, { option: true }],
+  mock: [async ({ page, context, member, rpcAvailable, clockTime, baseURL }, use) => {
+    if (clockTime) await page.clock.install({ time: new Date(clockTime) });
     const tables = seed(), writes: Write[] = [], blocked: string[] = [];
+    for (const table of ['flight_segments','flight_segment_passengers','lodging_stays','lodging_stay_members','transport_segments','wallet_items','wallet_item_holders','booking_private_details','travel_preparation_status']) tables[table] = [];
     // Private media fixtures: exercise actual client signed-URL paths, never r2.dev.
     for (const photo of tables.trip_photos) {
       photo.is_storage = true;
@@ -25,7 +28,7 @@ export const test = base.extend<{ mock: { writes: Write[]; blocked: string[]; ta
     for (const m of tables.trip_members) if (m.id === id(22) || m.id === id(23)) m.user_id = m.id;
     const user = { id: userId, email: 'session@example.test', aud: 'authenticated', role: 'authenticated', user_metadata: {}, app_metadata: { provider: 'google' } };
     const token = `mock-session-${member}`;
-    const session = { access_token: token, refresh_token: 'synthetic-refresh', token_type: 'bearer', expires_at: Math.floor(Date.now()/1000)+3600, expires_in: 3600, user };
+    const session = { access_token: token, refresh_token: 'synthetic-refresh', token_type: 'bearer', expires_at: Math.floor((clockTime ? Date.parse(clockTime) : Date.now())/1000)+3600, expires_in: 3600, user };
     await context.addInitScript(({ session, signedIn }) => {
       localStorage.removeItem('my_member_id');
       if (signedIn) localStorage.setItem('sb-127-auth-token', JSON.stringify(session));
@@ -36,6 +39,13 @@ export const test = base.extend<{ mock: { writes: Write[]; blocked: string[]; ta
     const canTrip = (tripId: unknown) => !!me && tables.trips.some(t => t.id === tripId && (me.role === 'admin' || myGroups.includes(t.group_id)));
     const canRead = (table: string, row: Row): boolean => {
       if (!me) return false;
+      const refTrip = (kind: unknown, ref: unknown) => tables[kind === 'flight_segment' ? 'flight_segments' : kind === 'lodging_stay' ? 'lodging_stays' : kind === 'transport_segment' ? 'transport_segments' : 'wallet_items'].find(r => r.id === ref)?.trip_id;
+      if (table === 'booking_private_details') return canTrip(refTrip(row.ref_type,row.ref_id)) && (row.owner_member_id === me.id || (row.shared_with as string[] | undefined)?.includes(String(me.id)) === true);
+      if (table === 'wallet_items') return canTrip(row.trip_id) && (row.created_by === me.id || tables.wallet_item_holders.some(h => h.wallet_item_id === row.id && h.member_id === me.id));
+      if (table === 'wallet_item_holders') { const parent=tables.wallet_items.find(w=>w.id===row.wallet_item_id); return !!parent && canRead('wallet_items',parent); }
+      if (table === 'flight_segment_passengers') return canTrip(refTrip('flight_segment',row.segment_id));
+      if (table === 'lodging_stay_members') return canTrip(refTrip('lodging_stay',row.stay_id));
+      if (table === 'travel_preparation_status') return false; // baseline has no organizer field
       if (table === 'trips') return canTrip(row.id);
       if (table === 'trip_members') return me.role === 'admin' || row.id === me.id || tables.group_members.some(g => g.member_id === row.id && myGroups.includes(g.group_id));
       if (table === 'groups' || table === 'group_members') return me.role === 'admin' || myGroups.includes(table === 'groups' ? row.id : row.group_id);
@@ -49,7 +59,10 @@ export const test = base.extend<{ mock: { writes: Write[]; blocked: string[]; ta
       if (url.origin.replace(/^ws/, 'http') === new URL(baseURL!).origin && ['/_next/webpack-hmr', '/_next/hmr'].includes(url.pathname)) ws.connectToServer();
       else ws.close();
     });
-    const canWrite = (table: string, row: Row) => table === 'trips'
+    const canWrite = (table: string, row: Row): boolean => table === 'booking_private_details'
+      ? row.owner_member_id === me?.id && canRead(table,row)
+      : table === 'wallet_item_holders' ? tables.wallet_items.some(w=>w.id===row.wallet_item_id && w.created_by===me?.id && canTrip(w.trip_id))
+      : table === 'trips'
       ? !!me && (me.role === 'admin' || myGroups.includes(row.group_id)) : canRead(table,row);
     // Context guard covers popups; explicit page guard covers every page request.
     const handler: Parameters<typeof page.route>[1] = async route => {
@@ -131,7 +144,7 @@ export const test = base.extend<{ mock: { writes: Write[]; blocked: string[]; ta
           const proposed = Array.isArray(body) ? body : [body];
           if (method !== 'DELETE' && (['groups','group_members','trip_members'].includes(table) ? me?.role !== 'admin' :
             (method === 'POST' ? proposed.some(r=>!canWrite(table,r)) : rows.some(r=>!canWrite(table,{...r,...body}))))) { await json({error:'RLS_DENIED'},403); return; }
-          if (method === 'POST') { rows = (Array.isArray(body) ? body : [body]).map(row => ({ id: id(next++), created_at: '2026-12-24T00:00:00Z', ...row })); tables[table].push(...rows); }
+          if (method === 'POST') { rows = (Array.isArray(body) ? body : [body]).map(row => ({ id: id(next++), created_at: '2026-12-24T00:00:00Z', ...(['flight_segments','lodging_stays','transport_segments','wallet_items','booking_private_details'].includes(table) ? { version: 1 } : {}), ...row })); tables[table].push(...rows); }
           if (method === 'PATCH') rows.forEach(row => Object.assign(row, body));
           if (method === 'DELETE') tables[table] = tables[table].filter(row => !rows.includes(row));
           if (!req.headers().prefer?.includes('return=representation')) { await route.fulfill({ status: 204 }); return; }

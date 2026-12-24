@@ -1,0 +1,50 @@
+import { supabase } from '@/lib/supabase/client';
+import type { Flight, Stay, Transport, Wallet, PrivateDetails, TravelData, RefType } from './types';
+export const travelEnabled = process.env.NEXT_PUBLIC_FEATURE_TRAVEL_BOOKINGS === '1';
+export const conflictMessage = '資料已被他人更新，請重新整理';
+export type TravelTables = { flight_segments: Flight; lodging_stays: Stay; transport_segments: Transport; wallet_items: Wallet; booking_private_details: PrivateDetails };
+export type TravelTable = keyof TravelTables;
+type Input<T> = Omit<T, 'id' | 'version'>;
+function enabled() { if (!travelEnabled) throw new Error('旅行票夾尚未啟用'); }
+async function rows<T>(table: string, tripId: string): Promise<T[]> {
+  const {data,error}=await supabase.from(table).select('*').eq('trip_id',tripId);
+  if(error) throw new Error(error.message); return data as T[];
+}
+export const travelApi = {
+  async list(tripId: string): Promise<TravelData> {
+    enabled();
+    const [flights,stays,transports,wallet,preparation]=await Promise.all([
+      rows<Flight>('flight_segments',tripId),rows<Stay>('lodging_stays',tripId),rows<Transport>('transport_segments',tripId),rows<Wallet>('wallet_items',tripId),rows<TravelData['preparation'][number]>('travel_preparation_status',tripId),
+    ]);
+    async function links<T>(table: string, column: string, ids: string[]): Promise<T[]> {
+      if(!ids.length) return [];
+      const {data,error}=await supabase.from(table).select('*').in(column,ids);
+      if(error) throw new Error(error.message); return data as T[];
+    }
+    const [passengers,guests,holders]=await Promise.all([
+      links<TravelData['passengers'][number]>('flight_segment_passengers','segment_id',flights.map(f=>f.id)),
+      links<TravelData['guests'][number]>('lodging_stay_members','stay_id',stays.map(s=>s.id)),
+      links<TravelData['holders'][number]>('wallet_item_holders','wallet_item_id',wallet.map(w=>w.id)),
+    ]);
+    return {flights,stays,transports,wallet,passengers,guests,holders,preparation};
+  },
+  async create<K extends TravelTable>(table: K, input: Input<TravelTables[K]>): Promise<TravelTables[K]> {
+    enabled(); const {data,error}=await supabase.from(table).insert(input).select('*').single();
+    if(error) throw new Error(error.message); return data as TravelTables[K];
+  },
+  async update<K extends TravelTable>(table: K, id: string, version: number, input: Partial<Input<TravelTables[K]>>): Promise<TravelTables[K]> {
+    enabled(); const {data,error}=await supabase.from(table).update({...input,version:version+1}).eq('id',id).eq('version',version).select('*');
+    if(error) throw new Error(error.message);
+    if(data.length!==1) throw new Error(conflictMessage); return data[0] as TravelTables[K];
+  },
+  async addMembers(kind: 'flight'|'stay'|'wallet', id: string, memberIds: string[]) {
+    enabled(); if(!memberIds.length) return;
+    const [table,key]=kind==='flight'?['flight_segment_passengers','segment_id']:kind==='stay'?['lodging_stay_members','stay_id']:['wallet_item_holders','wallet_item_id'];
+    const {error}=await supabase.from(table).upsert(memberIds.map(member_id=>({[key]:id,member_id})), {onConflict:`${key},member_id`,ignoreDuplicates:true});
+    if(error) throw new Error(error.message);
+  },
+  async privateDetails(kind: RefType, id: string): Promise<PrivateDetails[]> {
+    enabled(); const {data,error}=await supabase.from('booking_private_details').select('*').eq('ref_type',kind).eq('ref_id',id);
+    if(error) throw new Error(error.message); return data as PrivateDetails[];
+  },
+};

@@ -1,0 +1,16 @@
+import { fromDecimal, currencyExponents, type Currency } from '../../lib/domain/money.ts';
+export function bookingPrice(amount: string, currency: string): { price_minor: number | null; currency: Currency | null } {
+ if (!amount.trim()) return {price_minor:null,currency:null};
+ if (!Object.hasOwn(currencyExponents,currency)) throw new Error('請選擇有效幣別');
+ let parsed;
+ try { parsed=fromDecimal(amount.trim(),currency as Currency); } catch { throw new Error('原幣金額或小數位數不正確'); }
+ const minor=Number(parsed.amountMinor);
+ if (!Number.isSafeInteger(minor)||minor<0) throw new Error('金額須為有效的非負原幣金額');
+ return {price_minor:minor,currency:parsed.currency};
+}
+export function decimalPrice(minor: number | null | undefined,currency: string | null | undefined): string {
+ if(minor==null||!currency||!Object.hasOwn(currencyExponents,currency))return '';
+ const exponent=currencyExponents[currency as Currency];
+ const digits=String(minor).padStart(exponent+1,'0');
+ return exponent?`${digits.slice(0,-exponent)}.${digits.slice(-exponent)}`:digits;
+}

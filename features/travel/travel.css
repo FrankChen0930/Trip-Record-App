@@ -1,0 +1,3 @@
+.travel-page { max-width: 760px; margin: auto; padding: 24px 16px calc(110px + env(safe-area-inset-bottom)); color: var(--color-ink); }
+.travel-select { width: 100%; min-height: 38px; padding: 6px 10px; background: var(--color-surface); color: var(--color-ink); border: .5px solid var(--color-border-hairline); border-radius: var(--radius-control); }
+.travel-page p, [data-testid="travel-today"] p { overflow-wrap: anywhere; }

@@ -1,5 +1,5 @@
 /** DRAFT — NOT RECONCILED WITH PRODUCTION SCHEMA. Spec §5 contracts, no document access authorization. */
-import { durationMinutes, nights } from './time.ts';
+import { durationMinutes, nights, toEpoch } from './time.ts';
 import type { LocalDateTime } from './time.ts';
 import type { Money } from './money.ts';
 export interface FlightSegment { id: string; airline: string; flightNumber: string; journey: 'outbound' | 'return' | 'multi_leg' | 'connection'; departure: LocalDateTime; arrival: LocalDateTime; departureAirport: string; arrivalAirport: string; departureTerminal?: string; arrivalTerminal?: string; cabin?: string; memberIds: readonly string[]; website?: string; checkInUrl?: string; note?: string }
@@ -21,3 +21,16 @@ export function transportSummary(legs: readonly TransportLeg[]) {
   return { minutes: durations.some(n => n === undefined) ? null : durations.reduce<number>((sum, n) => sum + n!, 0), transfers: legs.filter(l => l.mode === 'transfer').length, verified: legs.every(l => l.timing === 'timetable' && !!l.verifiedOn) };
 }
 export function offlineDefault(choice: Omit<OfflineChoice, 'selected' | 'state'>): OfflineChoice { return { ...choice, selected: !choice.sensitive && choice.kind !== 'album', state: 'not_downloaded' }; }
+
+/** Report only: a short connection never moves a fixed flight or the itinerary. */
+export function connectionHints(departure: LocalDateTime, arrival: LocalDateTime, nextDeparture?: LocalDateTime, minimumMinutes=90): string[] {
+  durationMinutes(departure,arrival);
+  const hints: string[]=[];
+  if (arrival.date!==departure.date) hints.push('跨日抵達');
+  if (nextDeparture) {
+    const connection=(toEpoch(nextDeparture)-toEpoch(arrival))/60000;
+    if (connection<0) hints.push('航段時間重疊');
+    else if (connection<minimumMinutes) hints.push(`轉乘僅 ${connection} 分鐘，請確認緩衝時間`);
+  }
+  return hints;
+}

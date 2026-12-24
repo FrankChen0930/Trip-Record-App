@@ -46,7 +46,7 @@ export async function runIsolated(args, { root = process.cwd(), appEnv = 'develo
     assertNoEnvFiles(workspace.directory);
     console.log(`Isolated ${appEnv} workspace: ${workspace.directory}`);
     // Playwright owns and kills the entire E2E process group, including SIGKILL.
-    const grouped = process.platform !== 'win32' && purpose !== 'e2e';
+    const grouped = process.platform !== 'win32' && !['e2e', 'e2e-travel'].includes(purpose);
     child = spawn(args[0], args.slice(1), { cwd: workspace.directory, env, stdio: 'inherit', detached: grouped });
     if (child.pid) workspace.registerChild(grouped ? -child.pid : child.pid);
     const stop = (signal = 'SIGTERM') => {

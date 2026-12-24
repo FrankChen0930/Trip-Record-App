@@ -10,8 +10,8 @@ const patchNextConfig = directory => {
   const source = readFileSync(configPath, 'utf8');
   if (!source.includes('export default nextConfig;')) throw new Error('Unexpected next.config.ts shape; update the e2e patch');
   writeFileSync(configPath, source.replace('export default nextConfig;',
-    'export default { ...nextConfig, devIndicators: false, agentRules: false, experimental: { ...nextConfig.experimental, agentUpgrade: false, reactDebugChannel: false } };'));
+    `export default { ...nextConfig, env: { ...nextConfig.env, NEXT_PUBLIC_FEATURE_TRAVEL_BOOKINGS: '${process.argv[3] === '--travel' ? '1' : '0'}' }, devIndicators: false, agentRules: false, experimental: { ...nextConfig.experimental, agentUpgrade: false, reactDebugChannel: false } };`));
 };
 process.exitCode = await runIsolated([
   process.execPath, 'node_modules/next/dist/bin/next', 'dev', '--webpack', '--hostname', '127.0.0.1', '--port', port,
-], { appEnv: 'test', purpose: 'e2e', prepare: patchNextConfig });
+], { appEnv: 'test', purpose: process.argv[3] === '--travel' ? 'e2e-travel' : 'e2e', prepare: patchNextConfig });

@@ -6,6 +6,9 @@ if (!Number.isInteger(port) || port < 1) throw new Error('Invalid isolated test 
 process.env.TRIP_E2E_PORT = String(port);
 process.env.LD_LIBRARY_PATH = '/home/frank/.local/share/trip-record-pwlibs/root/usr/lib/x86_64-linux-gnu';
 const local = process.env.E2E_LAYER === 'local';
+const travelPort = Number(process.env.TRIP_TRAVEL_E2E_PORT ?? execFileSync(process.execPath, ['-e', "const s=require('node:net').createServer();s.listen(0,'127.0.0.1',()=>{process.stdout.write(String(s.address().port));s.close()})"], { encoding: 'utf8' }).trim());
+if (!Number.isInteger(travelPort) || travelPort < 1 || travelPort > 65535 || travelPort === port) throw new Error('Invalid isolated travel test port');
+process.env.TRIP_TRAVEL_E2E_PORT = String(travelPort);
 export default defineConfig({
   testDir: local ? './tests/e2e-local' : './tests/e2e',
   fullyParallel: false, workers: 1, retries: 0, timeout: 45_000,
@@ -18,8 +21,11 @@ export default defineConfig({
     { name: 'mobile-pixel', use: { ...devices['Pixel 7'], defaultBrowserType: 'chromium' } },
     { name: 'mobile-iphone', use: { ...devices['iPhone 14'], defaultBrowserType: 'chromium' } },
   ],
-  webServer: local ? undefined : {
+  webServer: local ? undefined : [{
     command: `node scripts/dev/start-e2e-server.mjs ${port}`, url: `http://127.0.0.1:${port}`,
     reuseExistingServer: false, timeout: 180_000,
-  },
+  }, {
+    command: `node scripts/dev/start-e2e-server.mjs ${travelPort} --travel`, url: `http://127.0.0.1:${travelPort}`,
+    reuseExistingServer: false, timeout: 180_000,
+  }],
 });
