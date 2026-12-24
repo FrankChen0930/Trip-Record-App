@@ -1,0 +1,43 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtemp,mkdir,writeFile,readFile,rm,utimes,symlink} from 'node:fs/promises';
+import {join} from 'node:path';
+import {tmpdir} from 'node:os';
+import {createHash} from 'node:crypto';
+import {cleanupPlan} from './cleanup-plan.mjs';
+import {offsiteList} from './offsite-list.mjs';
+const hash=(s:string)=>createHash('sha256').update(s).digest('hex');
+test('cleanup only proposes old matching staging with intact encrypted counterpart; offsite excludes plaintext',async()=> {
+  const root=await mkdtemp(join(tmpdir(),'maintenance-demo-'));
+  try {
+    const run=join(root,'media','demo-run'),stage=join(run,'r2-objects'),archive=join(run,'r2-encrypted');
+    await mkdir(stage,{recursive:true,mode:0o700});await mkdir(archive,{mode:0o700});
+    const put=async(path:string,text:string)=>writeFile(path,text,{mode:0o600});
+    await put(join(stage,'demo.jpg'),'demo');
+    await put(join(archive,'chunk-000001.tar.gpg'),'fake encrypted');
+    await put(join(archive,'SHA256SUMS'),`${hash('fake encrypted')}  chunk-000001.tar.gpg\n`);
+    await put(join(archive,'archive-manifest.json'),JSON.stringify({version:1,chunks:[{name:'chunk-000001',objects:[{key:'demo.jpg',size:4,sha256:hash('demo')}]}]}));
+    await put(join(archive,'archive-summary.json'),JSON.stringify({chunks:1,count:1,bytes:4}));
+    await put(join(run,'r2-inventory.json'),'{}');
+    await put(join(run,'plaintext.sql'),'private synthetic plaintext');
+    const old=new Date('2026-01-01T00:00:00Z');await utimes(stage,old,old);await utimes(join(stage,'demo.jpg'),old,old);
+    const opts={days:7,now:new Date('2026-12-25T00:00:00Z')};
+    const plan=await cleanupPlan(root,opts);
+    assert.equal(plan.directories,1);assert.equal(plan.bytes,4);
+    assert.ok(plan.commands[0].includes('--remove-staging'));
+    assert.ok(plan.commands[0].includes('media-archive.sh verify'));
+    assert.equal(await readFile(join(stage,'demo.jpg'),'utf8'),'demo');
+    const files=await offsiteList(root);
+    assert.ok(files.files.some((f:string)=>f.endsWith('.gpg')));
+    assert.ok(files.files.some((f:string)=>f.endsWith('SHA256SUMS')));
+    assert.ok(files.files.some((f:string)=>f.endsWith('r2-inventory.json')));
+    assert.ok(files.files.every((f:string)=>!f.includes('r2-objects')&&!f.endsWith('.sql')));
+    await put(join(stage,'demo.jpg'),'edit');await utimes(join(stage,'demo.jpg'),old,old);
+    assert.equal((await cleanupPlan(root,opts)).directories,0);
+    await put(join(archive,'chunk-000001.tar.gpg'),'corrupted');
+    await assert.rejects(offsiteList(root));
+    assert.equal((await cleanupPlan(root,opts)).directories,0);
+    await symlink(stage,join(run,'storage-objects'));
+    await assert.rejects(offsiteList(root));
+  } finally {await rm(root,{recursive:true,force:true});}
+});

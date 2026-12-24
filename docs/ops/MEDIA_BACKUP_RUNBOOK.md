@@ -172,33 +172,122 @@ role key from config **after** the downloads finish. Encryption and local reconc
 need no service role key. Do not enable Data API to resolve a Storage access failure.
 No cloud integration in this runbook has been executed by the implementation worker.
 
-## Reconcile against the already verified DB backup
+## Reconcile against the already verified DB backup（A3，本機一次性）
 
-Choose the existing **successful** directory privately; do not choose a failed/partial
-one. Replace the placeholder in your terminal only. No DB connection is made.
+只讀 owner 已驗證成功的新 primary dump（2026-12-24T18:38Z），不連 DB、R2
+或 Supabase，不需要公開網址、憑證或 service-role key。Data API／R2 Public
+Development URL 保持 disabled。下列路徑只在 owner 私人 terminal 填入，不貼回對話。
+不再傳 `--config`；使用明確的非秘密 `--backup-root`。
 
 ```bash
-DB_SET="$HOME/trip-record-backups/database/<successful-timestamp>"
-bash scripts/backup/reconcile.sh --config "$CONFIG" --dump-dir "$DB_SET" \
-  --kind r2 --manifest "$RUN/r2-inventory.json" --target "$RUN" \
-  --report reconcile-r2.json
-bash scripts/backup/reconcile.sh --config "$CONFIG" --dump-dir "$DB_SET" \
-  --kind storage --manifest "$RUN/covers/storage-inventory.json" --target "$RUN/covers" \
-  --report reconcile-storage.json
+BACKUP_ROOT="$HOME/trip-record-backups"
+DB_SET="$HOME/trip-record-backups/database/<DB_DIR>"
+INVENTORY="$HOME/trip-record-backups/r2/inventory-<INVENTORY_DIR>"
+REPORT_DIR="$BACKUP_ROOT/reconcile/<REPORT_DIR>"
+install -d -m 700 "$REPORT_DIR"
+# 舊 JSONL 沒有 bucket metadata；從 owner 既有紀錄填入，工具不讀雲端憑證。
+BUCKET='<R2_BUCKET>'
+# 先驗 inputs、700/600 權限、checksum、本機工具與雙磁碟 50 GiB reserve；不問密語。
+bash scripts/backup/reconcile.sh --backup-root "$BACKUP_ROOT" --dump-dir "$DB_SET" \
+  --kind r2 --manifest "$INVENTORY" --bucket "$BUCKET" \
+  --db-snapshot-time '2026-12-24T18:38:00Z' \
+  --target "$REPORT_DIR" --report reconcile-r2.json --dry-run
+# owner 的 one-shot reconciliation：相同參數，移除 --dry-run。
+bash scripts/backup/reconcile.sh --backup-root "$BACKUP_ROOT" --dump-dir "$DB_SET" \
+  --kind r2 --manifest "$INVENTORY" --bucket "$BUCKET" \
+  --db-snapshot-time '2026-12-24T18:38:00Z' \
+  --target "$REPORT_DIR" --report reconcile-r2.json
 ```
 
-Each prompts for the **dump's** passphrase, which may differ from the media secret.
-Checksum → decrypt → pg_restore data-only selected table → COPY parser stays in a
-pipe; plaintext SQL never lands on disk. Expected output is counts only. Nonzero
-missing/orphan/duplicate values require review, including snapshot timing and
-external links; they do not justify deletion or generating missing content. Report
-creation refuses to overwrite: omit `--report` to repeat a console-only check.
+第二支指令要求互動 TTY，隱藏輸入 **DB dump 的 GPG 密語**（可與媒體密語不同）。
+SHA256 → GPG decrypt → `pg_restore --data-only --table=trip_photos` → COPY parser
+全部走 pipe，沒有明文 SQL staging。只處理 dump 中實際出現並通過欄名檢查的欄位。
+Production `trip_photos`／`trips` 指紋為 DIFF；逐欄 catalog **尚未驗證**，工具不推測
+額外欄位，缺少 `id,trip_id,url,storage_path,is_storage` 時停止，不當成零筆資料。
 
-Stop on checksum/decrypt/parser errors, disk refusal or changed remote objects. Keep
-all existing dumps, partial directories and current staging. Copy only verified
-ciphertext, required private manifests and independent checksum records to an
-owner-chosen offline destination; do not publish private manifests. Restore uploads
-and media playback validation remain separate owner work.
+`--manifest` 也接受媒體流程的
+`~/trip-record-backups/media/<MEDIA_DIR>/r2-inventory.json`。舊版 normalized JSON
+沒有時間時，須另傳 `--inventory-snapshot-time '<ISO_TIME_FROM_OWNER_RECORD>'`；
+不可用物件 lastModified 或檔案 mtime 替代。舊 JSONL 使用私人 `summary.json` 的
+`generatedAt`（盤點完成時間），標示 `inventory_time_source=inventory_completion`。
+新版 inventory 記錄 provider、bucket、盤點開始 `snapshotTime`。舊 JSONL 的 bucket
+標示 `bucket_verification=owner_attested`；新版由 manifest 核對。metadata 與 `--bucket`
+不符、物件混 bucket/provider、重複 key、數量或 bytes 不符均拒絕。
+
+無 `--legacy-origin` 時，任何 HTTPS URL 的原始 path 解碼後通過 hotfix 共用安全函式
+即可作候選引用；先檢查 raw path，避免 URL parser 抹掉 traversal。可加
+`--legacy-origin 'https://<FORMER_PUBLIC_ORIGIN>'` 限制候選 R2 URL 的來源；不需要啟用
+舊公開入口。來源只按 `legacy_origins.r2_dev_like/configured/supabase_storage/other_external`
+彙總，不列 hostnames、URLs、keys 或 row ids。任意安全外部 URL 可能是假候選，須由
+owner 檢查私人報告，不代表已確認 R2 所有權。
+
+Console 僅彙總 JSON，重點欄位：
+
+| 欄位 | 解讀 |
+|---|---|
+| `unsafe_references` | key／URL path 有 traversal、反斜線、絕對路徑、query/hash 等不安全內容；不當成可簽名 key |
+| `trip_prefix_mismatch` | key 含 `trips/<trip_id>/...` 旅程前綴，但與該 row 的 trip_id 不符 |
+| `trip_prefix_status` / `trip_prefix_not_applicable` | legacy key 無該 scheme 時標示 not_applicable；缺 trip_id 為 unverified，不猜測 |
+| `shared_references` | 同 provider/bucket/key 被多筆 row 引用的 key 數，含同旅程與跨旅程 |
+| `duplicate_references` | 各旅程內超過第一筆的重複引用數；沒有 trip_id 不臆測重複 |
+| `missing_originals` / `missing_thumbnails` | R2 唯一候選原檔／可推導圖片縮圖不在 inventory 的 key 數；影片不推導縮圖 |
+| `orphan_objects` / `orphan_thumbnails` | 本次快照無引用的 R2 原檔（含 video／其他）與縮圖；不得據此刪除 |
+| `video_references` / `video_objects` / `missing_videos` / `orphan_videos` | 影片 row 引用／inventory 物件／遺失 row／無引用物件數 |
+| `is_storage_rows` / `supabase_storage_rows` | flag 原始筆數／flag 且 URL 映射到 Supabase Storage 的筆數；歷史 flag 亦可能指 R2 |
+| `storage_rows_with_object` / `storage_missing_originals` | 提供 Storage inventory 且 bucket 相符後核對的 row 數 |
+| `storage_unchecked_rows` / `storage_bucket_mismatch` / `storage_path_mismatch` | 未核對、inventory bucket 不符、URL key 與 storage_path 不符，需人工覆核 |
+| `rows_with_object` / `rows_missing_object` | R2 row 計數；包含重複引用，與唯一 key 數不同 |
+| `db_snapshot_time` / `inventory_snapshot_time` / `skew_seconds` | 兩份快照時間與絕對時間差（秒） |
+
+歷史 R2 inventory 約 17:18Z、DB 約 18:38Z，預期約 **4,800 秒／80 分鐘** skew；
+以 manifest 與 owner 的精確時間為準。期間新增／刪除會造成少量 missing／orphan，
+不能只憑計數宣告 PASS/FAIL，也不能宣稱這些差異全由 skew 解釋。零差異不證明還原、
+權限或播放成功。失敗 exit code 表示格式、權限、checksum、工具或執行錯誤。
+
+可省略 `--report` 只看彙總。指定報告時，既有 `--target` 必須為 BACKUP_ROOT 內的
+700 子目錄，每層禁止 symlink；報告 600、不覆寫。私人報告包含 row ids／keys，
+只留本機供追查，勿印出或分享。不要把 report 放到 Git。
+
+若有本機 Supabase Storage inventory，加上以下選項核對照片 URL 對應 bucket；
+Storage inventory 也必須有時間，舊版可補 owner 的明確紀錄：
+
+```bash
+# 加到上述 r2 reconciliation 命令（不需要 service-role key）：
+# --storage-manifest "$BACKUP_ROOT/media/<MEDIA_DIR>/storage-inventory.json" \
+# --storage-snapshot-time '<STORAGE_INVENTORY_ISO_TIME>'
+```
+
+獨立封面盤點可將 `--kind storage --manifest <PRIVATE_STORAGE_INVENTORY>` 搭配
+`--bucket trip-covers`、DB 時間與 inventory 時間，報告名改成 `reconcile-storage.json`。
+封面使用 `trips.id/cover_url`，照片使用 `trip_photos`，均不修改資料。
+
+## A4：plaintext staging cleanup 預演與 off-site 清單
+
+```bash
+node scripts/backup/cleanup-plan.mjs --backup-root "$BACKUP_ROOT" --config "$CONFIG" --days 7 --dry-run
+node scripts/backup/offsite-list.mjs --backup-root "$BACKUP_ROOT" \
+  --output "$REPORT_DIR/offsite-files.json" --dry-run
+node scripts/backup/offsite-list.mjs --backup-root "$BACKUP_ROOT" \
+  --output "$REPORT_DIR/offsite-files.json"
+```
+
+Cleanup **永不刪除**，不讀密語。只提議超過 N 天（含目錄內檔案最新 mtime）、與
+同 run 的加密 archive manifest 逐原檔 size/SHA256 相符，而且 ciphertext checksums
+全部正確的 `r2-objects`／`storage-objects`。不完整、變動、多出檔案、無相符加密副本
+皆保留並累計 `review_required`。輸出 `directories/files/bytes/commands`；commands
+是 owner 日後人工執行的既有 `media-archive.sh verify ... --remove-staging` 完整命令，
+`--config` 只用來填入命令，不會讀取設定；省略時使用預設私人設定路徑。人工命令仍會要求 TTY 密語、重驗
+解密 listing 與 staging，全部通過才刪明文。Cleanup 的 checksum 比對本身不等於
+解密／還原驗證；先確認離站副本可還原。保留所有舊／failed／partial DB dumps。
+
+Off-site generator 只寫 600 私人清單、console 只列數量，不執行複製或網路操作。
+列出完整且 ciphertext checksums 相符的 DB `public.dump.gpg`／媒體 chunks、
+`SHA256SUMS`、必要 archive manifests／summary／file lists、同 run inventory，另含
+唯讀 inventory run 的 `manifest.jsonl`／`summary.json`。缺少 checksums／未完成集合
+不作為可複製 encrypted set；既有 checksum 損壞則停止。清單不含明文照片、影片、SQL、
+.env、設定、憑證或 receipts。Manifest／lists 本身是**私人未加密 metadata**，可含 keys；
+離站應放在 owner 控管的加密媒體／容器內，不公開上傳。這份清單不涵蓋 Auth export、
+provider 設定或密語保管，也不證明離站複製已完成。
 
 ## New public DB backup, only if needed
 

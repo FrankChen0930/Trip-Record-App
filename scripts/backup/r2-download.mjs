@@ -1,23 +1,46 @@
 import { GetObjectCommand, ListObjectsV2Command } from '@aws-sdk/client-s3';
 import { readFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, dirname } from 'node:path';
 import { cli, configure, dryRun, entry, required, writeJson, refuse, assertPrivate, guardedBudget, numberOption } from './common.mjs';
 import { downloadObjects, inventory, validateInventory } from './objects.mjs';
 import { connectR2 } from './r2-credentials.mjs';
 
 export async function readR2Manifest(path, bucket) {
-  let text;
-  text = await readFile(path,'utf8');
-  try {
-    if (text.trimStart().startsWith('{') && !text.trimStart().startsWith('{"key"')) {
-      const parsed = JSON.parse(text);
-      if (parsed.objects) return validateInventory(parsed,'r2',bucket??parsed.bucket);
-    }
-  } catch { /* JSONL is parsed below. */ }
-  try { return inventory(text.split('\n').filter(line=>line.trim()).map(line=>JSON.parse(line)),'r2',bucket); }
+  const text=await readFile(path,'utf8');
+  let parsed;
+  try { parsed=JSON.parse(text); } catch { /* Multi-row JSONL below. */ }
+  if(parsed?.objects) {
+    for(const object of parsed.objects) if((object.bucket && object.bucket!==parsed.bucket)||(object.provider && object.provider!=='r2')) refuse('Mixed inventory provider/buckets');
+    const result=validateInventory(parsed,'r2',bucket??parsed.bucket);
+    if(parsed.snapshotTime) return {...result,snapshotTime:parsed.snapshotTime,timeSource:parsed.timeSource??'manifest'};
+    return result;
+  }
+  let objects;
+  try { objects=text.split('\n').filter(line=>line.trim()).map(line=>JSON.parse(line)); }
   catch { refuse('Invalid inventory (details suppressed)'); }
+  let summary;
+  try { summary=await readFile(join(dirname(path),'summary.json'),'utf8'); }
+  catch(e) { if(e.code!=='ENOENT') throw e; }
+  if(summary) {
+    await assertPrivate(join(dirname(path),'summary.json'));
+    summary=JSON.parse(summary);
+    if(summary.readOnly!==true || (summary.provider && summary.provider!=='r2') || (bucket && summary.bucket && summary.bucket!==bucket)) refuse('Inventory provider/bucket mismatch');
+    bucket??=summary.bucket;
+  }
+  for(const object of objects) if((object.bucket && object.bucket!==bucket)||(object.provider && object.provider!=='r2')) refuse('Mixed inventory provider/buckets');
+  const result=inventory(objects,'r2',bucket);
+  if(summary) {
+    if(summary.summary?.objects!==result.count || summary.summary?.bytes!==result.bytes) refuse('Incomplete inventory totals');
+    const time=summary.snapshotTime??summary.generatedAt;
+    if(time) {
+      if(!Number.isFinite(Date.parse(time))) refuse('Invalid inventory snapshot time');
+      return {...result,snapshotTime:time,timeSource:summary.snapshotTime?'manifest':'inventory_completion'};
+    }
+  }
+  return result;
 }
 export async function listR2(client, bucket) {
+  const snapshotTime=new Date().toISOString();
   const objects=[]; let token;
   do {
     const page=await client.send(new ListObjectsV2Command({Bucket:bucket,ContinuationToken:token,MaxKeys:1000}));
@@ -25,7 +48,7 @@ export async function listR2(client, bucket) {
     if (page.IsTruncated && (!page.NextContinuationToken || page.NextContinuationToken===token)) refuse('Inventory pagination did not progress');
     token=page.IsTruncated?page.NextContinuationToken:undefined;
   } while(token);
-  return inventory(objects,'r2',bucket);
+  return {...inventory(objects,'r2',bucket),snapshotTime,timeSource:'manifest'};
 }
 export async function downloadR2(client,bucket,manifest,args,checkDisk) {
   return downloadObjects(manifest,args,async object=> {
@@ -60,7 +83,7 @@ export async function main() {
     try { await writeJson(path,manifest); }
     catch (e) {
       if (e.code!=='EEXIST') throw e;
-      const old=validateInventory(JSON.parse(await readFile(path,'utf8')),'r2',bucket);
+      const old=await readR2Manifest(path,bucket);
       if (JSON.stringify(old)!==JSON.stringify(manifest)) refuse('Inventory changed; use a fresh backup set');
     }
     await downloadR2(client,bucket,manifest,args);

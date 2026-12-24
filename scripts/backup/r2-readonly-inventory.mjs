@@ -122,6 +122,7 @@ async function main() {
   if (freeBytes <= RESERVE_BYTES) fail(`Windows D: has only ${gib(freeBytes)} free; 50 GiB must stay free.`);
 
   const { client, bucket } = await connectR2(opts.credentials);
+  const snapshotTime = new Date().toISOString();
 
   const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z');
   const dir = await mkdtemp(join(opts.out, `inventory-${stamp}-`));
@@ -173,7 +174,7 @@ async function main() {
   // Class B (Get/Head) 10M/month free; storage 10 GB-month free. Backups do not add stored bytes in R2.
   const operations = { inventoryListCalls: pages, inventorySampleGets: sampling.readable + sampling.failures,
     fullBackupGetsEstimate: objects.length, fullBackupListCallsEstimate: pages };
-  const report = { generatedAt: new Date().toISOString(), readOnly: true, summary, sampling, capacity, operations };
+  const report = { provider:'r2', bucket, snapshotTime, generatedAt: new Date().toISOString(), readOnly: true, summary, sampling, capacity, operations };
   writeFileSync(join(dir, 'summary.json'), `${JSON.stringify(report, null, 2)}\n`, { flag:'wx', mode: 0o600 });
 
   console.log('\n=== 物件統計 ===');
