@@ -5,6 +5,22 @@
 -- individually reviewed before cutover. RESTRICTIVE fences below intersect old policies.
 -- Unlike legacy p2b, authenticated users get NO role/binding/group mutation rights.
 begin;
+-- Reject unreviewed anon/PUBLIC permissive policies by name; never blanket-drop.
+-- Catalog output is identifiers only, not policy expressions or application data.
+do $$ declare unexpected text; begin
+  select string_agg(format('%I.%I:%I',schemaname,tablename,policyname), ', ' order by tablename,policyname)
+    into unexpected from pg_policies
+    where schemaname='public' and permissive='PERMISSIVE'
+      and roles && array['public','anon']::name[]
+      and tablename in ('groups','group_members','trip_members','trips','trip_itinerary','trip_accommodations','trip_photos','trip_member_ticket_status','trip_expenses','trip_bucket_list','trip_memos','trip_journals','wish_places');
+  if unexpected is not null then raise exception 'phase1_unexpected_policies: %',unexpected; end if;
+end $$;
+-- NULL has no trustworthy provenance: it may be an orphaned PRIVATE memo.
+-- No legacy row is assumed shared. Only a separately reviewed creation/history
+-- mapping can promote a legacy row to shared; the default also protects future orphans.
+-- ON DELETE SET NULL is safe because visibility is independent of the author FK.
+alter table public.trip_memos add column visibility text not null default 'private'
+  check (visibility in ('shared','private'));
 create table public.platform_accounts (
   id uuid primary key references auth.users(id), suspended boolean not null default false
 );
@@ -203,10 +219,30 @@ end $$;
 -- prevents unknown legacy permissive policies from re-opening these rows.
 -- Authenticated mutations are deliberately default-denied until typed transactional
 -- server writers have been reconciled, reviewed and exercised on local Supabase.
-do $$ declare t text; begin
+do $$ declare t text; col text; seq record; unexpected text; begin
   foreach t in array array['platform_accounts','groups','group_members','trip_members','trips','trip_participants','invitations','invite_applications','invitation_receipts','audit_logs','maintenance_sessions','mcp_grants','trip_shared_content','private_documents','private_document_grants','phase1_nickname_mapping','trip_itinerary','trip_accommodations','trip_photos','trip_member_ticket_status','trip_expenses','trip_bucket_list','trip_memos','trip_journals','wish_places'] loop
     execute format('alter table public.%I enable row level security',t);
-    execute format('revoke all on public.%I from anon,authenticated',t);
+    execute format('revoke all on public.%I from public,anon,authenticated',t);
+    -- Table REVOKE does not revoke independently granted column privileges.
+    for col in select attname from pg_attribute where attrelid=format('public.%I',t)::regclass and attnum>0 and not attisdropped loop
+      execute format('revoke all (%I) on public.%I from public,anon,authenticated',col,t);
+    end loop;
+    for seq in select n.nspname,c.relname from pg_class c join pg_namespace n on n.oid=c.relnamespace
+      join pg_depend d on d.objid=c.oid and d.classid='pg_class'::regclass
+      where c.relkind='S' and d.refobjid=format('public.%I',t)::regclass and d.deptype in ('a','i') loop
+      execute format('revoke all on sequence %I.%I from public,anon,authenticated',seq.nspname,seq.relname);
+      if has_sequence_privilege('anon',format('%I.%I',seq.nspname,seq.relname),'USAGE,SELECT,UPDATE')
+        or has_sequence_privilege('authenticated',format('%I.%I',seq.nspname,seq.relname),'USAGE,SELECT,UPDATE') then
+        raise exception 'phase1_unexpected_grants: sequence %.% (inherited client privileges)',seq.nspname,seq.relname;
+      end if;
+    end loop;
+    -- Detect inherited ACLs that direct REVOKEs cannot remove. Stop for operator review.
+    select string_agg(r||':'||p,', ') into unexpected
+      from unnest(array['anon','authenticated']) r cross join unnest(array['SELECT','INSERT','UPDATE','DELETE','TRUNCATE','REFERENCES','TRIGGER']) p
+      where has_table_privilege(r,format('public.%I',t),p)
+        or (p in ('SELECT','INSERT','UPDATE','REFERENCES') and has_any_column_privilege(r,format('public.%I',t),p));
+    if unexpected is not null then raise exception 'phase1_unexpected_grants: public.% %',t,unexpected; end if;
+    execute format('create policy phase1_anon_deny on public.%I as restrictive for all to anon using(false) with check(false)',t);
     execute format('grant select on public.%I to authenticated',t);
     execute format('create policy phase1_no_insert on public.%I as restrictive for insert to authenticated with check(false)',t);
     execute format('create policy phase1_no_update on public.%I as restrictive for update to authenticated using(false) with check(false)',t);
@@ -254,7 +290,7 @@ select public.phase1_install_read('trip_photos','media_class=''album'' and (publ
 select public.phase1_install_read('trip_member_ticket_status','false'); -- nickname -> fixed ID + private doc grants first
 select public.phase1_install_read('trip_expenses','public.is_trip_participant(trip_id)');
 select public.phase1_install_read('trip_bucket_list','public.is_trip_participant(trip_id)');
-select public.phase1_install_read('trip_memos','public.is_trip_participant(trip_id) and (member_id is null or public.phase1_owns_member(member_id))');
+select public.phase1_install_read('trip_memos','public.is_trip_participant(trip_id) and (visibility=''shared'' or (visibility=''private'' and public.phase1_owns_member(member_id)))');
 select public.phase1_install_read('trip_journals','public.is_trip_participant(trip_id)');
 select public.phase1_install_read('wish_places','public.is_platform_active() and (public.phase1_owns_member(owner_member_id) or public.phase1_in_group(group_id))');
 drop function public.phase1_install_read(text,text);

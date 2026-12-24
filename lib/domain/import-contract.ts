@@ -20,7 +20,7 @@ export interface ImportRequest { schema_version: '1.0'; request_id: string; mode
 export const resultStatuses = ['added', 'filled', 'skipped', 'pending_review', 'rejected', 'failed'] as const;
 export type ResultStatus = typeof resultStatuses[number];
 export interface ItemResult { client_ref: string; target_id?: string; result: ResultStatus; warnings: string[]; conflict_reasons: string[]; retryable: boolean; undo_eligible: boolean }
-export interface ImportResponse { schema_version: '1.0'; batch_id: string; source: 'json'; status: 'planned' | 'replayed'; at: string; phase: 'preview' | 'apply'; items: ItemResult[]; totals: Record<ResultStatus, number>; input_count: number; planned_write_count: number; applied_count: 0 }
+export interface ImportResponse { schema_version: '1.0'; batch_id: string; source: 'json'; status: 'planned' | 'committed' | 'replayed'; at: string; phase: 'preview' | 'apply'; items: ItemResult[]; totals: Record<ResultStatus, number>; input_count: number; planned_write_count: number; applied_count: number }
 export const importLimits = { rows: 500, bytes: 1048576, text: 10000, depth: 12 } as const;
 export interface ValidationIssue { path: string; reason: string }
 export type ValidationResult = { ok: true; request: ImportRequest } | { ok: false; issues: ValidationIssue[] };
@@ -59,7 +59,7 @@ function checkPayload(payload: Record<string, unknown>, kind: ImportKind, path: 
     } else if (key === 'estimated_cost' || key === 'amount' || key === 'budget') {
       if (!obj(value)) { fail('expected_money'); continue; }
       allowedKeys(value, ['amount_minor', 'currency', 'unit'], at, issues);
-      if (!str(value.currency) || !Object.hasOwn(currencyExponents, value.currency) || typeof value.amount_minor !== 'string' || !/^\d+$/.test(value.amount_minor) || (value.unit !== undefined && !['person', 'item', 'night', 'group'].includes(String(value.unit)))) fail('invalid_money');
+      if (!str(value.currency) || !Object.hasOwn(currencyExponents, value.currency) || typeof value.amount_minor !== 'string' || !/^\d+$/.test(value.amount_minor) || (value.unit !== undefined && !['person', 'item', 'night', 'person_night', 'group'].includes(String(value.unit)))) fail('invalid_money');
     } else if (key === 'map_ids') {
       if (!obj(value)) fail('expected_map_ids');
       else { allowedKeys(value, ['google', 'naver', 'kakao', 'osm'], at, issues); if (Object.values(value).some(v => !str(v))) fail('invalid_map_id'); }
@@ -205,19 +205,38 @@ export function planMerge(payload: Payload, places: readonly MatchPlace[]): Merg
 }
 export interface ImportPermission {
   actorMemberId: string; canWrite: boolean; allowedTargets: readonly ImportTarget[];
+  /** Trusted current ownership/write resolution, scoped to the exact top-level target. */
+  scopes: readonly { target: ImportTarget; listIds: readonly string[]; planIds: readonly string[]; memberIds: readonly string[] }[];
   /** Separate explicit authorization for writing public/shared objective fields. */
   canFillSharedPlaces: boolean; allowPersonalPreferences: boolean; requireBatchConfirmation?: boolean; atomicBatch?: boolean;
 }
-export interface PreviewBinding { actorMemberId: string; target: ImportTarget; contentDigest: string; expectedVersion: string; expectedPlaces: readonly MatchPlace[]; confirmed: boolean }
-export interface PriorImport { actorMemberId: string; target: ImportTarget; requestId: string; contentDigest: string; key: string; response: ImportResponse }
+export interface PreviewBinding { resolvedTargets: readonly ResolvedTarget[]; actorMemberId: string; target: ImportTarget; contentDigest: string; expectedVersion: string; expectedPlaces: readonly MatchPlace[]; confirmed: boolean }
+export interface PriorImport { stage: 'preview' | 'planned' | 'committed'; actorMemberId: string; target: ImportTarget; requestId: string; contentDigest: string; key: string; response: ImportResponse }
 export interface WriteOperation { clientRef: string; kind: ImportKind; action: 'add' | 'fill' | 'link'; targetId?: string; payload: Payload; sources: ImportSource[] }
 export interface PlannedImport { response: ImportResponse; operations: WriteOperation[]; previewOperations: WriteOperation[]; receipt: PriorImport }
 export function contentDigest(request: ImportRequest): string { return hash(request); }
 export function idempotencyKey(actorMemberId: string, request: ImportRequest): string { return hash([actorMemberId, request.target, request.request_id, contentDigest(request)]); }
 function authorized(permission: ImportPermission, target: ImportTarget): boolean { return !!permission.actorMemberId && permission.canWrite && permission.allowedTargets.some(t => t.type === target.type && t.id === target.id); }
+export interface ResolvedTarget { clientRef: string; field: string; id: string; scope: ImportTarget }
+function resolveNested(request: ImportRequest, permission: ImportPermission): { targets: ResolvedTarget[]; denied: Map<string, string[]> } {
+  const scope = permission.scopes.find(s => canonical(s.target) === canonical(request.target));
+  const targets: ResolvedTarget[] = [], denied = new Map<string, string[]>();
+  // All external mutable references in schema v1. place_ref/item_ref are batch-local
+  // dependencies validated above; map_ids identify public objective places, not containers.
+  const fields = { list_ids: scope?.listIds ?? [], plan_id: scope?.planIds ?? [], participants: scope?.memberIds ?? [], member_id: scope?.memberIds ?? [] };
+  for (const item of request.items) for (const [field, allowed] of Object.entries(fields)) {
+    const raw = item.payload[field];
+    for (const value of raw === undefined ? [] : Array.isArray(raw) ? raw : [raw]) {
+      const id = String(value);
+      if (!allowed.includes(id)) denied.set(item.client_ref, [...(denied.get(item.client_ref) ?? []), `unauthorized_nested_target:${field}:${id}`]);
+      else targets.push({ clientRef: item.client_ref, field, id, scope: { ...request.target } });
+    }
+  }
+  return { targets, denied };
+}
 export function makePreview(request: ImportRequest, permission: ImportPermission, version: string, places: readonly MatchPlace[] = []): PreviewBinding {
   if (!authorized(permission, request.target)) throw new Error('Permission denied');
-  return { actorMemberId: permission.actorMemberId, target: { ...request.target }, contentDigest: contentDigest(request), expectedVersion: version, expectedPlaces: structuredClone(places), confirmed: false };
+  return { resolvedTargets: resolveNested(request, permission).targets, actorMemberId: permission.actorMemberId, target: { ...request.target }, contentDigest: contentDigest(request), expectedVersion: version, expectedPlaces: structuredClone(places), confirmed: false };
 }
 export function resolveTarget(matches: readonly ImportTarget[]): ImportTarget {
   if (matches.length !== 1 || !matches[0].id) throw new Error('Ambiguous or missing target');
@@ -237,20 +256,27 @@ export function planImport(request: ImportRequest, permission: ImportPermission,
   }
   if (!authorized(permission, request.target)) throw new Error('Permission denied'); // Rechecked even for replay.
   const digest = contentDigest(request), key = idempotencyKey(permission.actorMemberId, request);
-  const prior = options.prior?.find(p => p.actorMemberId === permission.actorMemberId && canonical(p.target) === canonical(request.target) && p.requestId === request.request_id);
+  const history = options.prior?.filter(p => p.actorMemberId === permission.actorMemberId && canonical(p.target) === canonical(request.target) && p.requestId === request.request_id) ?? [];
+  if (history.some(p => p.contentDigest !== digest)) throw new Error('Idempotency content conflict');
+  // History is oldest-to-newest. A preview/planning record never masks a commit.
+  const latestFirst = [...history].reverse();
+  const prior = latestFirst.find(p => p.stage === 'committed') ?? latestFirst[0];
+  const nested = resolveNested(request, permission);
   if (prior) {
     if (prior.contentDigest !== digest) throw new Error('Idempotency content conflict');
     if (request.items.some(i => i.kind === 'preferences') && !permission.allowPersonalPreferences) throw new Error('Permission denied: personal scope revoked');
     if (prior.response.items.some(i => i.result === 'filled') && !permission.canFillSharedPlaces) throw new Error('Permission denied: shared write revoked');
-    return { response: { ...structuredClone(prior.response), status: 'replayed' }, operations: [], previewOperations: [], receipt: structuredClone(prior) };
   }
   const preview = options.preview;
-  const confirmed = !!preview?.confirmed && preview.actorMemberId === permission.actorMemberId && canonical(preview.target) === canonical(request.target) && preview.contentDigest === digest && preview.expectedVersion === options.version && canonical(preview.expectedPlaces) === canonical(options.places ?? []);
+  const confirmed = !!preview?.confirmed && preview.actorMemberId === permission.actorMemberId && canonical(preview.target) === canonical(request.target) && preview.contentDigest === digest && preview.expectedVersion === options.version && canonical(preview.expectedPlaces) === canonical(options.places ?? []) && canonical(preview.resolvedTargets) === canonical(nested.targets) && nested.denied.size === 0;
   if (preview?.confirmed && !confirmed) throw new Error('Preview invalidated; recalculate');
   const operations: WriteOperation[] = [];
   const previewOperations: WriteOperation[] = [];
   const items: ItemResult[] = request.items.map((item, index) => {
     const row: ItemResult = { client_ref: item.client_ref, result: 'added', warnings: [], conflict_reasons: [], retryable: false, undo_eligible: false };
+    if (nested.denied.has(item.client_ref)) { row.result = 'rejected'; row.conflict_reasons.push(...nested.denied.get(item.client_ref)!); return row; }
+    const previous = prior?.stage === 'committed' ? prior.response.items.find(r => r.client_ref === item.client_ref) : undefined;
+    if (previous && !(previous.result === 'failed' && previous.retryable) && !(previous.result === 'pending_review' && confirmed)) return structuredClone(previous);
     if (sensitiveRows.has(index)) { row.result = 'rejected'; row.conflict_reasons.push('sensitive_field_refused'); return row; }
     if (options.failedRefs?.includes(item.client_ref)) { row.result = 'failed'; row.retryable = true; row.conflict_reasons.push('simulated_failure'); return row; }
     if (item.kind === 'preferences' && !permission.allowPersonalPreferences) { row.result = 'rejected'; row.conflict_reasons.push('personal_scope_required'); return row; }
@@ -260,7 +286,7 @@ export function planImport(request: ImportRequest, permission: ImportPermission,
     let payload: Payload = { ...item.payload, ...(item.intent ? { intent: item.intent } : {}) }, action: WriteOperation['action'] = 'add';
     if (['place', 'candidate', 'favorite'].includes(item.kind)) {
       const merge = planMerge(item.payload, options.places ?? []);
-      row.result = merge.result; row.target_id = merge.targetId; row.conflict_reasons.push(...merge.conflicts);
+      row.result = merge.result; if (merge.targetId) row.target_id = merge.targetId; row.conflict_reasons.push(...merge.conflicts);
       if (merge.result === 'pending_review') return row;
       if (merge.result === 'filled' && (!permission.canFillSharedPlaces || item.sources.some(s => s.visibility !== 'public'))) { row.result = 'pending_review'; row.conflict_reasons.push('shared_place_write_required'); return row; }
       if (merge.targetId && item.kind !== 'place') {
@@ -284,7 +310,8 @@ export function planImport(request: ImportRequest, permission: ImportPermission,
   for (const row of items) {
     const group = items.filter(r => permission.atomicBatch || root(r.client_ref) === root(row.client_ref));
     const blockers = group.filter(r => ['pending_review', 'failed', 'rejected'].includes(r.result));
-    if (blockers.length && ['added', 'filled', 'skipped'].includes(row.result)) {
+    const alreadyCommitted = prior?.stage === 'committed' && prior.response.items.some(r => r.client_ref === row.client_ref && ['added', 'filled', 'skipped'].includes(r.result));
+    if (!alreadyCommitted && blockers.length && ['added', 'filled', 'skipped'].includes(row.result)) {
       row.result = blockers.some(b => b.result === 'pending_review') ? 'pending_review' : 'failed';
       row.conflict_reasons.push('atomic_dependency_blocked'); row.retryable = row.result === 'failed'; row.undo_eligible = false;
     }
@@ -292,8 +319,27 @@ export function planImport(request: ImportRequest, permission: ImportPermission,
   const safeOperations = operations.filter(op => items.some(r => r.client_ref === op.clientRef && ['added', 'filled'].includes(r.result)));
   const totals: Record<ResultStatus, number> = { added: 0, filled: 0, skipped: 0, pending_review: 0, rejected: 0, failed: 0 };
   for (const row of items) totals[row.result]++;
-  const response: ImportResponse = { schema_version: '1.0', batch_id: `batch-${key}`, source: 'json', status: 'planned', at: options.now, phase: confirmed || request.mode !== 'preview' ? 'apply' : 'preview', items, totals, input_count: request.items.length, planned_write_count: safeOperations.length, applied_count: 0 };
-  return { response, operations: safeOperations, previewOperations, receipt: { actorMemberId: permission.actorMemberId, target: { ...request.target }, requestId: request.request_id, contentDigest: digest, key, response: structuredClone(response) } };
+  const response: ImportResponse = { schema_version: '1.0', batch_id: `batch-${key}`, source: 'json', status: prior?.stage === 'committed' && !safeOperations.length && canonical(items) === canonical(prior.response.items) ? 'replayed' : 'planned', at: options.now, phase: prior?.stage === 'committed' || confirmed || request.mode !== 'preview' ? 'apply' : 'preview', items, totals, input_count: request.items.length, planned_write_count: safeOperations.length, applied_count: prior?.stage === 'committed' ? prior.response.applied_count : 0 };
+  return { response, operations: safeOperations, previewOperations, receipt: response.status === 'replayed' && prior ? structuredClone(prior) : { stage: response.phase === 'preview' ? 'preview' : 'planned', actorMemberId: permission.actorMemberId, target: { ...request.target }, requestId: request.request_id, contentDigest: digest, key, response: structuredClone(response) } };
+}
+/** Build from actual per-item outcomes inside the trusted writer transaction.
+ * Persist with the writes and a unique (actor,target,requestId) key/CAS BEFORE commit;
+ * expose/trust the committed stage only after transaction success. Planner receipts prove no writes.
+ * Failed retryable rows may be retried; successful and terminal rows remain immutable.
+ */
+export function commitImportReceipt(plan: PlannedImport, outcomes: readonly ItemResult[]): PriorImport {
+  if (plan.receipt.stage === 'preview' || outcomes.length !== plan.response.items.length || new Set(outcomes.map(r => r.client_ref)).size !== outcomes.length) throw new Error('Invalid commit outcomes');
+  const items = plan.response.items.map(row => {
+    const outcome = outcomes.find(r => r.client_ref === row.client_ref);
+    if (!outcome) throw new Error('Missing commit outcome');
+    if (!plan.operations.some(op => op.clientRef === row.client_ref) && canonical(outcome) !== canonical(row)) throw new Error('Outcome without planned operation');
+    if (plan.operations.some(op => op.clientRef === row.client_ref) && !['added', 'filled', 'failed'].includes(outcome.result)) throw new Error('Invalid write outcome');
+    return structuredClone(outcome);
+  });
+  const totals: Record<ResultStatus, number> = { added: 0, filled: 0, skipped: 0, pending_review: 0, rejected: 0, failed: 0 };
+  for (const item of items) totals[item.result]++;
+  const applied = items.filter(r => plan.operations.some(op => op.clientRef === r.client_ref) && ['added', 'filled'].includes(r.result)).length;
+  return { ...structuredClone(plan.receipt), stage: 'committed', response: { ...structuredClone(plan.response), status: 'committed', items, totals, applied_count: plan.response.applied_count + applied } };
 }
 export interface UndoRow { id: string; batchId: string; scheduled: boolean; hasNotes: boolean; referenced: boolean; hasPayment: boolean; changedByOthers: boolean; undone: boolean; fields?: readonly { field: string; before: JsonValue; written: JsonValue; current: JsonValue; locked?: boolean }[] }
 export interface UndoPlan { undoableIds: string[]; protectedRows: { id: string; reasons: string[] }[]; noopIds: string[]; fieldRestores: { id: string; field: string; value: JsonValue }[] }

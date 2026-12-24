@@ -34,7 +34,7 @@ test('B09 actual excludes unconfirmed, transfers, repayments and duplicate payme
 test('B08 B09 estimates use units, participants and unknowns; unselected backup not charged', () => {
   const estimate: Estimate = { id: 'e', category: 'food', unit: 'person', unitPrice: money(6000, 'KRW'), quantity: 2, participants: ['甲', '乙'], selected: true };
   assert.equal(estimateCost(estimate)?.amountMinor, '24000');
-  assert.equal(estimateCost({ ...estimate, unit: 'night' })?.amountMinor, '24000');
+  assert.equal(estimateCost({ ...estimate, unit: 'night' })?.amountMinor, '12000');
   assert.equal(estimateCost({ ...estimate, unit: 'group' })?.amountMinor, '12000');
   assert.equal(estimateCost({ ...estimate, unit: 'item' })?.amountMinor, '12000');
   assert.equal(estimateCost({ ...estimate, quantity: null }), null);
@@ -70,4 +70,19 @@ test('B09 existing expense link avoids duplicate booking and rejects changed pay
   assert.equal(paymentToLedger(linked, deposit, order, 'accept', true).length, 1);
   assert.throws(() => paymentToLedger(linked, { ...deposit, amount: money(40000, 'KRW') }, order, 'accept', true), /conflict/);
   assert.equal(orderPaymentSummary(order, [deposit], linked).paidUnbooked.amountMinor, '0');
+});
+
+test('R2-M2 room nights cost is allocated after total; person_night is explicit', () => {
+  const e: Estimate = { id: 'room', category: 'lodging', unit: 'night', unitPrice: money(100000, 'KRW'), quantity: 4, rooms: 1, participants: ['甲', '乙'], selected: true };
+  assert.deepEqual(estimateCost(e), money(400000, 'KRW'));
+  assert.deepEqual(estimateCost({ ...e, rooms: 2 }), money(800000, 'KRW'));
+  assert.deepEqual(estimateCost({ ...e, unit: 'person_night' }), money(800000, 'KRW'));
+  assert.deepEqual(varianceReport([], [e], [], '甲').find(r => r.category === 'lodging')?.planned, [money(200000, 'KRW')]);
+});
+test('R2-M4 payment event collision requires confirmed expense', () => {
+  const [entry] = paymentToLedger([], deposit, order, 'accept', true);
+  for (const collision of [{ ...entry, kind: 'transfer' as const }, { ...entry, kind: 'repayment' as const }, { ...entry, confirmed: false }]) {
+    assert.throws(() => paymentToLedger([collision], deposit, order, 'accept', true), /Payment event state conflict/);
+  }
+  assert.deepEqual(paymentToLedger([entry], deposit, order, 'accept', true), [entry]);
 });

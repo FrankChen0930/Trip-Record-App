@@ -5,11 +5,13 @@ import type { Money } from './money.ts';
 export const budgetCategories = ['flights', 'lodging', 'food', 'transport', 'tickets', 'shopping', 'other', 'custom'] as const;
 export type BudgetCategory = typeof budgetCategories[number];
 export interface CategoryBudget { category: BudgetCategory; customLabel?: string; scope: 'trip' | 'person'; memberId?: string; amount: Money }
-export interface Estimate { id: string; category: BudgetCategory; customLabel?: string; unit: 'person' | 'item' | 'night' | 'group'; unitPrice: Money | null; quantity: number | null; participants: readonly string[]; selected: boolean; actualExpenseId?: string }
+/** quantity is nights for night/person_night; rooms defaults to one for room-night quotes. */
+export interface Estimate { id: string; category: BudgetCategory; customLabel?: string; unit: 'person' | 'item' | 'night' | 'person_night' | 'group'; rooms?: number; unitPrice: Money | null; quantity: number | null; participants: readonly string[]; selected: boolean; actualExpenseId?: string }
 export function estimateCost(estimate: Estimate): Money | null {
   if (!estimate.selected) return estimate.unitPrice ? money(0, estimate.unitPrice.currency) : null;
   if (estimate.unitPrice === null || estimate.quantity === null) return null;
-  return multiply(estimate.unitPrice, estimate.quantity * (estimate.unit === 'person' || estimate.unit === 'night' ? estimate.participants.length : 1));
+  if (estimate.unit === 'night' && estimate.rooms !== undefined && (!Number.isSafeInteger(estimate.rooms) || estimate.rooms < 1)) throw new Error('Invalid room count');
+  return multiply(estimate.unitPrice, estimate.quantity * (estimate.unit === 'person' || estimate.unit === 'person_night' ? estimate.participants.length : estimate.unit === 'night' ? (estimate.rooms ?? 1) : 1));
 }
 export interface PaymentEvent { id: string; orderId: string; amount: Money; kind: 'deposit' | 'installment' | 'pay_on_site'; status: 'paid' | 'pending'; payerMemberId: string; participantIds: readonly string[]; bookedToLedger: boolean }
 export interface Order { id: string; total: Money; category: BudgetCategory; customLabel?: string }
@@ -21,6 +23,7 @@ export function paymentToLedger(entries: readonly LedgerExpense[], event: Paymen
   if (event.status !== 'paid') throw new Error('Cannot book pending payment');
   const existing = entries.find(entry => entry.paymentEventId === event.id);
   if (existing) {
+    if (!existing.confirmed || existing.kind !== 'expense') throw new Error('Payment event state conflict');
     if (existing.amount.currency !== event.amount.currency || existing.amount.amountMinor !== event.amount.amountMinor || existing.orderId !== order.id) throw new Error('Payment event content conflict');
     return [...entries];
   }

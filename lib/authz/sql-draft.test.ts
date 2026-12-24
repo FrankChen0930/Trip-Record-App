@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { PGlite } from '@electric-sql/pglite';
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
-async function database() {
+async function database(beforeDraft?: (db: PGlite) => Promise<void>) {
   const db = new PGlite();
   try {
     await db.exec(`create schema auth; create table auth.users(id uuid primary key);
@@ -12,6 +12,7 @@ async function database() {
       create role anon; create role authenticated; create role service_role;
       grant usage on schema auth,public to authenticated; grant execute on function auth.uid() to authenticated;`);
     await db.exec(await readFile(new URL('../../supabase/migrations/20261224000000_baseline_inferred.sql', import.meta.url), 'utf8'));
+    await beforeDraft?.(db);
     await db.exec(await readFile(new URL('../../supabase/drafts/phase1/001_permission_model.sql', import.meta.url), 'utf8'));
     await db.exec(`insert into auth.users(id) values ('${id(1)}'),('${id(2)}'),('${id(3)}'),('${id(4)}');
       insert into public.platform_accounts(id) select id from auth.users;
@@ -131,4 +132,74 @@ test('A05 A07 SQL private documents and legacy permissive policies cannot widen 
     await login(db, 2); assert.equal(await count(db, 'private_documents'), 0);
     await login(db, 1); assert.equal(await count(db, 'private_documents'), 1); assert.equal(await count(db, 'trip_members'), 0);
   } finally { await db.close(); }
+});
+
+test('R2-H1 legacy PUBLIC and column grants plus anon policy cannot read members or elevate roles', async () => {
+  const draft = await readFile(new URL('../../supabase/drafts/phase1/001_permission_model.sql', import.meta.url), 'utf8');
+  const db = await database(async db => {
+    await db.exec(`grant usage on schema public to anon;
+      grant select,update on public.trip_members to public;
+      grant select(nickname),update(role) on public.trip_members to public,anon,authenticated;
+      create sequence public.legacy_member_seq owned by public.trip_members.nickname;
+      grant usage,select,update on sequence public.legacy_member_seq to public,anon,authenticated;
+      alter table public.trip_members enable row level security;
+      create policy legacy_anon_all on public.trip_members to anon using(true) with check(true);
+      create policy legacy_public_read on public.trip_members for select to public using(true);`);
+    await assert.rejects(db.exec(draft), error => {
+      assert.match(String(error), /phase1_unexpected_policies.*trip_members.*legacy_anon_all/s);
+      assert.match(String(error), /legacy_public_read/);
+      return true;
+    });
+    await db.exec('rollback');
+    // Explicit operator disposition of the named synthetic policy, never blanket dropping.
+    await db.exec('drop policy legacy_anon_all on public.trip_members; drop policy legacy_public_read on public.trip_members');
+  });
+  try {
+    await db.exec('set role anon');
+    await assert.rejects(db.query('select * from public.trip_members'), /permission denied/);
+    await assert.rejects(db.exec(`update public.trip_members set platform_role='owner'`), /permission denied/);
+    await assert.rejects(db.exec(`update public.trip_members set role='admin'`), /permission denied/);
+    await assert.rejects(db.query('select nickname from public.trip_members'), /permission denied/);
+    await assert.rejects(db.query("select nextval('public.legacy_member_seq')"), /permission denied/);
+    await db.exec(`reset role;
+      grant select,update on public.trip_members to public;
+      create policy future_anon_all on public.trip_members to anon using(true) with check(true);
+      set role anon;`);
+    assert.equal(await count(db, 'trip_members'), 0);
+    assert.equal((await db.query("update public.trip_members set platform_role='owner' returning id")).rows.length, 0);
+    await db.exec('reset role');
+    const fences = await db.query<{ count: number }>(`select count(*)::int as count from pg_policies where schemaname='public' and policyname='phase1_anon_deny' and permissive='RESTRICTIVE'`);
+    assert.equal(fences.rows[0].count, 25);
+    await login(db, 1);
+    assert.equal((await db.query("update public.trip_members set role='admin' returning id")).rows.length, 0);
+  } finally { await db.close(); }
+});
+test('R2-H2 deleted memo author and ambiguous legacy NULL never become shared', async () => {
+  const db = await database(async db => {
+    await db.exec(`insert into public.trip_members(id,nickname) values ('${id(99)}','Synthetic author');
+      insert into public.trips(id,name) values ('${id(90)}','Synthetic legacy');
+      insert into public.trip_memos(trip_id,member_id,content) values ('${id(90)}','${id(99)}','private'),('${id(90)}',null,'unknown origin');`);
+  });
+  try {
+    await db.exec(`insert into public.trip_participants(trip_id,member_id,kind) values ('${id(90)}','${id(11)}','group_member');`);
+    await login(db, 1); assert.equal((await db.query("select * from public.trip_memos where content='private'")).rows.length, 0);
+    await db.exec(`reset role; delete from public.trip_members where id='${id(99)}'`);
+    await login(db, 1); assert.equal(await count(db, 'trip_memos'), 0);
+    await db.exec(`reset role; insert into public.trip_memos(trip_id,content,visibility) values ('${id(90)}','explicit shared','shared')`);
+    await login(db, 1); assert.equal(await count(db, 'trip_memos'), 1);
+  } finally { await db.close(); }
+});
+
+test('R2-H1 inherited client grants abort with an actionable grant report', async () => {
+  const draft = await readFile(new URL('../../supabase/drafts/phase1/001_permission_model.sql', import.meta.url), 'utf8');
+  const db = await database(async db => {
+    await db.exec(`create role legacy_reader; grant legacy_reader to anon,authenticated; grant select(nickname) on public.trip_members to legacy_reader;`);
+    await assert.rejects(db.exec(draft), error => {
+      assert.match(String(error), /phase1_unexpected_grants: public.trip_members.*anon:SELECT/s);
+      assert.match(String(error), /authenticated:SELECT/);
+      return true;
+    });
+    await db.exec('rollback; revoke legacy_reader from anon,authenticated');
+  });
+  await db.close();
 });

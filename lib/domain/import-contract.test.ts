@@ -2,10 +2,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { validateImport, parseImport, planMerge, isBlank, planImport, idempotencyKey, makePreview, planUndo, applyUndoPlan, resolveTarget, canonical, importLimits } from './import-contract.ts';
+import { commitImportReceipt, validateImport, parseImport, planMerge, isBlank, planImport, idempotencyKey, makePreview, planUndo, applyUndoPlan, resolveTarget, canonical, importLimits } from './import-contract.ts';
 import type { ImportRequest, ImportPermission, MatchPlace, UndoRow } from './import-contract.ts';
 const valid = JSON.parse(readFileSync(new URL('./fixtures/import/valid-korea.json', import.meta.url), 'utf8')) as ImportRequest;
-const permission: ImportPermission = { actorMemberId: '甲', canWrite: true, allowedTargets: [valid.target], canFillSharedPlaces: true, allowPersonalPreferences: false };
+const permission: ImportPermission = { actorMemberId: '甲', canWrite: true, allowedTargets: [valid.target], scopes: [{ target: valid.target, listIds: ['list-2'], planIds: [], memberIds: [] }], canFillSharedPlaces: true, allowPersonalPreferences: false };
 const options = { now: '2026-12-24T00:00:00Z', version: 'v1' };
 const clone = () => structuredClone(valid);
 const existing: MatchPlace = { id: 'place-demo', mapIds: { naver: 'demo-branch-01' }, fields: { address: { value: null }, estimated_cost: { value: 0 }, reservation_required: { value: false }, name_zh: { value: '範例咖啡廳' }, hours: { value: '10–18' } } };
@@ -93,10 +93,10 @@ test('C03 matched place can still be linked in another list without altering sha
 });
 test('C04 same actor target request content replay returns prior, content change conflicts', () => {
   const first = planImport(valid, permission, options);
-  const replay = planImport(clone(), permission, { ...options, prior: [first.receipt] });
+  const replay = planImport(clone(), permission, { ...options, prior: [commitImportReceipt(first, first.response.items)] });
   assert.equal(replay.response.status, 'replayed'); assert.equal(replay.response.batch_id, first.response.batch_id); assert.equal(replay.operations.length, 0);
   const changed = clone(); changed.items[0].payload.city = 'Busan';
-  assert.throws(() => planImport(changed, permission, { ...options, prior: [first.receipt] }), /content conflict/);
+  assert.throws(() => planImport(changed, permission, { ...options, prior: [commitImportReceipt(first, first.response.items)] }), /content conflict/);
   assert.notEqual(idempotencyKey('甲', valid), idempotencyKey('乙', valid));
   assert.equal(canonical({ b: 1, a: false }), canonical({ a: false, b: 1 }));
 });
@@ -178,7 +178,7 @@ test('C04 replay rechecks narrowed shared field permissions', () => {
   const req = clone(); req.items[0].payload = { name_zh: '範例咖啡廳', map_ids: { naver: 'demo-branch-01' }, address: '範例路' };
   const first = planImport(req, permission, { ...options, places: [existing] });
   assert.equal(first.response.totals.filled, 1);
-  assert.throws(() => planImport(req, { ...permission, canFillSharedPlaces: false }, { ...options, prior: [first.receipt] }), /revoked/);
+  assert.throws(() => planImport(req, { ...permission, canFillSharedPlaces: false }, { ...options, prior: [commitImportReceipt(first, first.response.items)] }), /revoked/);
 });
 test('C09 all six exclusive result variants are represented and summed', () => {
   const req = clone();
@@ -212,4 +212,90 @@ test('C04 preview retains proposed operations, binds expected old values and det
   assert.equal(planImport(req, permission, { ...options, places: [existing], preview }).operations.length, 1);
   const changed = { ...existing, fields: { ...existing.fields, address: { value: '其他地址' } } };
   assert.throws(() => planImport(req, permission, { ...options, places: [changed], preview }), /invalidated/);
+});
+
+test('R2-H3 every list and nested plan/member target must belong to the authorized scope', () => {
+  const req = clone(); req.items[0].kind = 'favorite'; req.items[0].payload.list_ids = ['other-groups-private-list'];
+  const result = planImport(req, permission, options);
+  assert.equal(result.response.items[0].result, 'rejected');
+  assert.ok(result.response.items[0].conflict_reasons.includes('unauthorized_nested_target:list_ids:other-groups-private-list'));
+  assert.equal(result.operations.length, 0);
+  for (const payload of [{ date: '2027-01-15', plan_id: 'foreign-plan' }, { date: '2027-01-15', participants: ['foreign-member'] }]) {
+    req.items[0] = { ...req.items[0], kind: 'itinerary', payload };
+    assert.equal(planImport(req, permission, options).response.items[0].result, 'rejected');
+  }
+});
+test('R2-M1 preview receipt does not block confirmed apply', () => {
+  const req = clone(); req.mode = 'preview';
+  const first = planImport(req, permission, options);
+  const preview = { ...makePreview(req, permission, options.version), confirmed: true };
+  const applied = planImport(req, permission, { ...options, preview, prior: [first.receipt] });
+  assert.equal(applied.operations.length, 1);
+  assert.equal(applied.response.status, 'planned');
+});
+test('R2-M1 committed partial receipt retries only retryable failed items and preserves successes', () => {
+  const req = clone(); req.items.push({ client_ref: 'retry', kind: 'note', payload: { title: 'Demo' }, sources: [], depends_on: [] });
+  const first = planImport(req, permission, { ...options, failedRefs: ['retry'] });
+  const receipt = commitImportReceipt(first, first.response.items);
+  const retried = planImport(req, permission, { ...options, prior: [receipt] });
+  assert.deepEqual(retried.operations.map(o => o.clientRef), ['retry']);
+  assert.deepEqual(retried.response.items[0], first.response.items[0]);
+  const final = commitImportReceipt(retried, retried.response.items);
+  assert.equal(final.response.applied_count, 2);
+  assert.equal(planImport(req, permission, { ...options, prior: [final] }).operations.length, 0);
+  const changed = structuredClone(req); changed.items[1].payload.title = 'Changed';
+  assert.throws(() => planImport(changed, permission, { ...options, prior: [receipt] }), /content conflict/);
+});
+
+test('R2-H3 preview binds resolved lists and replay rechecks current nested authorization', () => {
+  const req = clone(); req.items[0].payload.list_ids = ['list-2'];
+  const preview = { ...makePreview(req, permission, options.version), confirmed: true };
+  assert.deepEqual(preview.resolvedTargets, [{ clientRef: req.items[0].client_ref, field: 'list_ids', id: 'list-2', scope: req.target }]);
+  const narrowed = { ...permission, scopes: [] };
+  assert.throws(() => planImport(req, narrowed, { ...options, preview }), /invalidated/);
+  const first = planImport(req, permission, options);
+  const receipt = commitImportReceipt(first, first.response.items);
+  assert.equal(planImport(req, narrowed, { ...options, prior: [receipt] }).response.items[0].result, 'rejected');
+  const elsewhere = { ...permission, scopes: [{ ...permission.scopes[0], target: { type: 'trip' as const, id: 'other' } }] };
+  assert.equal(planImport(req, elsewhere, options).operations.length, 0);
+});
+test('R2-M1 actual writer failures retry without duplicating committed successes or terminal failures', () => {
+  const req = clone(); req.items.push({ client_ref: 'writer-fail', kind: 'note', payload: { title: 'Demo' }, sources: [], depends_on: [] });
+  const planned = planImport(req, permission, options);
+  const outcomes = structuredClone(planned.response.items);
+  outcomes[0].target_id = 'persisted-first';
+  outcomes[1] = { ...outcomes[1], result: 'failed', retryable: true, undo_eligible: false, conflict_reasons: ['writer_failed'] };
+  const committed = commitImportReceipt(planned, outcomes);
+  assert.equal(committed.response.applied_count, 1);
+  const retry = planImport(req, permission, { ...options, prior: [committed] });
+  assert.deepEqual(retry.operations.map(o => o.clientRef), ['writer-fail']);
+  assert.equal(retry.response.items[0].target_id, 'persisted-first');
+  const final = commitImportReceipt(retry, retry.response.items);
+  const replay = planImport(req, permission, { ...options, prior: [final] });
+  assert.equal(replay.response.status, 'replayed');
+  assert.equal(planImport(req, permission, { ...options, prior: [replay.receipt] }).operations.length, 0);
+  const terminal = commitImportReceipt(planned, [outcomes[0], { ...outcomes[1], retryable: false }]);
+  assert.equal(planImport(req, permission, { ...options, prior: [terminal] }).operations.length, 0);
+  assert.equal(planImport(req, permission, { ...options, prior: [planned.receipt] }).operations.length, 2);
+});
+test('R2-M1 committed receipt takes precedence over older preview and planning history', () => {
+  const req = clone(); req.mode = 'preview';
+  const previewPlan = planImport(req, permission, options);
+  const preview = { ...makePreview(req, permission, options.version), confirmed: true };
+  const applied = planImport(req, permission, { ...options, preview, prior: [previewPlan.receipt] });
+  const committed = commitImportReceipt(applied, applied.response.items);
+  const replay = planImport(req, permission, { ...options, prior: [previewPlan.receipt, applied.receipt, committed] });
+  assert.equal(replay.response.status, 'replayed');
+  assert.equal(replay.operations.length, 0);
+  assert.equal(replay.response.applied_count, 1);
+});
+test('R2-M1 mixed committed receipt still permits confirmed pending rows without replaying successes', () => {
+  const req = clone(); req.mode = 'mixed';
+  req.items.push({ client_ref: 'formal', kind: 'settings', payload: { currency: 'KRW' }, sources: [], depends_on: [] });
+  const first = planImport(req, permission, options);
+  const committed = commitImportReceipt(first, first.response.items);
+  const preview = { ...makePreview(req, permission, options.version), confirmed: true };
+  const apply = planImport(req, permission, { ...options, prior: [committed], preview });
+  assert.deepEqual(apply.operations.map(o => o.clientRef), ['formal']);
+  assert.deepEqual(apply.response.items[0], committed.response.items[0]);
 });

@@ -1,4 +1,8 @@
 /** DRAFT — NOT RECONCILED WITH PRODUCTION SCHEMA. Trusted server snapshots only. */
+// @ts-expect-error TS5097: explicit extension required by Node type-stripping.
+import { platformAccess, isParticipant, organizer, organizerAuthority } from './identity.ts';
+// @ts-expect-error TS5097: explicit extension required by Node type-stripping.
+export { platformAccess, isParticipant } from './identity.ts';
 import type { AuthzContext, InviteTarget, McpGrant, McpScope, MaintenanceSession, PrivateDocument, TripAction } from './types.ts';
 // @ts-expect-error TS5097: Node strip-types requires .ts; project check lacks allowImportingTsExtensions.
 import { lifecycleAllows } from './lifecycle.ts';
@@ -7,14 +11,7 @@ export type Reason = typeof REASONS[number];
 export interface Decision { allow: boolean; reason: Reason; auditRequired?: boolean }
 const yes = (reason: Reason = 'allowed'): Decision => ({ allow: true, reason });
 const no = (reason: Reason): Decision => ({ allow: false, reason });
-export function platformAccess(c: AuthzContext): Decision {
-  if (!c.account) return no('unauthenticated');
-  if (!c.member || !c.account.emailVerified || c.account.suspended || c.member.status !== 'active' || c.member.accountId !== c.account.id) return no('platform_inactive');
-  return yes();
-}
-export const isParticipant = (c: AuthzContext): boolean => !!c.member && c.participants.some(p => p.tripId === c.trip.id && p.memberId === c.member!.id);
 const inGroup = (c: AuthzContext, groupId = c.trip.groupId): boolean => !!c.member && c.memberships.some(g => g.groupId === groupId && g.memberId === c.member!.id);
-const organizer = (c: AuthzContext): boolean => isParticipant(c) && c.member?.id === c.trip.organizerMemberId;
 const owner = (c: AuthzContext): boolean => c.member?.platformRole === 'owner';
 const readActions: readonly TripAction[] = ['view_list', 'read_summary', 'read_field', 'read_private_doc'];
 function maintenance(c: AuthzContext, action: TripAction): Decision | undefined {
@@ -56,7 +53,10 @@ function write(c: AuthzContext, action: TripAction): Decision {
 }
 export const canEditItinerary = (c: AuthzContext): Decision => write(c, 'edit_itinerary');
 export const canEditPlaces = (c: AuthzContext): Decision => write(c, 'edit_places');
-export const canEditSharedExpenses = (c: AuthzContext): Decision => write(c, 'edit_expenses');
+export function canEditSharedExpenses(c: AuthzContext, expenseAuthorMemberId: string): Decision {
+  const base = write(c, 'edit_expenses');
+  return !base.allow ? base : expenseAuthorMemberId === c.member?.id ? base : no('field_private');
+}
 export const canVote = (c: AuthzContext): Decision => write(c, 'vote');
 export const canUploadPhoto = (c: AuthzContext): Decision => write(c, 'upload_photo');
 export const canEditJournal = (c: AuthzContext): Decision => write(c, 'edit_journal');
@@ -74,7 +74,7 @@ function control(c: AuthzContext, action: TripAction): Decision {
 }
 export const canManageParticipants = (c: AuthzContext): Decision => control(c, 'manage_participants');
 export const canChangeVisibility = (c: AuthzContext): Decision => control(c, 'change_visibility');
-export const canDeleteOrReopenTrip = (c: AuthzContext): Decision => control(c, 'delete_reopen');
+export const canDeleteOrReopenTrip = organizerAuthority;
 export function canReadPrivateDoc(c: AuthzContext, doc: PrivateDocument): Decision {
   if (c.channel === 'mcp') return no('mcp_denied');
   if (doc.tripId !== c.trip.id) return no('document_grant_required');
