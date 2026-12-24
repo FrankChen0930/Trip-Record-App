@@ -182,7 +182,7 @@ SheetJS 使用固定官方 tarball `https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.2
 |---|---|
 | Project / Client | `trip-app` / `Trip-Record`（Web application）— DONE |
 | Audience / Publishing status | External / **Testing** |
-| Test users | **0 — RELEASE BLOCKER**：Testing 狀態下只有列入 Test users 的 Google 帳號能完成登入。Owner 需在 Google Auth Platform → Audience → Test users 加入自己與要使用 APP 的朋友帳號（上限 100）。基本 scopes 不需要發布或驗證；暫不發布。 |
+| Test users | 0 — **非阻擋項（2026-12-25 更正）**：Google 官方「Manage App Audience」說明，若 app 只要求 name、email、profile 的子集（含 Sign in with Google），使用者不必列在 Test users，也不會看到警告，授權不會在 7 天後失效；若日後加入其他 scope，此例外即不適用，屆時需加入 Test users 或發布。來源：https://support.google.com/cloud/answer/15549945（讀取日 2026-12-25）。真實登入仍須於驗收時確認。 |
 | Client ID 與 Supabase 一致、Callback 一致、JS origins | DONE |
 | Scopes（Data Access） | `openid`、`userinfo.email`、`userinfo.profile` — DONE |
 | Runtime scopes（程式碼核對） | `signInWithOAuth({ provider: 'google', options: { redirectTo: origin + '/', queryParams: { prompt: 'select_account' } } })`，未指定額外 `scopes`、無 `access_type=offline`；c3c6686、hotfix、Phase 1 三個版本一致 — 程式碼核對 DONE |

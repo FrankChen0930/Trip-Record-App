@@ -1,4 +1,6 @@
 'use client';
+
+import { confirmInSession, isSessionChangedError } from '@/features/auth/sessionBoundary';
 import QueryError from '@/components/QueryError';
 
 import { useEffect, useState, useRef, useMemo } from 'react';
@@ -145,6 +147,7 @@ export default function TripMasterPage() {
       setFormOpen(false);
       resetForm();
     } catch (error) {
+      if (isSessionChangedError(error)) return;
       toast('儲存失敗：' + (error instanceof Error ? error.message : '未知錯誤'), 'error');
     }
   };
@@ -174,12 +177,13 @@ export default function TripMasterPage() {
   };
 
   const handleDelete = async (id: string) => {
-    const ok = await confirm({ message: '確定要刪除這筆行程嗎？', confirmText: '刪除', danger: true });
+    const ok = await confirmInSession(() => confirm({ message: '確定要刪除這筆行程嗎？', confirmText: '刪除', danger: true }));
     if (!ok) return;
     try {
       await deleteItinerary.mutateAsync(id);
       toast('行程已刪除', 'info');
     } catch (error) {
+      if (isSessionChangedError(error)) return;
       toast('刪除失敗：' + (error instanceof Error ? error.message : '未知錯誤'), 'error');
     }
   };

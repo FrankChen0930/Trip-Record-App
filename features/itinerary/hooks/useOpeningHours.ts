@@ -1,3 +1,4 @@
+import { captureSessionOperation, isSessionChangedError } from '@/features/auth/sessionBoundary';
 import { useEffect, useRef } from 'react';
 import { useToast } from '@/components/Toast';
 import { requireMutationRows } from '@/lib/mutationResult';
@@ -19,17 +20,18 @@ export function useOpeningHours(item: ItineraryItem): string[] | null {
     queryKey: ['place-hours', item.id],
     enabled: !!item.place_id && cached == null,
     staleTime: Infinity,
-    retry: 1,
+    retry: (count, error) => !isSessionChangedError(error) && count < 1,
     queryFn: async (): Promise<string[]> => {
-      const res = await authFetch('/api/places/hours', {
+      const operation = captureSessionOperation();
+      const res = await operation.run(() => authFetch('/api/places/hours', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ placeId: item.place_id }),
-      });
+      }));
       if (!res.ok) throw new Error(`營業時間查詢失敗 (${res.status})`);
-      const data: { weekdayDescriptions: string[] | null } = await res.json();
+      const data: { weekdayDescriptions: string[] | null } = await operation.run(() => res.json());
       const weekdayDescriptions = data.weekdayDescriptions ?? [];
-      const result = await itineraryApi.updateOpeningHours(item.id, { weekdayDescriptions });
+      const result = await operation.run(() => itineraryApi.updateOpeningHours(item.id, { weekdayDescriptions }));
       requireMutationRows(result);
       queryClient.invalidateQueries({ queryKey: ['itinerary', item.trip_id] });
       return weekdayDescriptions;
@@ -37,7 +39,7 @@ export function useOpeningHours(item: ItineraryItem): string[] | null {
   });
 
   useEffect(() => {
-    if (query.error && query.error !== notifiedError.current) {
+    if (query.error && !isSessionChangedError(query.error) && query.error !== notifiedError.current) {
       notifiedError.current = query.error;
       toast('營業時間更新失敗：' + query.error.message, 'error');
     }

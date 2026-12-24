@@ -294,3 +294,36 @@ Base `e4f265e`／`hotfix-1.0-rc5`；未commit／push／merge。所有測試使�
 - `supabase/hotfix/20261225000400_realtime_publication.sql`、`supabase/hotfix/20261225000400_realtime_publication.rollback.sql`：optional owner草稿，NOT APPLIED。
 - `tests/db/realtime-publication.test.mjs`、`tests/db/hotfix-rls.test.mjs`：catalog／冪等／guard／rollback integration及新report斷言。
 - `docs/hotfix/API_SECURITY_MATRIX.md`、`docs/hotfix/REALTIME_RISK.md`、`docs/hotfix/HOTFIX_1_0_ACCEPTANCE.md`、`docs/hotfix/HOTFIX_1_0_DEPLOYMENT.md`：完整矩陣、風險／規格決策與owner gates。
+
+## Independent R5 — session continuation disposition（2026-12-25）
+
+本節對應本輪 R5 review 摘錄；不取代前述 media R5-1／歷史檢查表。完整稽核及本輪檔案清單見 [REVIEW_R5_HOTFIX.md](REVIEW_R5_HOTFIX.md)。coordinator 原先 deployment 文件修改保留。
+
+| Finding | Disposition | Evidence／spec |
+|---|---|---|
+| HIGH：A 的 await continuation 可在 B session 接續 DELETE／presign／insert | FIXED LOCALLY：generic `{userId,generation}` operation、typed cancellation、transport signal、mutation envelope、terminal upload loop／compensation guard；涵蓋九個 mutations hook、journal、autosave、cover、places cache／status、確認對話框、import loop 與舊試算表匯入。 | `features/auth/sessionMutations.test.ts`、`tests/e2e/r5-session.spec.ts`；spec §2.1(6)。 |
+| INFO：authFetch 無 concurrent refresh／401 recovery | IMPLEMENTED：401 僅於較新同 user token 重送一次；refresh dedup 含 settled race；403／其他狀態不 retry，identity change 終止。 | `lib/authFetch.test.ts`；spec §2.1(6)。 |
+| LOW：殘留 magic-link 失效文案 | FIXED：改「登入驗證已失效，請重新登入」，保持 Google-only 決策。 | `features/auth/errors.test.ts`；spec §1.1／§1.3。 |
+
+本輪未讀取真實 dotenv／credentials、未接觸 production Supabase／R2／Google／Vercel、未使用 registry 網路、未改 SQL／schema、未 commit／push／merge。canonical spec 在此 worktree 缺失，唯讀參照主專案同名規格（來源詳 review 文件）；UI 保持 spec §8 的三主題／BottomTabs。
+
+本輪最終命令與結果（本次恢復執行重新驗證，全部完成）：
+
+| Exact command | Result |
+|---|---|
+| `npm run typecheck` | exit 0 |
+| `npx eslint <本輪全部 36 個 TS/TSX 變更檔；完整參數見下方>` | exit 1；28 個既有 errors、5 個既有 warnings；包含本次補 audit 的 SpreadsheetImport，未停用規則 |
+| `npm test` | exit 0；234 passed、0 failed、0 skipped |
+| `npm run test:db` | exit 0；46 passed、0 failed、0 skipped |
+| `npm run test:scripts` | exit 0；18 passed、0 failed、0 skipped |
+| `LD_LIBRARY_PATH=/home/frank/.local/share/trip-record-pwlibs/root/usr/lib/x86_64-linux-gnu npm run test:e2e && npm run test:e2e:clean` | exit 0；唯一一次，141 cases：133 正常通過＋4 既有 expected failures＋4 既有 skips；CLI 137 passed／4 skipped（7.0m），0 非預期失敗；新增 R5 9/9 通過。clean exit 0，產物及 server snapshots 已移除 |
+| `node scripts/dev/with-isolated-env.mjs -- npm run build` | exit 0；Next 16.5.3 webpack 隔離快照，compiled／TypeScript／16 static pages／8 API routes完成 |
+| `git diff --check` | exit 0 |
+
+ESLint 28 個既有 errors 已以 HEAD 原文確認；不弱化檢查。`components/SpreadsheetImport.tsx` 原有 24 errors／3 warnings（診斷內容相同）；其他四個 errors：`app/places/page.tsx` 一處、`app/trip/[id]/expense/page.tsx` 一處、`app/trip/[id]/plan/page.tsx` 兩處，均為 `react-hooks/set-state-in-effect`。真實 OAuth／refresh／正式 gates 維持未驗證，Data API 不因此重新啟用。
+
+本輪 ESLint 完整參數（以 `npm_config_offline=true` 執行，禁止 registry 安裝／連網）：
+
+```sh
+npx eslint app/groups/page.tsx app/members/page.tsx app/page.tsx app/places/page.tsx 'app/trip/[id]/expense/page.tsx' 'app/trip/[id]/memo/page.tsx' 'app/trip/[id]/page.tsx' 'app/trip/[id]/photos/page.tsx' 'app/trip/[id]/plan/page.tsx' components/SpreadsheetImport.tsx features/auth/errors.test.ts features/auth/errors.ts features/auth/sessionBoundary.ts features/expenses/hooks/useExpenseMutations.ts features/groups/hooks/useGroupMutations.ts features/itinerary/hooks/useItineraryMutations.ts features/itinerary/hooks/useOpeningHours.ts features/journal/hooks/useSaveJournal.ts features/members/api.ts features/members/hooks/useMemberMutations.ts features/memo/autosaveState.ts features/memo/hooks/useMemoMutations.ts features/photos/api.ts features/photos/hooks/usePhotoMutations.ts features/plan/hooks/usePlanMutations.ts features/plan/mutations.test.ts features/suggestions/api.ts features/trips/api.ts features/trips/hooks/useTripMutations.ts features/wishlist/api.ts features/wishlist/hooks/useWishMutations.ts lib/authFetch.test.ts lib/authFetch.ts features/auth/sessionMutations.test.ts features/auth/useSessionMutation.ts tests/e2e/r5-session.spec.ts
+```

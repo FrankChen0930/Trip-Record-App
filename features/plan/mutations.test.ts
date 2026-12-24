@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import ts from 'typescript';
+import * as boundary from '../auth/sessionBoundary.ts';
 import { requireMutationRows } from '../../lib/mutationResult.ts';
 
 function loadModule(path: string, dependencies: Record<string, unknown>) {
@@ -9,6 +10,8 @@ function loadModule(path: string, dependencies: Record<string, unknown>) {
   const { outputText } = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } });
   const exports: Record<string, (...args: never[]) => unknown> = {};
   new Function('require', 'exports', outputText)((name: string) => {
+    if (name === '@/features/auth/sessionBoundary') return boundary;
+    if (name === '@/features/auth/useSessionMutation') return { useSessionMutation: (dependencies['@tanstack/react-query'] as { useMutation: unknown }).useMutation };
     assert.ok(name in dependencies, `Unexpected dependency ${name}`);
     return dependencies[name];
   }, exports);

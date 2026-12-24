@@ -1,4 +1,6 @@
 'use client';
+
+import { confirmInSession, isSessionChangedError } from '@/features/auth/sessionBoundary';
 import QueryError from '@/components/QueryError';
 import { useCurrentMember } from '@/features/members/hooks/useCurrentMember';
 
@@ -131,12 +133,13 @@ export default function PlacesPage() {
       setFormOpen(false);
       toast(editing ? '已更新' : '已加入探索清單', 'success');
     } catch (error) {
+      if (isSessionChangedError(error)) return;
       toast('儲存失敗：' + (error instanceof Error ? error.message : '未知錯誤'), 'error');
     }
   };
 
   const handleDelete = async (p: WishPlace) => {
-    const ok = await confirm({ message: `確定刪除「${p.title}」嗎？`, confirmText: '刪除', danger: true });
+    const ok = await confirmInSession(() => confirm({ message: `確定刪除「${p.title}」嗎？`, confirmText: '刪除', danger: true }));
     if (!ok) return;
     removeWish.mutate(p.id, {
       onSuccess: () => toast('已刪除', 'info'),

@@ -1,4 +1,6 @@
 'use client';
+
+import { isSessionChangedError } from '@/features/auth/sessionBoundary';
 import QueryError from '@/components/QueryError';
 
 import { useState } from 'react';
@@ -160,6 +162,7 @@ export default function MemoPage() {
       await addMemo.mutateAsync(newMemo);
       if (type === 'text') toast('已建立新文字備忘錄', 'success');
     } catch (error) {
+      if (isSessionChangedError(error)) return;
       toast('新增失敗：' + (error instanceof Error ? error.message : '未知錯誤'), 'error');
     }
   };

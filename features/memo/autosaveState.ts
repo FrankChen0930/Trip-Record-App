@@ -1,3 +1,4 @@
+import { captureSessionOperation } from '@/features/auth/sessionBoundary';
 import type { QueryClient } from '@tanstack/react-query';
 import { memoApi } from './api';
 import { createAutosaveQueue } from './autosave';
@@ -7,8 +8,9 @@ import type { TripMemo } from '@/lib/types';
 const queues = new WeakMap<QueryClient, Map<string | undefined, ReturnType<typeof makeQueue>>>();
 function makeQueue() {
   const controller = new AbortController();
+  const operation = captureSessionOperation();
   const queue = createAutosaveQueue<Partial<TripMemo>>(async (id, updates) => {
-    const { error } = await memoApi.update(id, updates, controller.signal);
+    const { error } = await operation.run(() => memoApi.update(id, updates, AbortSignal.any([controller.signal, operation.signal])));
     if (error) throw error;
   });
   return {

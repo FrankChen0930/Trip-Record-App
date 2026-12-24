@@ -1,8 +1,10 @@
+import { captureSessionOperation } from '@/features/auth/sessionBoundary';
 import { setMemoDraft } from '../draft';
 import { useEffect, useRef } from 'react';
 import { useToast } from '@/components/Toast';
 import { getMemoAutosaveQueue } from '../autosaveState';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useQueryClient } from '@tanstack/react-query';
+import { useSessionMutation as useMutation } from '@/features/auth/useSessionMutation';
 import { memoApi } from '../api';
 import type { TripMemo } from '@/lib/types';
 
@@ -13,7 +15,8 @@ export function useAddMemo(tripId: string | undefined) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (memo: Partial<TripMemo>) => {
-      const { data, error } = await memoApi.create(memo);
+      const operation = captureSessionOperation();
+      const { data, error } = await operation.run(() => memoApi.create(memo));
       if (error) throw error;
       return data as TripMemo;
     },
@@ -88,13 +91,15 @@ export function useDeleteMemo(tripId: string | undefined) {
   const { toast } = useToast();
   return useMutation({
     mutationFn: async (id: string) => {
+      const operation = captureSessionOperation();
       // 先完成該筆待存修改，避免刪除後仍有舊寫入在背景執行。
-      await getMemoAutosaveQueue(queryClient, tripId).flush(id);
-      const { error } = await memoApi.remove(id);
+      await operation.run(() => getMemoAutosaveQueue(queryClient, tripId).flush(id));
+      const { error } = await operation.run(() => memoApi.remove(id));
       if (error) throw error;
     },
     onMutate: async (id) => {
-      await queryClient.cancelQueries({ queryKey: memosKey(tripId) });
+      const operation = captureSessionOperation();
+      await operation.run(() => queryClient.cancelQueries({ queryKey: memosKey(tripId) }));
       const previous = queryClient.getQueryData<TripMemo[]>(memosKey(tripId));
       queryClient.setQueryData<TripMemo[]>(memosKey(tripId), (old) => (old ?? []).filter((m) => m.id !== id));
       return { previous };

@@ -9,7 +9,7 @@ export function authErrorMessage(error: unknown): string {
   if (/unsupported provider|provider is not enabled/.test(detail)) return 'Google 登入尚未在後台啟用';
   if (/access_denied|user.?cancel|user denied/.test(detail)) return '登入已取消，請再試一次';
   if (/rate.?limit|too many requests|over_.*limit/.test(detail)) return '登入請求過於頻繁，請稍後再試';
-  if (/otp_expired|expired|invalid.*link/.test(detail)) return '登入連結已失效，請重新登入';
+  if (/otp_expired|expired|invalid.*link/.test(detail)) return '登入驗證已失效，請重新登入';
   if (/failed to fetch|network|load failed/.test(detail)) return '網路連線失敗，請檢查連線後重試';
   return '登入失敗，請稍後再試';
 }

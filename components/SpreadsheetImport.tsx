@@ -1,5 +1,6 @@
 'use client';
 
+import { captureSessionOperation, isSessionChangedError } from '@/features/auth/sessionBoundary';
 import { useState, useCallback } from 'react';
 import { supabase } from '@/lib/supabase';
 import { useToast } from '@/components/Toast';
@@ -281,13 +282,14 @@ export default function SpreadsheetImport({ tripId, tripInfo, onImportComplete, 
 
   // ===== 主要處理流程 =====
   const handleFileSelect = useCallback(async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const operation = captureSessionOperation();
     const selected = e.target.files?.[0];
     if (!selected) return;
     setFile(selected);
 
     try {
-      const XLSX = await import('xlsx');
-      const buffer = await selected.arrayBuffer();
+      const XLSX = await operation.run(() => import('xlsx'));
+      const buffer = await operation.run(() => selected.arrayBuffer());
       const workbook = XLSX.read(buffer, { type: 'array' });
       const sheet = workbook.Sheets[workbook.SheetNames[0]];
       const rawData = XLSX.utils.sheet_to_json<any>(sheet, { header: 1, defval: '' });
@@ -313,11 +315,13 @@ export default function SpreadsheetImport({ tripId, tripInfo, onImportComplete, 
       setStep('preview');
       toast(`解析成功：${rows.length} 筆行程（${format === 'horizontal' ? '橫向' : '縱向'}格式）`, 'success');
     } catch (error: any) {
+      if (isSessionChangedError(error)) return;
       toast('檔案解析失敗：' + error.message, 'error');
     }
   }, [toast]);
 
   const handleImport = async () => {
+    const operation = captureSessionOperation();
     setImporting(true);
     setStep('importing');
     try {
@@ -333,13 +337,14 @@ export default function SpreadsheetImport({ tripId, tripInfo, onImportComplete, 
         map_url: row.map_url || `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(row.location)}`,
       }));
 
-      const { error } = await supabase.from('trip_itinerary').insert(payload);
+      const { error } = await operation.run(() => supabase.from('trip_itinerary').insert(payload));
       if (error) throw error;
 
       toast(`成功匯入 ${parsedRows.length} 筆行程！`, 'success');
       onImportComplete();
       onClose();
     } catch (error: any) {
+      if (isSessionChangedError(error)) return;
       toast('匯入失敗：' + error.message, 'error');
       setStep('preview');
     } finally {

@@ -1,6 +1,7 @@
-// No tokens or user data live here. Async work captures a generation and fails
+// Only identity and generation live here, never tokens or content. Async work fails
 // closed after an identity change, even if its transport cannot be aborted.
 let generation = 0;
+let userId: string | null = null;
 let controller = new AbortController();
 export const sessionSignal = () => controller.signal;
 const cleanups = new Set<() => void>();
@@ -17,13 +18,59 @@ export function resetSessionState(storage?: Pick<Storage, 'length' | 'key' | 're
   } catch { /* Storage may be unavailable; in-memory cleanup still runs. */ }
 }
 export function assertSessionGeneration(expected: number) {
-  if (generation !== expected) throw new Error('SESSION_CHANGED');
+  if (generation !== expected) throw new SessionChangedError();
 }
 
 export function createIdentityBoundary(reset: () => void) {
   let previous: string | null | undefined;
   return (event: string, user: string | null) => {
+    userId = user;
     if (previous !== user || event === 'SIGNED_OUT') reset();
     previous = user;
   };
+}
+
+export class SessionChangedError extends Error {
+  readonly code = 'SESSION_CHANGED';
+  constructor() { super('SESSION_CHANGED'); this.name = 'SessionChangedError'; }
+}
+export const isSessionChangedError = (error: unknown): error is SessionChangedError =>
+  error instanceof SessionChangedError;
+
+// Capture at the user action, before optimistic work, compression or queue waits.
+export function captureSessionOperation() {
+  const identity = { userId, generation };
+  const signal = controller.signal;
+  const assert = () => {
+    if (identity.generation !== generation || identity.userId !== userId || signal.aborted)
+      throw new SessionChangedError();
+  };
+  return {
+    ...identity, signal, assert,
+    async run<T>(task: () => T | PromiseLike<T>): Promise<T> {
+      assert();
+      try {
+        const request = task();
+        // PostgREST builders support cancellation; non-cancellable work still fails closed.
+        const abortable = request as { abortSignal?: (signal: AbortSignal) => unknown } | null;
+        abortable?.abortSignal?.(signal);
+        const result = await request;
+        assert();
+        return result;
+      } catch (error) {
+        assert();
+        throw error;
+      }
+    },
+  };
+}
+export type SessionOperation = ReturnType<typeof captureSessionOperation>;
+
+// A confirmation opened by A must not authorize a new mutation under B.
+export async function confirmInSession(confirm: () => Promise<boolean>): Promise<boolean> {
+  try { return await captureSessionOperation().run(confirm); }
+  catch (error) {
+    if (isSessionChangedError(error)) return false;
+    throw error;
+  }
 }
