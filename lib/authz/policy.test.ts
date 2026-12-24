@@ -136,3 +136,15 @@ test('A02 suspension, archival and unbound status override existing participatio
     for (const check of [p.canViewTripInList, p.canReadTripSummary, p.canEditItinerary, p.canVote, p.canUploadPhoto, p.canManageParticipants, p.canChangeVisibility, p.canDeleteOrReopenTrip]) assert.equal(check(inactive).allow, false, `${status}/${check.name}`);
   }
 });
+
+test('legacy group co-editing is an explicit compatibility flag, never a participant or private-doc grant', () => {
+  const legacy = context('丙', { ...sharedTrip, legacyGroupEdit: true });
+  assert.equal(p.isParticipant(legacy), false);
+  assert.equal(p.canEditItinerary(legacy).allow, true);
+  assert.equal(p.canReadTripField(legacy, 'expenses').allow, true);
+  assert.equal(p.canManageParticipants(legacy).allow, false);
+  assert.equal(p.canEditItinerary({ ...legacy, memberships: [] }).allow, false);
+  assert.equal(p.canEditItinerary({ ...legacy, trip: { ...legacy.trip, visibility: 'private' } }).allow, false);
+  assert.equal(p.canEditItinerary({ ...legacy, member: { ...legacy.member!, status: 'suspended' } }).allow, false);
+  assert.equal(p.canEditItinerary(context('丙')).allow, false);
+});

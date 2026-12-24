@@ -42,3 +42,9 @@ Docker 安裝方式、PostgreSQL client、專用 backup credentials、使用者�
 使用者已核准 project health 工作包；原 Phase 0 表保留歷史。型別、unit 81、DB 8、scripts 17、隔離 build 已通過；lint 為 0 errors／6 圖片 warnings，production／full audit 皆 0。完整 E2E 最終結果與證據邊界見 [批次報告](phase-1/BATCH_1_1_HEALTH.md)。沒有正式操作或 Git 提交，Phase 1 其餘工作包不因本批完成而視為完成。
 
 2026-12-25：Phase 1 已整合 `hotfix-1.0-rc1`（本機 merge，待協調者 review／commit）；安全修補與部署限制見 [docs/hotfix/](../hotfix/HOTFIX_1_0_ACCEPTANCE.md)。未操作 production／SQL／RLS。
+
+## 2026-12-25 — Phase 1 batch A：membership／invitations
+
+已依 coordinator 核准範圍新增 hotfix 上層的 additive SQL、保留資料 rollback、typed RPC API 與合成 DB／API 測試；實際結果、規格對照與完成限制見 [batch A 報告](phase-1/MEMBERSHIP_INVITATIONS.md)。舊 admin 不升 Owner；新同行不由群組回填；既有 legacy_group_edit 保留過渡共編。新旅程以限欄 RPC 分享，資料分離不足處採較窄權限，Storage 保持封鎖待媒體批次。Owner 標記、6 趟舊旅程主辦／同行確認、逐欄正式 schema、真正多 session 競爭、UI／媒體／Realtime 等仍未完成，整體 Phase 1 維持 Partial。未讀真實環境檔、未連正式服務、未執行正式 SQL、未 commit／push。
+
+Batch A 最終本機驗證：typecheck／指定 ESLint exit 0；unit 46/46、DB 59/59（本批 18）、scripts 69/69。scripts 在受限沙箱原有子程序遇 EPERM、4 fail，原測試於較寬鬆環境重跑全部通過。E2E 唯一一次 134 passed／4 既有 skipped／0 unexpected，清理 exit 0。完整命令與限制保存在上述 batch A 報告。

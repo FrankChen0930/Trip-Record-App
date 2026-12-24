@@ -11,6 +11,8 @@ export type Lifecycle = 'planning' | 'traveling' | 'wrap_up' | 'completed' | 'ar
 export interface ReopenRecord { reason: string; at: string; byMemberId: Id; version: number }
 export interface Trip {
   id: Id; groupId: Id; organizerMemberId: Id; name: string; visibility: Visibility; lifecycle: Lifecycle;
+  /** Reviewed hotfix compatibility only. Never infer a participant from this flag. */
+  legacyGroupEdit?: boolean;
   startLocalDate: string; endLocalDate: string; startTimezone: string; endTimezone: string;
   manualLifecycle?: 'completed' | 'archived' | 'wrap_up'; version: number; reopenRecords: readonly ReopenRecord[];
 }

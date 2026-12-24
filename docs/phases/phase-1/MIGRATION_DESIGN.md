@@ -1,8 +1,16 @@
 # Phase 1 migration design
 
-**DRAFT — NOT RECONCILED WITH PRODUCTION SCHEMA**
+**2026-12-25 batch A 更新：現行增量實作為 `supabase/phase1/20261226000100_phase1_membership.sql` 與保留資料 rollback，契約、風險與驗證見 [MEMBERSHIP_INVITATIONS](MEMBERSHIP_INVITATIONS.md)。**
 
-The sole SQL artifact is `supabase/drafts/phase1/001_permission_model.sql`, with an explicit DO NOT APPLY TO PRODUCTION header. It is excluded from `supabase db reset` because it is outside `supabase/migrations`. It was designed against the inferred 20261224000000 baseline, not a catalog dump. No existing migration, policy or product code has been edited. This is a cutover design, not a deployment instruction.
+本批依 coordinator 核准設計疊加於 hotfix，非取代 hotfix。`trip_members` 新增平台角色／狀態，`group_members` 新增群組角色，獨立同行、九種邀請、交易審核／席次與稽核已實作；舊 admin 不升 Owner，既有旅程保留 legacy_group_edit，主辦人與同行不推測。新旅程預設 group_shared，旁觀者透過限欄 RPC，不直接讀含敏感欄位的 raw rows。資料分離不足的票券、帳務寫入、日記、相片更新／刪除採較窄權限；這些缺口不代表目標規格改變。
+
+production 逐欄 schema **仍未核實**；Data API 由 Owner 關閉，本次無正式套用。新檔不在 supabase/migrations，不會由 db reset 自動執行。rollback 保留資料／欄位／audit，只恢復 hotfix 權限，先凍結寫入；重新套用不重跑 legacy 回填。真正多 PostgreSQL session 最後一席競爭、真人 Auth／媒體／Realtime、6 趟歷史主辦人與同行回填、Owner 標記、固定 ID 帳務核對均待完成。
+
+以下為先前 draft 的歷史設計，**不能當作 batch A 已實作 schema／RPC 或正式部署指令**。其中 platform_accounts、維護模式、lifecycle、mapping ledger、MCP 等不屬本批。batch A 的預設 visibility、legacy 過渡與資料保留 rollback 以新文件為準。
+
+**歷史 DRAFT — NOT RECONCILED WITH PRODUCTION SCHEMA**
+
+The original draft SQL artifact is `supabase/drafts/phase1/001_permission_model.sql`, with an explicit DO NOT APPLY TO PRODUCTION header. It is excluded from `supabase db reset` because it is outside `supabase/migrations`. It was designed against the inferred 20261224000000 baseline, not a catalog dump. No existing migration, policy or product code has been edited. This is a cutover design, not a deployment instruction.
 
 ## Baseline mapping and gaps (§7.1)
 

@@ -62,3 +62,7 @@ Phase 1.1 修復細節、95 筆 npm via 公告記錄與完整回歸：[Batch 1.1
 | KI-N12（P1） | 明文 PIN 值仍儲存；已退役為認證因子 | Open；cleanup migration pending，尚未刪除正式資料 |
 
 P1-8 的 R2 公開存取已停用，但照片顯示須等 hotfix signed URLs 部署。DB 2026-12-24 dump、Storage 手動 GPG AES256／SHA-256／原檔比較、R2 2026-12-24/25 全備份與 5-object sample restore 均為 owner-run PASS；詳見 [Backup and recovery](ops/BACKUP_AND_RECOVERY.md)。本次未操作 production、未重跑 owner 的備份或權限檢查。
+
+## 2026-12-25 — batch A 的已知整合缺口
+
+本機 membership／invitation DB 與 typed RPC 層已實作，詳見 [batch A](phases/phase-1/MEMBERSHIP_INVITATIONS.md)。這不等於 A07／A11 全部完成：既有 schema 未分離支出作者、私人票券本人、共用 memo、日記作者與照片上傳者，新旅程對應寫入或讀取暫採拒絕；媒體的 `phase1_media_pending` fence 維持 protected Storage 封鎖，須媒體批次先移除舊全站 admin bypass 並接上文件／同行授權後再 review。摘要封面 null、一般相簿僅索引；Google 顯示名稱／avatar、到期申請狀態持久化、原 UI／cache／Realtime 接線仍待處理。PGlite 的排隊競爭不是獨立 PostgreSQL session 的並行證據。正式 Owner、6 趟 organizer／participants、帳務文字固定 ID 與逐欄 catalog 仍需 Owner 核對，不得直接套用本機 inferred SQL。

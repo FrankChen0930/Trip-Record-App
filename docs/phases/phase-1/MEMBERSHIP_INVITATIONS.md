@@ -1,0 +1,178 @@
+# Phase 1 batch A：成員、同行、邀請與稽核
+
+狀態：本機實作／合成驗證；**不是 production migration 或整個 Phase 1 完成宣告**。核准範圍為本次 coordinator 的 batch A；無 UI、遠端連線、部署、commit／push。正式 Data API 由 Owner 關閉，hotfix 是之後必須先套用的安全基準。本批不改動此狀態。
+
+## 規格與設計決策
+
+依 [正式規格](../../spec/Trip_Record_Phase_1_2_Spec.md) §1.1–1.3、§2.1、§7.1–7.2、§10 A02–A07／A11：
+
+- `trip_members.platform_role` 只有 `owner/member`，預設 member。舊 `role=admin` **不自動升級**。`group_members.role` 為群組 admin/member，只有 Owner 的 RPC 可任命。
+- `trip_members.status` 為 unbound/active/suspended/archived；首次 migration 依 user_id 有無回填 active/unbound。停權覆蓋群組、同行、申請狀態與原有 hotfix helpers。待審放在申請，不改動已加入帳號狀態。
+- 所有既有旅程 `legacy_group_edit=true`，保留群組共編；新旅程 false、visibility 預設 group_shared。**明確 private 仍拒絕非同行者**。legacy 旗標不會建立任何同行關係，也不授予主辦人權限。
+- organizer nullable；舊旅程不推測主辦人。新旅程要求建立者為所屬群組成員，資料庫自填主辦人並在同一筆交易建立同行關係。一般 authenticated 不能偽造 organizer、group 或 legacy flag。
+- 三種目標 group／group_trip／trip 與 quick／review／email_bound 都實作。預設審核、7 天、10 席；email_bound 必須一席。trip-only 不加入群組，group-only 不加入歷史同行。Owner／該群組 admin 可邀請新使用者；主辦人只能用 review/email_bound 邀請指定的可見既有 active 成員，無全站搜尋。
+- 所有取得資格都檢查受信任 `auth.identities` 的 Google provider、已驗證 Email；不信任 JWT 可自訂的 user_metadata。一般新申請不先建立 member。批准／快速接受後建立新的 member UUID；僅 email_bound 且明確 binding_member_id 才能綁定舊 UUID。**不因相同 Email 自動認領**，也不使用 PIN。
+- 新帳號 member 暱稱暫為「新成員」，Email 不複製到名冊，避免與舊未綁定 Email unique 衝突。Google 顯示名稱／頭像與可編輯暱稱由後續登入 UI 接線；本批不實作 UI。
+- 邀請伺服器以 `gen_random_bytes(32)` 產生原始 token，建立 RPC 僅回傳一次；DB 只存 SHA-256 bytea 摘要。`pgcrypto` 須在 extensions schema，位置不同即拒絕並要求 schema review，不移動既有 extension。
+- preview 只回目標種類、模式、期限、是否有席，需登入，不透露群組／旅程名稱、ID、信箱或備註，不耗席。呼叫 accept 是本人明確接受的介面；不可由 render／preview 自動呼叫。
+- 接受、批准、撤銷一律先鎖邀請列；member 建立／綁定再鎖 member table。group+trip、receipt、席次、member、audit 同交易，失敗全數回復。最後一席以鎖與 used_count check 保護；receipt 唯一邀請／帳號防重複。已有完整關係不再耗席；receipt 不會恢復已撤銷的同行關係。
+- 批准再次確認有效期、撤銷、席次、Google 身分、目標 group/trip、當前審核權與建立者權限。撤銷不撤回既有資格；待審批准被拒絕。重複 accept 回 already_joined；重複批准回 APPLICATION_NOT_PENDING。
+- group admin 可審核該群組／其旅程；主辦人可建立指定既有成員邀請，但審核與撤銷交由 Owner／群組 admin（§1.1 管理表）。退出群組即失去旁觀權，獨立同行關係保留；removeGroupMember 回傳仍可存取的該群組旅程 ID，另有 removeParticipant 明確撤銷。
+
+## Schema
+
+| 物件 | 內容／限制 |
+|---|---|
+| trip_members 新增 | platform_role、status；原 id／user_id／帳務文字不重寫 |
+| group_members 新增 | role 預設 member；pair unique 沿用 baseline，正式 constraint 尚待逐欄核對 |
+| trips 新增 | visibility、organizer_member_id、legacy_group_edit |
+| trip_participants | trip/member 複合 PK；kind=group_member/cross_group/one_off/unbound；added_by、created_at |
+| invitations | token_hash unique；target、group/trip、mode、expiry、max/used、created_by、revoked_at、note；bound_email、binding_member_id、existing_member_id 僅 RPC 內部可見 |
+| invite_applications | invite/user unique；applicant member nullable；pending/approved/rejected/expired/withdrawn；決策者與時間 |
+| invitation_receipts | invite/user PK，儲存成功接受的 member UUID；無原始 token |
+| audit_logs | actor member、action、target type/id、空 metadata、時間；僅 Owner 可讀，client 無寫入／修改／刪除權 |
+| itinerary/bucket/photos 新增 | phase1_shared=false；需主辦人明確發布，舊內容不自動發布；直接 client 修改已發布內容會取消發布 |
+| app_phase1 私有 schema | helper、trigger、hotfix 函式／policy 定義快照、首次回填與 active marker；無 client USAGE／EXECUTE |
+
+新表全部 RLS、anon 無權、無 client 寫入，SELECT 具 permissive＋restrictive fence。申請者只能讀本人狀態欄位；管理員透過限欄 queue RPC 取得其管理範圍。invitations 的 token_hash／Email／note 不在一般 SELECT grant 或列表 RPC。
+
+保留未知既有 policies，只替換指定 hotfix policies；restrictive fence 抵擋寬鬆 permissive policies。現存 view／BYPASSRLS／服務角色等仍需正式 catalog review。覆寫 hotfix 的 `app_is_admin` 為平台 Owner；舊自動 Email claim 改回 INVITATION_REQUIRED，舊任意綁定 RPC 拒絕。群組角色、綁定、成員新增不接受直接 client 寫入。
+
+## 權限表與分享欄位
+
+**普通 Owner 無旅程讀寫 bypass**；維護模式不在本批。helpers 為 SECURITY DEFINER、空 search_path，所有表／函式引用具 schema，只有對外 RPC／布林 helpers 授予 authenticated EXECUTE。
+
+`app_trip_role` 回 organizer/participant/spectator/none。`app_can_read_trip` 表示可取得摘要；`app_can_edit_trip` 表示同行或 legacy 群組共編（private 除外）；`app_can_manage_trip` 僅主辦人。保留的 `app_can_access_trip` 改成 edit 語義，避免旁觀資格擴大媒體修改權。若存在 storage.objects，額外 restrictive `phase1_media_pending` 持續封鎖 trip-covers／trip-photos，因既有 media helper 仍含舊全站 admin 例外；不改 emergency lockdown，也不重寫 hotfix。媒體批次須先以新同行／文件模型取代 helper，再另行 review 此 fence。此 fence 會讓舊 hotfix 指紋重跑拒絕，這是刻意的順序保護；不可關閉 drift check。
+
+RLS 不能做逐列欄位遮罩。新旅程 raw `trips`／child rows 不直接開給 spectator；只經 `app_trip_summaries`／`app_trip_shared_content` 明確投影，符合 §1.2 欄位排除。
+
+| 項目 | 新旅程主辦／同行 | 同群組 group_shared 旁觀者 | limited 旁觀者 |
+|---|---|---|---|
+| 摘要 | 名稱、日期；封面需媒體整合 | 相同限欄 RPC | 相同限欄 RPC |
+| 每日行程／地圖 | raw itinerary 可讀寫 | 僅明確發布 activity：id/day/startTime/endTime/location/lat/lng | 不可 |
+| 景點／備選 | raw bucket 可讀寫 | 僅發布 attraction：id/title/lat/lng | 不可 |
+| 一般相簿 | raw photos 可讀、可新增 metadata | 僅發布相簿 id/day；本批不回媒體 URL/key | 不可 |
+| 住宿 | 同行可讀寫 | 不可，booking_url／note 未拆分 | 不可 |
+| 支出 | 同行可讀；新旅程寫入暫拒絕 | 不可 | 不可 |
+| 票券狀態／票券連結 | 新旅程暫拒絕，缺固定本人／grant | 不可 | 不可 |
+| 個人 memo | 僅 member_id=本人可讀寫；未知共用 memo 暫拒絕 | 不可 | 不可 |
+| journals | 新旅程暫拒絕，缺作者及私密分類 | 不可 | 不可 |
+| 同行名單 | 同行可見必要 nickname/kind；增刪限主辦人 | 不可 | 不可 |
+
+private 無旁觀摘要或分享內容。group_shared 明確發布也不回 note、map_url、ticket_link、booking_url、私人備註、原始 JSON、Email、相片 URL/key 或未發布資料。unknown item_type／category 採拒絕。封面暫回 null，album 只有索引；媒體批次實作簽名與分類前，不能聲稱相簿／封面功能完成。既有 legacy_group_edit 旅程仍保留 hotfix 群組共編／原有 child 可讀寫，這是 coordinator 核准的過渡例外；Owner 審查後應清除此旗標。
+
+原 schema 不足以區分支出作者、票券本人、共用 memo、私人日記、相片上傳者。因此新旅程支出寫入／票券存取／journals／相片 metadata 更新及刪除採較窄權限；相片發布由主辦 RPC 留 audit。這些是待補欄位／整合，**不是將規格中的協作或本人權限刪除**。`lib/authz` 保留完整目標規格，SQL adapter 在資訊不足時進一步拒絕；兩側都已加入明確 legacy flag 與測試，群組關係不會變成同行。
+
+## RPC 契約與 typed client
+
+`features/invitations/api.ts`／`features/memberships/api.ts` 提供注入式 factory（單元測試用合成 client）與 lazy default Supabase client；測試 import 不初始化真實 client。正常回傳型別沿用 lib/authz 的目標、模式、狀態、kind；識別既有對象使用 member UUID，SQL 內解析其已綁定 user_id，不向發起人暴露 Auth UUID。
+
+| RPC | 輸入／輸出及權限 |
+|---|---|
+| app_create_invitation | p_target={type,groupId,tripId?}、mode=review、expires_at?、max_uses?、note?、bound_email?、binding_member_id?、existing_member_id? → {id,token}；token 不得持久化或進 analytics |
+| app_preview_invitation | p_token → {targetType,mode,expiresAt,available}；登入後最少資訊，不消耗席次 |
+| app_accept_invitation | p_token → {status: joined/already_joined, memberId} 或 {status,applicationId}；本人顯式操作 |
+| app_approve_application | p_id → joined/already_joined；Owner／對應群組 admin |
+| app_reject_application / app_withdraw_application | p_id → void；管理員拒絕／本人撤回 pending |
+| app_batch_approve_applications | p_ids（最多100）→ [{id,ok,result? ,error?}]；逐筆 savepoint，錯誤只回白名單 symbolic code |
+| app_revoke_invitation | p_id → void；鎖列，禁止後續加入／批准 |
+| app_list_invitations | → 管理範圍或自己建立的限欄列表，無 hash／note／Email |
+| app_list_invite_applications | p_invitation → id/status/nickname/created_at/decided_at；群組範圍檢查 |
+| app_my_applications | → 本人 id/invitation_id/status/created_at/decided_at；pending 資格不影響原平台權限 |
+| app_current_membership | → 本人 id/nickname/status/platformRole/groups[{groupId,role}] 或 null |
+| app_list_trip_participants | p_trip → member_id/nickname/kind；主辦／同行 |
+| app_trip_summaries / app_trip_shared_content | → 上述明確投影；limited 不回分享內容 |
+| app_set_group_admin | p_group,p_member,p_admin → void；僅 Owner，必須已有 group relation |
+| app_set_member_status | p_member,p_status → void；僅 Owner，禁止自停用，active 必須已有綁定 |
+| app_remove_group_member | p_group,p_member → {remainingTripIds}；本人退出或群組 admin 移除普通成員；不能藉此移除 admin／Owner |
+| app_add_trip_participant | p_trip,p_member → void；主辦加入同群組 active/unbound 成員；跨群組用明確既有成員邀請 |
+| app_remove_trip_participant | p_trip,p_member → void；主辦，不能刪除自身主辦關係 |
+| app_set_trip_visibility | p_trip,p_visibility → void；主辦，留 audit |
+| app_publish_trip_item | p_trip,p_kind=itinerary/place/album,p_id,p_shared → void；主辦，留 audit |
+| app_list_audit_logs | p_limit=50（1–500）→ 最新紀錄；僅 Owner |
+
+錯誤回傳 message 為 symbolic code（如 INVITE_EXPIRED、INVITE_FULL、WRONG_EMAIL、BINDING_CONFLICT），SQLSTATE 使用 P0001／42501；TS `MembershipApiError.code` 保存安全代碼，message 為繁中。未知 DB 細節一律「操作失敗，請稍後重試」，不回 raw message／payload。批次錯誤逐人呈現時使用同一映射。
+
+## Migration、回填與 rollback
+
+檔案只在 `supabase/phase1/20261226000100_phase1_membership.sql` 及同名 `.rollback.sql`，不屬 `supabase db reset` migration chain。套用順序為隔離 baseline → core hotfix → Phase 1；媒體 hotfix 已套用的情況另有相容測試。本批不替換或修改 hotfix／舊 draft。
+
+**UNVERIFIED production dependencies**：既有表逐欄型別、nullable、FK、unique、預設值、grants、triggers、pgcrypto schema 仍僅依 [SCHEMA](../../database/SCHEMA.md) 本機 inferred baseline；fingerprint 不能證實這些。正式套用前需逐項核對與獨立核准。首次執行若已有同名 Phase 1 表／關鍵欄位會拒絕；active 狀態重跑拒絕 PHASE1_ALREADY_ACTIVE，避免錯當冪等 migration。完成 rollback 後可重套用，首次回填不重跑，不把新旅程重新標成 legacy。
+
+Owner 待辦（不由 worker 執行）：
+
+1. 指認真正 Owner；所有舊 admin 預設仍 member。人工獨立 SQL 範例只使用合成 UUID：`update public.trip_members set platform_role='owner' where id='00000000-0000-4000-8000-000000000020';` 必須核對 active／user_id 與回復管道，不能把示例直接用於正式。
+2. 逐一指定 **6 趟舊旅程**主辦人，無證據者保持 NULL；本次沒有載入或列出任何真實旅程。
+3. 逐趟核對同行證據並手動確認，不能把整組成員當歷史同行。依固定 member UUID 建立關係，核對主辦人 trigger、原本同行與離組者，最後明確設 legacy_group_edit=false。
+4. payer／participants／split_details／ticket member_name 保留原值；同名、改名、自訂零元與不明資料不猜人、不合併。無群組旅程保持 restricted；unknown wish 以 restrictive owner fence 拒絕，含平常的 Owner；個人收藏只限 found_by 本人。
+5. 完成媒體、帳務作者、票券本人／授權、共用筆記與日記作者分離，才解除對應的新旅程拒絕。
+
+Rollback 是**保留資料的權限回退**：先凍結受影響寫入，還原快照中的 hotfix 函式與指定 policies，撤掉 Phase 1 trigger、對外 RPC 權限與新表 client 權限；所有新增欄位、participants、applications、receipts、audit 均保留。不刪資料、不回復 PIN／匿名權限，不承諾刪除所有 DDL。回退後 hotfix 本身的既有舊 admin 語義會恢復，須保持 Data API 關閉並由 Owner 評估；**這不代表安全正式上線方案**。保留 marker 供重套用，不允許 rollback 期間繼續建立未分類資料。若要完全移除 DDL，需另行授權與資料保全計畫。
+
+## 驗收與限制
+
+`tests/db/phase1-membership.test.mjs` 僅在 PGlite 記憶體、synthetic Auth identities／example.test 資料執行；bootstrap 可注入 pgcrypto extension，既有測試預設行為不變。
+
+- A02：anon／未受邀／待審／停權拒絕；本人申請只回狀態欄位；自動認領失效。
+- A03：全部九種組合、預覽零耗席、重複接受、錯誤信箱／未驗證 Google、過期／撤銷／滿席、審核二次驗證、批次逐筆結果。故意讓同行寫入失敗以驗證 group+trip/member/receipt/席次全數回復。
+- A04：指定綁定保留 member UUID、expense 原列、票券／帳務文字；衝突不改原綁定。這不是完成文字帳務轉固定 ID 或真實餘額驗證。
+- A05／A06：甲至庚、private/limited/shared、入退群、同行獨立權、主辦自動同行、admin 跨群拒絕、Owner 無旅程 bypass、主辦不能邀新人。
+- A07：DB fence／限欄與 audit 不可變、內部 helper 無 client EXECUTE；**未覆蓋**真人 Auth、Realtime、遠端 Storage／R2、簽名或撤權後快取。
+- A11：既有 expense row 原值保留、無群組不開放、legacy 相容、不做全群歷史回填、rollback 重套用不重複建立。**未完成**真實同名消歧、帳務對帳或正式還原。
+
+PGlite 一個 instance 一個 backend；不能把兩個獨立 instance 當作共享 PostgreSQL 連線。已驗證一席兩次不同使用者依序接受，以及同一 backend 排隊的 Promise.all 競爭；**真正多 session 的同時交易鎖仍待隔離 PostgreSQL 驗證**，不宣稱已證明並行正確性。
+
+申請 expired 為預留狀態；目前過期會以 INVITE_EXPIRED 拒絕接受／批准，不會背景更新 pending。後續 UI 依期限提示重發，若需要持久 expired 狀態須另接排程／明確管理操作。新帳號 Google 暱稱／avatar 預填、cache 清除、原 UI RPC 改接與所有媒體功能屬後續批次。
+
+實際指令與結果在本文件末尾完成紀錄；mock E2E 不代表新 DB RPC 已接通 UI。
+
+## Completion report（2026-12-25，本機）
+
+完成範圍：batch A 的資料庫／typed client 層；正式服務與整體 Phase 1 仍為 Partial。所有變更未提交，既有 user tooling 未更動。無新依賴、未執行 npm install 或任何網路安裝。
+
+變更檔案（16）：
+
+```text
+supabase/phase1/20261226000100_phase1_membership.sql
+supabase/phase1/20261226000100_phase1_membership.rollback.sql
+features/invitations/api.ts
+features/invitations/errors.ts
+features/invitations/api.test.ts
+features/memberships/api.ts
+lib/authz/types.ts
+lib/authz/policy.ts
+lib/authz/policy.test.ts
+tests/db/bootstrap.mjs
+tests/db/phase1-membership.test.mjs
+docs/phases/phase-1/MEMBERSHIP_INVITATIONS.md
+docs/phases/phase-1/MIGRATION_DESIGN.md
+docs/phases/PROGRESS.md
+docs/KNOWN_ISSUES.md
+docs/decisions/HUMAN_DECISION_LOG.md
+```
+
+| 實際命令 | 結果 |
+|---|---|
+| `npm run typecheck` | exit 0 |
+| `npm test` | exit 0，Node reporter：46 tests / 46 pass / 0 fail / 0 skip |
+| `npm run test:db` | exit 0，59 tests / 59 pass / 0 fail / 0 skip；其中 batch A 18 tests，含 core＋media hotfix forward、rollback/reapply、未知 policy 保留、姓名歧義／零元與未知收藏拒絕 |
+| `npm run test:scripts` | 受限沙箱兩次 exit 1，各 65 pass / 4 fail，子程序空 stdout；最小合成 spawnSync 重現 EPERM。相同原命令於較寬鬆本機環境 exit 0，69 pass / 0 fail / 0 skip，沒有修改或跳過測試 |
+| 下方指定檔案 ESLint | exit 0，0 diagnostics；npm offline，沒有 registry 請求 |
+| `git diff --check` | exit 0 |
+
+ESLint 的實際命令：
+
+```bash
+npm_config_offline=true npx eslint features/invitations/api.ts features/invitations/errors.ts features/invitations/api.test.ts features/memberships/api.ts lib/authz/types.ts lib/authz/policy.ts lib/authz/policy.test.ts tests/db/bootstrap.mjs tests/db/phase1-membership.test.mjs
+```
+
+磁碟檢查 `/mnt/d` 可用約 75 GiB、`/tmp` 約 728 GiB；本次只有 bounded 測試輸出，未建立備份或 dump。E2E 僅本機 loopback／mock；結果另列於下方，不表示 membership RPC 已接上產品 UI。
+
+E2E 僅執行一次，實際命令：
+
+```bash
+LD_LIBRARY_PATH=/home/frank/.local/share/trip-record-pwlibs/root/usr/lib/x86_64-linux-gnu npm run test:e2e
+npm run test:e2e:clean
+```
+
+前者 exit 0：138 項，134 passed、4 skipped、0 unexpected、0 flaky，三個 Chromium 專案、單一 worker，約 6.8 分鐘。4 skipped 為套件既有平台條件，沒有為本批新增 skip 或 expected failure。由於受限沙箱已確認子程序 EPERM，此唯一 E2E 在較寬鬆本機環境執行，仍沿用既有 env-excluding／外網拒絕 wrapper 與 synthetic mock；不是正式 OAuth／DB／Storage／R2 驗證。後者 exit 0，Playwright 產物與此 checkout 的隔離 E2E workspace 均已清理。最後 tracked diff 與新增 owned files 的空白檢查通過。

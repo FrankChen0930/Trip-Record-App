@@ -62,3 +62,7 @@
 - 使用者明確授權本機 A01：lint、定向依賴安全修補、P2-4／P2-5／KI-N1／P2-7、mock 回歸與文件；單一 Codex implementation worker，不自動 commit／push／merge。
 - 選定官方 SheetJS CDN 的固定 0.20.3 tarball，保留 XLSX／XLS／CSV；替代方案、風險及可回復性見 [ADR-0006](../adr/ADR-0006-spreadsheet-parser.md)。
 - 正式服務、真實 dotenv、SQL／RLS、部署與其他工作包沒有因此取得授權。完成證據見 [Batch 1.1](../phases/phase-1/BATCH_1_1_HEALTH.md)。
+
+## 2026-12-25 — coordinator 核准 Phase 1 batch A
+
+來源：本次 implementation-worker 指派與 [正式規格](../spec/Trip_Record_Phase_1_2_Spec.md) §1.1–1.3、§7.1–7.2。核准本機 `supabase/phase1/` additive SQL／rollback、membership／invitation typed API 與合成測試，不含 UI、production SQL、遠端連線或 Git 提交。平台 Owner 獨立旗標，舊 admin 不升級；group admin 僅 Owner 任命；既有旅程 legacy_group_edit、新旅程 group_shared＋同行共編；不能把整個群組當歷史同行；Owner 平常沒有旅程 bypass。未分離資料採較窄權限，原產品行為不重訂。Owner 標記、6 趟舊主辦人與同行回填屬待確認事實；完整選擇與限制見 [batch A](../phases/phase-1/MEMBERSHIP_INVITATIONS.md)。

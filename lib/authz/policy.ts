@@ -9,6 +9,7 @@ export interface Decision { allow: boolean; reason: Reason; auditRequired?: bool
 const yes = (reason: Reason = 'allowed'): Decision => ({ allow: true, reason });
 const no = (reason: Reason): Decision => ({ allow: false, reason });
 const inGroup = (c: AuthzContext, groupId = c.trip.groupId): boolean => !!c.member && c.memberships.some(g => g.groupId === groupId && g.memberId === c.member!.id);
+const legacyEditor = (c: AuthzContext): boolean => c.trip.legacyGroupEdit === true && c.trip.visibility !== 'private' && inGroup(c);
 const owner = (c: AuthzContext): boolean => c.member?.platformRole === 'owner';
 const readActions: readonly TripAction[] = ['view_list', 'read_summary', 'read_field', 'read_private_doc'];
 function maintenance(c: AuthzContext, action: TripAction): Decision | undefined {
@@ -39,14 +40,14 @@ export function canReadTripField(c: AuthzContext, field: string): Decision {
   if (!base.allow) return base;
   if (!(PARTICIPANT_FIELDS as readonly string[]).includes(field)) return no('field_private');
   return gate(c, 'read_field', () => {
-    if (isParticipant(c)) return yes();
+    if (isParticipant(c) || legacyEditor(c)) return yes();
     if (!inGroup(c) || !['limited', 'group_shared'].includes(c.trip.visibility)) return no('not_related');
     const fields: readonly string[] = c.trip.visibility === 'limited' ? SUMMARY_FIELDS : GROUP_SHARED_FIELDS;
     return fields.includes(field) ? yes() : no('field_private');
   });
 }
 function write(c: AuthzContext, action: TripAction): Decision {
-  return gate(c, action, () => !isParticipant(c) ? no('participant_required') : !lifecycleAllows(c.trip, c.now, action) ? no('lifecycle_locked') : yes());
+  return gate(c, action, () => !isParticipant(c) && !legacyEditor(c) ? no('participant_required') : !lifecycleAllows(c.trip, c.now, action) ? no('lifecycle_locked') : yes());
 }
 export const canEditItinerary = (c: AuthzContext): Decision => write(c, 'edit_itinerary');
 export const canEditPlaces = (c: AuthzContext): Decision => write(c, 'edit_places');
