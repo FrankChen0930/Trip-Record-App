@@ -1,5 +1,4 @@
 /** DRAFT — NOT RECONCILED WITH PRODUCTION SCHEMA. Spec §6.2. */
-// @ts-expect-error TS5097: Node type-stripping requires explicit .ts imports.
 import { dateDifference, isLocalDate } from './time.ts';
 export const sourcePlatforms = ['manual', 'friend', 'map', 'instagram', 'threads', 'facebook', 'youtube', 'tiktok', 'blog', 'official', 'ai', 'file', 'historical_visit'] as const;
 export type SourcePlatform = typeof sourcePlatforms[number];

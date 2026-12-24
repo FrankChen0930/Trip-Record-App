@@ -1,10 +1,7 @@
 /** DRAFT — NOT RECONCILED WITH PRODUCTION SCHEMA. Trusted server snapshots only. */
-// @ts-expect-error TS5097: explicit extension required by Node type-stripping.
 import { platformAccess, isParticipant, organizer, organizerAuthority } from './identity.ts';
-// @ts-expect-error TS5097: explicit extension required by Node type-stripping.
 export { platformAccess, isParticipant } from './identity.ts';
 import type { AuthzContext, InviteTarget, McpGrant, McpScope, MaintenanceSession, PrivateDocument, TripAction } from './types.ts';
-// @ts-expect-error TS5097: Node strip-types requires .ts; project check lacks allowImportingTsExtensions.
 import { lifecycleAllows } from './lifecycle.ts';
 export const REASONS = ['allowed', 'unauthenticated', 'platform_inactive', 'not_related', 'field_private', 'participant_required', 'organizer_required', 'document_grant_required', 'group_admin_required', 'owner_required', 'group_member_required', 'lifecycle_locked', 'audit_required', 'maintenance_read', 'maintenance_write', 'mcp_denied', 'grant_denied', 'confirmation_required'] as const;
 export type Reason = typeof REASONS[number];

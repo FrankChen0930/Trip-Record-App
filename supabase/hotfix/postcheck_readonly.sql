@@ -9,6 +9,15 @@ select t.tablename,t.rowsecurity,c.relforcerowsecurity,
  (select count(*) from pg_catalog.pg_policies p where p.schemaname='public' and p.tablename=t.tablename and p.policyname like 'hotfix_guard_%') as guard_count
 from pg_catalog.pg_tables t join pg_catalog.pg_class c on c.oid=format('public.%I',t.tablename)::regclass
 where t.schemaname='public' order by t.tablename;
+-- R5-1 trigger inventory: enabled state and exact invoker function configuration.
+select n.nspname as table_schema,c.relname as table_name,t.tgname as trigger_name,
+ t.tgenabled,p.proname as function_name,p.prosecdef,p.proconfig
+from pg_catalog.pg_trigger t
+join pg_catalog.pg_class c on c.oid=t.tgrelid
+join pg_catalog.pg_namespace n on n.oid=c.relnamespace
+join pg_catalog.pg_proc p on p.oid=t.tgfoid
+where n.nspname='public' and t.tgname in ('hotfix_cover_reference','hotfix_photo_reference')
+order by c.relname,t.tgname;
 -- Effective anon/authenticated privileges; PUBLIC has ACL grantee 0 rather than a role OID.
 select c.relname as table_name,r.role,p.privilege,
  case when r.role='PUBLIC' then exists(select 1 from pg_catalog.aclexplode(coalesce(c.relacl,pg_catalog.acldefault('r',c.relowner))) a where a.grantee=0 and a.privilege_type=p.privilege)
@@ -48,7 +57,7 @@ select has_column_privilege('authenticated','public.trip_members','pin','SELECT'
  has_column_privilege('authenticated','public.trip_members','email','SELECT') as direct_email_read,
  has_column_privilege('authenticated','public.trip_members','role','UPDATE') as role_write;
 select count(*) as unexpected_executable_definers from pg_catalog.pg_proc p join pg_catalog.pg_namespace n on n.oid=p.pronamespace
-where n.nspname='public' and p.prosecdef and not exists(select 1 from unnest(array['public.app_current_member_id()','public.app_is_active_member()','public.app_is_admin()','public.app_member_group_ids()','public.app_can_access_trip(uuid)','public.app_can_read_member(uuid)','public.app_list_members()','public.app_claim_member_by_verified_email()','public.app_admin_update_member(uuid,text,text,uuid)','public.app_photo_object_shared(uuid)']) as a(signature) where p.oid=to_regprocedure(a.signature)) and has_function_privilege('authenticated',p.oid,'EXECUTE');
+where n.nspname='public' and p.prosecdef and not exists(select 1 from unnest(array['public.app_current_member_id()','public.app_is_active_member()','public.app_is_admin()','public.app_member_group_ids()','public.app_can_access_trip(uuid)','public.app_can_read_member(uuid)','public.app_list_members()','public.app_claim_member_by_verified_email()','public.app_admin_update_member(uuid,text,text,uuid)','public.app_photo_object_shared(uuid)','public.app_storage_media_allowed(text,text,text,uuid,uuid)']) as a(signature) where p.oid=to_regprocedure(a.signature)) and has_function_privilege('authenticated',p.oid,'EXECUTE');
 -- Inventory only. Hotfix never alters publications. Sensitive roster tables should be removed by owner.
 select pt.pubname,pt.schemaname,pt.tablename,c.relreplident as replica_identity,
  pt.tablename in ('trip_members','groups','group_members') as recommend_owner_removal

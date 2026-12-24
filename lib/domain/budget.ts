@@ -1,5 +1,4 @@
 /** DRAFT — NOT RECONCILED WITH PRODUCTION SCHEMA. Spec §4.2. */
-// @ts-expect-error TS5097: explicit extension required by Node type-stripping; project does not enable allowImportingTsExtensions.
 import { add, subtract, sumByCurrency, multiply, money, splitEqual } from './money.ts';
 import type { Money } from './money.ts';
 export const budgetCategories = ['flights', 'lodging', 'food', 'transport', 'tickets', 'shopping', 'other', 'custom'] as const;

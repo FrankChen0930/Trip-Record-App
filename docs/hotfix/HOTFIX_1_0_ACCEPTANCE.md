@@ -1,22 +1,45 @@
-# Hotfix 1.0 acceptance — Review R4 (2026-12-25)
+# Hotfix 1.0 acceptance — media privacy batch (2026-12-25)
+
+**R5-1 fixed locally**：media forward SQL 加入 `BEFORE INSERT OR UPDATE` reference integrity triggers，非 admin 新封面只允許 NULL 或 `covers/<NEW.id>/<uuid>.(jpg|jpeg|png|webp|gif)`；UPDATE 可保留原 legacy 值。照片不可新增／改指向 Storage URL／非空裸物件 path（含 `trip-photos/`），外部 HTTP(S) URL 與 R4-4 storage_path 限制保留。`tests/db/hotfix-rls.test.mjs` 的 `R5-1 reference integrity preserves legacy values, binds new covers and rejects Storage photo retargeting` 與 `tests/db/storage-media.test.mjs` 的 `R5-1 references cannot grant known cross-group Storage objects` 提供回歸證據；原跨組重現已先確認 RED。正式 owner caller-role／hostile-reference gate 仍必須通過，lockdown 不因本機測試解除。
 
 本次只在 `hotfix/1.0-security` 本機修正及驗證。未讀取真實 `.env*`、未連線正式／cloud 服務、未部署／套正式 SQL、未 commit。PGlite、API fakes 與 Playwright mock 均使用合成資料；瀏覽器服務僅 localhost。先前 dependency batch 不變，本次未重新執行網路 audit。
 
 **Owner release decision：Data API 目前 DISABLED。維持停用並部署 app／套 SQL → owner 直接 SQL session 以 caller roles 驗證 → owner 重新啟用 Data API → browser／API／Realtime smoke。任何恢復 unrestricted grants 的 rollback 前必須先停用 Data API。** 本機 PASS 不代表准許正式環境重新啟用。
 
-## Owner 項目 1–10
+## R5-1 reference integrity
+
+Triggers 與 Storage read policies 同置於 media forward SQL；media rollback 先恢復原有 lockdown（若原先存在），再移除 policies、兩個 triggers 及 invoker functions。postcheck 列出 trigger 名稱／enabled state／function security/search_path。無 postgres role bypass。照片 Storage URL 判斷涵蓋任意 host 的 `/storage/`，因 legacy read helper 也認這些 alias，避免只擋 supabase.co 卻留下自訂 host 繞過。helper 亦認裸物件名，所以非空非 HTTP(S) 值同樣拒絕；新增 `legacy/b.jpg` 回歸先 RED（Missing expected rejection）再修正。R2 upload 的空 url／有前綴 storage_path 與 NULL url 均有正例。
+
+建立旅程原先 INSERT 預設 Unsplash URL，已改為 NULL，並保留 UI fallback；先取得 trip id 再上傳 UUID cover／UPDATE。browser `creates a circle trip with dates and edits its name` 改精確驗 NULL，既有 cover upload ordering assertions 保留。legacy 引用未重寫；admin 維護仍受既有 RLS／R4-4 約束。
+
+R6-1 本輪指定檢查（2026-12-25，本機合成資料；下方 media／R4／R3 表格仍是歷史紀錄）：
+
+| Command | Result |
+| --- | --- |
+| `npm run typecheck` | PASS |
+| `npx eslint lib/photoUrls.ts lib/photoUrls.test.ts tests/db/hotfix-rls.test.mjs tests/db/storage-media.test.mjs` | PASS |
+| `npm test` | PASS — 109 tests；R6 legacy signing tests 在原 HEAD route 有兩項預期 RED，修正後通過 |
+| `npm run test:db` | PASS — 38 tests；含兩項指定 R6-1、原 R4-4／R5-1、core rerun 與 rollback guard |
+| `npm run test:scripts` | PASS — 18 tests |
+| `LD_LIBRARY_PATH=/home/frank/.local/share/trip-record-pwlibs/root/usr/lib/x86_64-linux-gnu npm run test:e2e && npm run test:e2e:clean` | PASS — reporter: 110 passed／4 skipped；既有 P0-B1／P2-4 mobile expected-failure 標記未變，cleanup 完成 |
+| `node scripts/dev/with-isolated-env.mjs -- npm run build` | PASS — isolated webpack production build |
+
+未讀取真實 `.env*`、未連 cloud、未 commit；正式 owner reconcile／release gates 尚未執行。
+
+## Owner 項目（media batch 更新；原 R3/R4 編號保留）
 
 | 項目 | 驗收結果與本機證據 | 正式 release gate／限制 |
 |---:|---|---|
 | 1 回滾依賴順序 | `R3-1`：forward → Storage → rollback → forward 成功；同交易先依明確名稱移除 Storage policies，再 public policies／依賴函式／helpers；沒有 `DROP ... CASCADE`。原 ACL snapshot 包含 sequence。 | owner 先停用 Data API；核對實際依賴與備份。 |
-| 2 封面 | `R3-2` SQL：INSERT 需 path trip access；UPDATE/DELETE 需 admin 或 trip access + owner UID，原／新位置都受限；legacy 非 admin 拒絕。mock browser：新 trip 回傳 id 後才上傳 `covers/<trip UUID>/<random UUID>.<ext>`。 | Storage schema／舊 policies／bucket public flag 與實際 SDK owner 欄位需核對。讀取未改，public covers 匿名可讀。 |
+| 2 封面 | `R3-2` SQL：INSERT 需 path trip access；UPDATE/DELETE 需 admin 或 trip access + owner UID，原／新位置都受限；legacy 非 admin 拒絕。mock browser：新 trip 回傳 id 後才上傳 `covers/<trip UUID>/<random UUID>.<ext>`。 | Storage schema／舊 policies／bucket public flag 與實際 SDK owner 欄位需核對。owner 已將兩 buckets private；新讀取用 signed URLs，待 owner transaction gate 與實際 SDK owner 欄位驗證。 |
 | 3 Claim | `R3-3`：confirmed email-signup 無 Google identity 拒絕、未驗證 Google 拒絕、verified Google 成功、同 email 第二個 UID 拒絕、已綁定拒絕。email lower/trim，忽略 auth.users email／confirmed timestamp／metadata；原 admin binding RPC 保留。 | Auth provider／signup／email confirmations checklist 必驗。只有 Google 的產品建議停用 Email provider／email-password signup；勿誤關全域 Google 首次建帳。未測真實多連線競爭，SQL table lock 序列化。 |
 | 4 Realtime DELETE | `R3-4`：postcheck 列出 publication table names／replica identity 並標示 trip_members／groups／group_members；forward 不改 publication。 | owner 已接受 DELETE primary keys／事件時間可能送給任何 authenticated subscriber；Phase 1 改 server-filtered broadcast。建議 owner 另審移除名冊三表，未執行。需 hostile subscriber smoke。 |
 | 5 Sequences | `R3-5`：舊 authenticated UPDATE／USAGE 撤銷；unbound `setval(legacy_sequence,…)` 拒絕。13 表欄位擁有或 default 參照的 sequence 取得 USAGE；不給 SELECT／UPDATE。postcheck 列出三種角色的 grants。 | dump 核對其他 object creators 的 defaults／sequence RPC；USAGE 本身仍可消耗序號。 |
 | 6 Photo delete | `R3-6` PGlite：boolean-only SECURITY DEFINER RPC 先檢查 caller 可存取 photo trip，再查所有 trips 的 original／thumbnail aliases，含混合副檔名大小寫與直接 thumbnail 引用；無權 caller 拒絕。route fakes：shared 保留物件仍刪 row、false 才刪 R2、RPC error／非 boolean fail closed。 | 非原子：reference check 後仍可能新增引用；R2／DB 部分失敗需重試／受控清理。真實 R2 未測。 |
-| 7 Trip group | `R3-7` unit + browser：member 預設首個本人 group；create/edit 不提供 no-group；無 group 顯示說明並禁建。admin 保留 no-group。 | NULL-group 歷史旅程 admin-only，owner 確認相容性。 |
+| 7 媒體 read/upload/delete | Read ACL reference injection 已以 R5-1 triggers 修正；其餘新 R2 signed GET route（15 分鐘／no-store／user RLS／key prefix），visible-page 批次 cache、一次錯誤刷新、thumbnail fallback／燈箱／影片；Storage signed covers／legacy photos，新 cover 存 path；PGlite 模擬 7 originals + lockdown，驗跨組／anon／unbound 拒絕、owner writes、legacy 保護、rollback/relock。 | Owner private buckets／R2 public OFF 已生效，不重跑；替代政策套用／caller gate／解除 lockdown 只按同交易 switch-over；再 owner enable API／真實媒體 smoke。已簽 URL 最多 15 分鐘有效、下載副本不可追回。 |
+| 7a Trip group（原 R3-7） | `R3-7` unit + browser：member 預設首個本人 group；create/edit 不提供 no-group；無 group 顯示說明並禁建。admin 保留 no-group。 | NULL-group 歷史旅程 admin-only，owner 確認相容性。 |
 | 8 Error honesty | `R3-8` unit + browser：roster error 可見、零列 trip UPDATE 顯示權限錯誤且保留表單；trips／itinerary／expenses／members／wish_places mutations 回傳 IDs 並檢查受影響 rows。 | retained restrictive policies 仍可拒絕合法操作；需真實 PostgREST smoke。NULL-owner wishes admin-only。 |
-| 9 Deployment／maintenance | `R3-9` unit + browser：404／503／network 顯示「服務維護中，請稍後再試」，與未授權／permission 分開，可 retry 恢復；保留缺 RPC PGRST202 的限定相容路徑。部署文件含 SET LOCAL caller role + 合成 JWT claims SQL gate 與停 API 優先 rollback。 | 停 API 時無正常 DB 功能；正式 owner SQL／enable／smoke 仍未執行。 |
+| 9 Historical compatibility／Deployment／maintenance | `R3-9` unit + browser：404／503／network 顯示「服務維護中，請稍後再試」，與未授權／permission 分開，可 retry 恢復；保留缺 RPC PGRST202 的限定相容路徑。部署文件含 SET LOCAL caller role + 合成 JWT claims SQL gate 與停 API 優先 rollback。R6-1：RLS-visible legacy R2 key 通過安全檢查即可簽讀；符合 current key 格式者仍須通過 trip prefix 檢查。僅 image 副檔名推導 thumbnail，其餘 thumb 請求回原檔並標 `thumbFallback:true`；client 直接呈現回傳 URL，現有 retry／原圖 fallback 保留。core BEFORE trigger 取代 WITH CHECK 的 path 規則，legacy path 未變可改 day 等非媒體欄位；改 path／trip_id／is_storage 需重驗，media replacement 與 media-only rollback 均保留此保護。unit rejection cases 與兩項 `R6-1` PGlite tests 驗證。 | 停 API 時無正常 DB 功能；正式 owner SQL／enable／smoke 仍未執行。release 前依 DEPLOYMENT 的 reconcile gate 核對現有 dump／inventory 的 non-conforming 與 missing aggregates；約 543 rows／1078 objects 僅供背景核對，不代表已驗證相容或逐列一物件。 |
 | 10 Login text | `R3-10`：登入文字改管理員預先指定 email 流程，無 PIN 認領承諾；unit + browser 驗證。 | 需與實際 Auth providers 設定一致。 |
 
 ## Review R4 disposition
@@ -26,12 +49,33 @@
 | R4-1 High | Fixed locally | trips 的兩個 SELECT policies 改用列上 group_id + active member/admin 判斷。`R4-1 ...` PGlite 測試涵蓋 member/admin 建旅程 RETURNING，以及全部 13 表的 INSERT RETURNING；memo 回傳全欄、member 回傳 app 指定安全欄、ticket INSERT 與 conflict UPDATE 分支均驗證。 |
 | R4-2 Medium | Fixed locally | 改用 `lower(identity_data->>'email_verified') = 'true'`；malformed／數值／object／array／null／false 及 PostgreSQL 寬鬆布林別名均不認領，同 caller 另有有效 Google identity 時正常認領。 |
 | R4-3 Medium | Fixed locally | 以 pg_attrdef → pg_depend 找 default 參照的 sequence，保留 owned/identity sequence；僅授 authenticated USAGE。public 未擁有 sequence 及跨 schema default INSERT 均成功，SELECT/setval 仍拒絕，無關 sequence 不授權。preflight/postcheck 列 sequence schema/name、table/column 與 owned/default 來源；postcheck 顯示有效 ACL。rollback/reapply 驗證原 sequence ACL 還原。 |
-| R4-4 Low | Fixed locally | trip_photos 的 permissive/restrictive WITH CHECK 均限制 `trips/<trip_id>/` 前綴，允許 NULL 或 `is_storage=false` 的 HTTP(S) URL。INSERT/UPDATE 拒絕已存在他組 key、相似前綴與 legacy key；單改 is_storage=false 不能繞過。合法 key、NULL 與外部 URL 仍可寫入。歷史異常資料未重寫，原 read/delete 路徑保留。 |
+| R4-4 Low | Fixed locally | R6-1 將 `trips/<trip_id>/` 規則由 permissive/restrictive WITH CHECK 移至 BEFORE trigger；WITH CHECK 保留 trip access。INSERT／媒體 identity 改變拒絕他組 key、相似前綴與 legacy key，允許 NULL 或 `is_storage=false` 的 HTTP(S) URL。單改 is_storage=false 不能繞過。UPDATE 保留原 legacy path 可改非媒體欄位；不重寫歷史資料。 |
 | R4-5 Low | Fixed locally | 預設交通的 trip 單列更新仍要求回傳 id；整趟 itinerary batch 接受零列與多列，仍傳遞實際 DB error。`R4-5 ...` unit test 驗證上述四種結果。 |
 
 SELECT policy 稽核涵蓋全部其他 12 表：groups/group_members 直接以 row id/group_id + caller membership/admin 判斷；trip_members 的 app_can_read_member 對 admin INSERT 不依賴新列可見性，其他分支使用 caller id／既有 group_members；trip_itinerary、trip_accommodations、trip_photos、trip_expenses、trip_bucket_list、trip_memos、trip_journals 以 row.trip_id 查既有 parent；ticket 以 row.itinerary_id 查既有 itinerary/trip；wish_places 直接比 row.found_by 與 caller member id。未發現另一個需要回查剛插入同列才能通過的 SELECT policy。全部 app INSERT/UPSERT 接 `.select()` 的表均有 RETURNING 測試，另加 photos/journals，完整涵蓋 13 表。
 
 R4-1 至 R4-5 皆先加入同名回歸測試並觀察 RED，再修正至 GREEN。原 R3 批次測試把合法零列視為權限錯誤，與 R4-5 新規格衝突；保留拒絕／不套用時成功的斷言，將 batch stub 改為真正的 DB error；單列零列拒絕、其他原測試斷言均保留。未新增正式 DB objects，rollback 沿用既有 policy/helper 移除流程；ACL snapshot 擴充包含跨 schema default sequences，rollback 註解同步說明。
+
+## Media batch evidence
+
+本批新增 `supabase/hotfix/20261225000200_storage_media_policies.sql`／rollback、emergency re-lock、local/dev verified-state addendum、[單交易 owner switch-over](STORAGE_MEDIA_SWITCHOVER.md)、[4 個物件整併評估](STORAGE_TO_R2_CONSOLIDATION.md)（未執行）。新版 forward 保留 lockdown／7 originals；Phase 1 cleanup 等 owner 提供 policyname／permissive／roles／cmd／qual／with_check listing。R2 creds GetObject 與 CORS 必須由 owner gate 確認。新 SQL helper 的確切 signature 納入 core／postcheck 的 reviewed function 清單；未知 RPC guard 不變。Storage UPDATE 不得把目標 bucket 的物件移到其他 bucket。URI path matching 精確解碼、拒絕 suffix／wildcard 混淆與 malformed encoding。
+
+首次 storage 測試發現 set-returning helper 的 ANY 用法錯誤，修正為 ANY(SELECT ...) 後通過；新增 URI／rollback 覆核仍通過。首次 browser 錯誤刷新測試發現 mock 重發同 URL 無法觸發 reload，mock 每次發出不同合成 signature，app 同時以 expiresAt 作 media element version，涵蓋重新簽發可能同 URL 的情況。沒有移除或放寬既有斷言。
+
+| Exact command | Exit／結果 |
+|---|---|
+| `npm run typecheck` | 0。 |
+| `npx eslint <全部變更 JS/TS/MJS 檔案> --format json` | 1；1 existing error／1 existing warning，均 expense page；同設定 HEAD 對照 1 error／1 warning，無新增診斷。完整參數見下方 media lint 清單。 |
+| `npm test` | 0；106／106 pass，0 fail。 |
+| `npm run test:db` | 0；35／35 pass，0 fail。 |
+| `npm run test:scripts` | 0；18／18 pass，0 fail。 |
+| `LD_LIBRARY_PATH=/home/frank/.local/share/trip-record-pwlibs/root/usr/lib/x86_64-linux-gnu npm run test:e2e && npm run test:e2e:clean` | 0；114 cases：106 正常通過、4 既有 expected failures、4 既有 skipped；CLI 110 passed／4 skipped（6.9m），無非預期失敗。clean exit 0，已移除 artifacts／server snapshots。 |
+| `node scripts/dev/with-isolated-env.mjs -- npm run build` | 0；Next 16.5.3 webpack／TypeScript／16/16 static pages／traces 完成，含 /api/photos/urls。 |
+| `git diff --check` | 0。 |
+
+媒體 hook 單元測試驗 cache／batch／refresh 核心；browser mocks 驗真正 hook 的呈現／網路行為。影片 mock 驗原檔 key 路徑，不證明真實影片解碼／seek；正式 signed GET、Storage SDK、CORS 與 credentials 仍需 owner smoke。此表為前批 media 檢查紀錄：當時 DB 35 項含一個重現未修補 reference-based ACL 問題的測試。R5-1 已將它改為拒絕攻擊的回歸測試，最新結果見上方 R5 檢查；本機通過仍不取代 owner gate。
+
+以下 R4／R3 results 為歷史紀錄，不代表本批重新執行結果。
 
 ## Exact checks（本批 R4）
 
@@ -86,7 +130,7 @@ PGlite 是 inferred baseline 上的 auth.users／auth.identities／storage.objec
 
 Browser mock 有 bearer session 與有限 RLS predicate，對外請求阻擋；不是正式 OAuth／JWT／DB／R2／Realtime 驗證。既有 expected failures／skips 保留，不降低斷言。iPhone／Pixel 是 Chromium emulation，非真機或 WebKit。
 
-已知 public R2 URLs 與 public covers **仍可由匿名使用者讀取**；hotfix 不將媒體改私有。Realtime DELETE 的 primary key／時間 metadata 是 owner 接受的 hotfix residual，不可宣稱 unbound authenticated 完全收不到任何 metadata。R2 刪除／DB row 及引用查核不具跨系統原子性。正式 release 仍需備份復原、schema／Auth gate、SQL caller-role gate，以及啟 API 後 browser／API／Storage／R2／Realtime smoke，詳見 [部署計畫](HOTFIX_1_0_DEPLOYMENT.md) 與 [設計](HOTFIX_1_0_DESIGN.md)。
+2026-12-25 owner 已關閉 R2 public development URL（無 custom domain）並將兩 Storage buckets private。**簽名 URLs 在權限撤銷後仍可能有效至到期（最多 15 分鐘），已下載副本不可追回**。Realtime DELETE 的 primary key／時間 metadata 是 owner 接受的 hotfix residual，不可宣稱 unbound authenticated 完全收不到任何 metadata。R2 刪除／DB row 及引用查核不具跨系統原子性。正式 release 仍需備份復原、schema／Auth gate、SQL caller-role gate，以及啟 API 後 browser／API／Storage／R2／Realtime smoke，詳見 [部署計畫](HOTFIX_1_0_DEPLOYMENT.md) 與 [設計](HOTFIX_1_0_DESIGN.md)。
 
 ## ESLint 完整檔案參數
 
@@ -141,5 +185,36 @@ npx eslint \
   tests/db/hotfix-rls.test.mjs \
   tests/e2e/mock.ts \
   tests/e2e/r3-ui.spec.ts \
+  --format json
+```
+
+## Media lint 完整參數
+
+```sh
+npx eslint \
+  app/api/photos/urls/route.ts \
+  'app/trip/[id]/expense/page.tsx' \
+  'app/trip/[id]/photos/page.tsx' \
+  components/Lightbox.tsx \
+  features/home/components/TripCard.tsx \
+  features/itinerary/components/TripHero.tsx \
+  features/photos/api.ts \
+  features/photos/components/StableMasonry.tsx \
+  features/photos/hooks/useMediaUrls.ts \
+  features/photos/lib/mediaCache.test.ts \
+  features/photos/lib/mediaCache.ts \
+  features/trips/api.ts \
+  features/trips/hooks/useCoverUrl.ts \
+  lib/env/index.test.ts \
+  lib/env/index.ts \
+  lib/photoUrls.test.ts \
+  lib/photoUrls.ts \
+  lib/storageMedia.test.ts \
+  lib/storageMedia.ts \
+  tests/db/baseline.test.mjs \
+  tests/db/bootstrap.mjs \
+  tests/db/storage-media.test.mjs \
+  tests/e2e/mock.ts \
+  tests/e2e/photos.spec.ts \
   --format json
 ```

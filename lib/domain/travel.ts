@@ -1,5 +1,4 @@
 /** DRAFT — NOT RECONCILED WITH PRODUCTION SCHEMA. Spec §5 contracts, no document access authorization. */
-// @ts-expect-error TS5097: Node type-stripping requires explicit .ts imports.
 import { durationMinutes, nights } from './time.ts';
 import type { LocalDateTime } from './time.ts';
 import type { Money } from './money.ts';

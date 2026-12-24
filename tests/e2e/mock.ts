@@ -9,6 +9,16 @@ export const test = base.extend<{ mock: { writes: Write[]; blocked: string[]; ta
   rpcAvailable: [true, { option: true }],
   mock: [async ({ page, context, member, rpcAvailable, baseURL }, use) => {
     const tables = seed(), writes: Write[] = [], blocked: string[] = [];
+    // Private media fixtures: exercise actual client signed-URL paths, never r2.dev.
+    for (const photo of tables.trip_photos) {
+      photo.is_storage = true;
+      photo.storage_path = `trips/${photo.trip_id}/day${photo.day}/synthetic-${photo.id}.jpg`;
+      photo.url = '';
+    }
+    for (const [index, trip] of tables.trips.entries()) trip.cover_url = index === 0
+      ? `http://127.0.0.1:54321/storage/v1/object/public/trip-covers/covers/${trip.id}/legacy.jpg`
+      : `covers/${trip.id}/synthetic.jpg`;
+    let signedSequence = 0;
     let next = 1000;
     // Synthetic auth session, no PIN/local identity. 99 represents signed-in unbound.
     const userId = member === null ? null : id(member === 20 ? 1 : member === 21 ? 2 : member);
@@ -47,6 +57,19 @@ export const test = base.extend<{ mock: { writes: Write[]; blocked: string[]; ta
       if (!['127.0.0.1', 'localhost'].includes(url.hostname)) { blocked.push(req.url()); await route.abort('blockedbyclient'); return; }
       const json = (data: unknown, status = 200, headers = {}) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(data), headers });
       if (url.pathname.startsWith('/api/') && (req.headers().authorization !== `Bearer ${token}` || !me)) { await json({ error: 'MEMBER_REQUIRED' }, 403); return; }
+      if (url.pathname === '/api/photos/urls') {
+        const body = req.postDataJSON();
+        if (!canTrip(body.tripId)) { await json({ error: 'TRIP_FORBIDDEN' }, 403); return; }
+        writes.push({ table: 'media-urls', method: req.method(), body, query: '' });
+        const visible = tables.trip_photos.filter(p => p.trip_id === body.tripId && body.photoIds.includes(p.id) && canTrip(p.trip_id) && p.is_storage);
+        signedSequence++;
+        const result = Object.fromEntries(visible.map(p => {
+          const original = String(p.storage_path);
+          const key = body.variant === 'thumb' && !/\.(mp4|mov)$/i.test(original) ? original.replace(/\.[^/.]+$/, '') + '_thumb.webp' : original;
+          return [String(p.id), { url: `http://127.0.0.1:54321/mock-media/signed/${key}?signature=synthetic-${signedSequence}`, expiresAt: Date.now()+900000 }];
+        }));
+        await json(result, 200, { 'cache-control': 'no-store' }); return;
+      }
       if (url.pathname === '/api/photos/presign') {
         if (!canTrip(req.postDataJSON().tripId)) { await json({ error: 'TRIP_FORBIDDEN' }, 403); return; }
         writes.push({ table: 'presign', method: req.method(), body: req.postDataJSON(), query: '' });
@@ -57,9 +80,20 @@ export const test = base.extend<{ mock: { writes: Write[]; blocked: string[]; ta
       // Never execute service-proxy handlers in the app server.
       if (url.pathname.startsWith('/api/places/')) { await json({ results: [], weekdayDescriptions: [] }); return; }
       if (url.pathname.startsWith('/mock-put/')) { writes.push({ table: 'object', method: req.method(), body: { bytes: req.postDataBuffer()?.length, contentType: req.headers()['content-type'] }, query: '' }); await route.fulfill({ status: 200 }); return; }
-      if (url.pathname.startsWith('/mock-media/')) { await route.fulfill({ contentType: 'image/png', body: png }); return; }
+      if (url.pathname.startsWith('/mock-media/') || url.pathname.startsWith('/storage/v1/mock-media/')) { await route.fulfill({ contentType: 'image/png', body: png }); return; }
       if (url.pathname.startsWith('/auth/v1/')) { await json(userId ? user : { user: null, session: null }); return; }
       if (url.pathname.startsWith('/storage/v1/')) {
+        if (url.pathname.startsWith('/storage/v1/object/sign/')) {
+          const parts = url.pathname.slice('/storage/v1/object/sign/'.length).split('/');
+          const bucket = parts.shift(), path = parts.join('/');
+          const tripId = /^covers\/([0-9a-f-]{36})\//.exec(path)?.[1];
+          const referenced = bucket === 'trip-covers' && tripId && canTrip(tripId);
+          const legacy = bucket === 'trip-photos' && tables.trip_photos.some(p => canTrip(p.trip_id) && String(p.url).includes('/trip-photos/'+path));
+          if (!referenced && !legacy) { await json({ message: 'RLS_DENIED' },403); return; }
+          writes.push({ table: 'storage-sign', method: req.method(), body: req.postDataJSON(), query: url.pathname });
+          await json({ signedURL: `/mock-media/storage/${bucket}/${path}?token=synthetic` }); return;
+        }
+
         if (['POST', 'PUT', 'DELETE'].includes(req.method())) {
           const match = url.pathname.match(/\/trip-covers\/covers\/([0-9a-f-]{36})\//);
           if (!match || !canTrip(match[1])) { await json({ message: 'RLS_DENIED' }, 403); return; }

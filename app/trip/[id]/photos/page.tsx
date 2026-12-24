@@ -10,7 +10,8 @@ import { useConfirm } from '@/components/ConfirmDialog';
 import { useTrip } from '@/features/trips/hooks/useTrip';
 import { usePhotos } from '@/features/photos/hooks/usePhotos';
 import { useUploadPhotos, useAddPhotoLink, useDeletePhoto } from '@/features/photos/hooks/usePhotoMutations';
-import { photoDisplayUrl, isVideoPath } from '@/features/photos/api';
+import { isVideoPath } from '@/features/photos/api';
+import { useMediaUrls } from '@/features/photos/hooks/useMediaUrls';
 import StableMasonry from '@/features/photos/components/StableMasonry';
 import { tripEnded, selectedDay, orderAlbum } from '@/features/photos/lib/album';
 import { useLocalToday, usePhotoPreference } from '@/features/photos/hooks/usePhotoSelection';
@@ -65,14 +66,19 @@ export default function PhotoArchivePage() {
   };
 
   const filteredPhotos = useMemo(() => album ? orderAlbum(photos) : photos.filter((p) => p.day === activeDay), [photos, activeDay, album]);
+  const thumbnails = useMediaUrls(tripId, filteredPhotos, 'thumb');
+  const originals = useMediaUrls(tripId, filteredPhotos, 'original');
   const lightboxImages = useMemo(
     () =>
       filteredPhotos.map((p) => ({
-        url: photoDisplayUrl(p),
+        url: originals.urls[p.id]?.url ?? '',
+        version: originals.urls[p.id]?.expiresAt,
+        failed: originals.error,
+        refresh: () => originals.refresh(p.id),
         isVideo: isVideoPath(p.storage_path ?? p.url),
         caption: new Date(p.created_at).toLocaleDateString(),
       })),
-    [filteredPhotos]
+    [filteredPhotos, originals]
   );
 
   const busy = upload.isPending || addLink.isPending;
@@ -177,7 +183,7 @@ export default function PhotoArchivePage() {
             {!album && <p className="text-sm" style={{ color: 'var(--color-ink-muted)' }}>使用底部控制列上傳或貼上連結！</p>}
           </div>
         ) : (
-          <StableMasonry photos={filteredPhotos} album={album} onOpen={index => { setLightboxIndex(index); setLightboxOpen(true); }} onDelete={handleDelete} />
+          <StableMasonry thumbnails={thumbnails} originals={originals} photos={filteredPhotos} album={album} onOpen={index => { setLightboxIndex(index); setLightboxOpen(true); }} onDelete={handleDelete} />
         )}
       </div>
 

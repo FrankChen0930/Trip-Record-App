@@ -1,5 +1,4 @@
 /** DRAFT — NOT RECONCILED WITH PRODUCTION SCHEMA. Spec §4.3. */
-// @ts-expect-error TS5097: Node type-stripping requires explicit .ts imports.
 import { toEpoch, isLocalDate } from './time.ts';
 import type { LocalDateTime } from './time.ts';
 export const constraintKinds = ['fixed_time', 'fixed_date', 'preferred_slot', 'flexible', 'must_schedule'] as const;

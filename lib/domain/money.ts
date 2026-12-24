@@ -1,5 +1,4 @@
 /** DRAFT — NOT RECONCILED WITH PRODUCTION SCHEMA. Spec §4.2. */
-// @ts-expect-error TS5097: Node type-stripping requires explicit .ts imports.
 import { isLocalDate } from './time.ts';
 export const currencyExponents = { KRW: 0, TWD: 2, JPY: 0, USD: 2, EUR: 2 } as const;
 export type Currency = keyof typeof currencyExponents;

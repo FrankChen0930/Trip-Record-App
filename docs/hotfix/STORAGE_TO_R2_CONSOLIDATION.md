@@ -1,0 +1,21 @@
+# Supabase Storage → R2 consolidation evaluation
+
+Evaluation only — **NOT executed**. Owner reports 1 trip-covers object and 3 legacy trip-photos objects (2026-12-25); contents, hashes, references and trip mapping have not been inspected. Both Storage buckets remain private; emergency lockdown stays until the separately verified owner switch-over. This evaluation grants no authorization for a transfer or DB rewrite.
+
+| Option | Mapping and DB change | Tradeoffs |
+|---|---|---|
+| Keep 4 objects in Storage | Existing cover_url paths/legacy URLs and photo URLs use 900-second Storage signed reads under RLS. | Smallest hotfix scope; two storage systems and policies remain. |
+| Move legacy photos only | Inventory every reference, assign `trips/<trip UUID>/day<day>/<new UUID>.<ext>` in R2; derive/upload thumbnails only from the existing original material. Verify before changing trip_photos to is_storage=true, storage_path=new key, url=''. | Reuses R2 photo read/upload/delete routes; cover still uses Storage. Shared or cross-trip historical aliases need deliberate mapping. |
+| Move all four | Photos as above; cover `covers/<trip UUID>/<new UUID>.<ext>`, update cover_url only after a dedicated authenticated cover-signing implementation is reviewed. | One object service, but current R2 GET route deliberately signs only trip_photos keys under trips/<trip>/; a cover signer plus client resolver change is required. Putting an R2 path in cover_url today would incorrectly ask Supabase Storage to sign it. |
+
+Recommendation: retain the four objects in private Storage and keep the emergency lockdown until the editable-reference release blocker documented in STORAGE_MEDIA_SWITCHOVER.md is resolved. Revisit consolidation in Phase 1 after production inventory, policy cleanup and a stable media smoke result. Four objects do not justify widening the current release or reopening public delivery.
+
+Owner-controlled migration plan for a future batch:
+
+1. Keep API off or pause media writes; back up original objects and relevant DB rows privately. Record object size, content type, checksum, every referencing trip/photo and current fields; no URLs/tokens in application logs. Resolve inaccessible/orphan/multiple-trip references and NULL-group admin-only access explicitly.
+2. Build a reviewed one-to-one manifest (old bucket/path → destination key → referencing rows). Preserve extension/content type. Shared originals may require a separate copy per trip prefix to preserve current signing/prefix rules. Do not guess missing trip associations.
+3. Copy existing bytes via owner-authorized private SDK access; never fetch public endpoints. Use non-overwriting random keys. HEAD/GET the destination with authorized credentials and compare actual byte checksum, size and MIME (multipart ETag is not a checksum guarantee). Validate derived thumbnail keys and video original behavior.
+4. Apply parameterized DB updates in one transaction from the manifest with expected old values and affected-row counts. Deploy/test a cover signer before any R2 cover reference change. Verify member A/B/admin access, invalid prefixes, signed expiry, revoke behavior, upload/delete and no public endpoints. A migration must not reconstruct missing originals or thumbnails.
+5. Retain source objects for a bounded rollback window; remove them only after independent reference inventory and owner approval. DB rollback restores the recorded fields, provided source objects still exist; keep Storage read policies available during that window. Object copy/delete and DB transactions are not atomic. On partial failure leave original fields untouched and inventory destination orphans for controlled cleanup.
+
+Risks: incorrect trip association leaks media, key-prefix mismatch hides historical data, shared aliases break delete/reference semantics, content-type/thumbnail errors break rendering, signing credentials/CORS differ, paid egress or retention may change. Downloaded copies and already-issued signed URLs survive membership revocation until expiry (maximum 15 minutes for these reads). Consolidation does not remove these residuals. No transfer, bucket setting, SQL update, deletion or cloud request was performed in this batch.

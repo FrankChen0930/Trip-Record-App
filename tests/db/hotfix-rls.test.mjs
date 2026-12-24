@@ -177,10 +177,10 @@ test('postcheck/preflight execute; rerun is idempotent; rollback restores access
 
 test('helper ownership, volatility and search_path; TRUNCATE and future anon grants denied',async()=>{
   const helpers=await rows("select p.proname,p.prosecdef,p.provolatile,p.proconfig,r.rolname from pg_proc p join pg_namespace n on n.oid=p.pronamespace join pg_roles r on r.oid=p.proowner where n.nspname='public' and p.proname like 'app_%'");
-  assert.equal(helpers.length,10);
+  assert.equal(helpers.length,11);
   for(const h of helpers) {
-    assert.equal(h.prosecdef,true);assert.equal(h.rolname,'postgres');assert.ok(h.proconfig.includes('search_path=""'));
-    if(!['app_claim_member_by_verified_email','app_admin_update_member'].includes(h.proname)) assert.equal(h.provolatile,'s');
+    assert.equal(h.prosecdef,h.proname!=='app_check_photo_reference');assert.equal(h.rolname,'postgres');assert.ok(h.proconfig.includes('search_path=""'));
+    if(!['app_claim_member_by_verified_email','app_admin_update_member','app_check_photo_reference'].includes(h.proname)) assert.equal(h.provolatile,'s');
   }
   await as('authenticated',2,async()=>{for(const t of tables) await denied(`truncate ${t} cascade`);});
   await db.exec('create table public.future_fixture(id int); create sequence public.future_sequence; create function public.future_function() returns int language sql as $$select 1$$;');
@@ -227,7 +227,10 @@ test('R3-6 global references include hidden cross-trip originals and thumbnail a
   const shared=()=>as('authenticated',2,async()=>(await rows('select app_photo_object_shared($1) shared',[id(710)]))[0].shared);
   assert.equal(await shared(),false);
   for(const alias of [key,`trips/${id(40)}/day1/r3_thumb.webp`,`trips/${id(40)}/day1/r3.png`,`trips/${id(40)}/day1/r3.JpG`]) {
-    await db.query('insert into trip_photos(id,trip_id,is_storage,storage_path) values($1,$2,true,$3)',[id(711),id(41),alias]);
+    // Historical cross-trip aliases predate the new write guard.
+    await db.exec('alter table trip_photos disable trigger hotfix_photo_reference');
+    try { await db.query('insert into trip_photos(id,trip_id,is_storage,storage_path) values($1,$2,true,$3)',[id(711),id(41),alias]); }
+    finally { await db.exec('alter table trip_photos enable trigger hotfix_photo_reference'); }
     assert.equal(await shared(),true,alias);
     await as('authenticated',2,async()=>assert.equal((await rows('select id from trip_photos where id=$1',[id(711)])).length,0));
     await as('authenticated',2,()=>denied('select app_photo_object_shared($1)',[id(711)]));
@@ -236,7 +239,9 @@ test('R3-6 global references include hidden cross-trip originals and thumbnail a
   // A row directly referencing a thumbnail also aliases every historical original extension.
   await db.query('update trip_photos set storage_path=$1 where id=$2',[`trips/${id(40)}/day1/r3_thumb.webp`,id(710)]);
   for(const alias of [`trips/${id(40)}/day1/r3.Mp4`,`trips/${id(40)}/day1/r3.MoV`]) {
-    await db.query('insert into trip_photos(id,trip_id,is_storage,storage_path) values($1,$2,false,$3)',[id(711),id(41),alias]);
+    await db.exec('alter table trip_photos disable trigger hotfix_photo_reference');
+    try { await db.query('insert into trip_photos(id,trip_id,is_storage,storage_path) values($1,$2,false,$3)',[id(711),id(41),alias]); }
+    finally { await db.exec('alter table trip_photos enable trigger hotfix_photo_reference'); }
     assert.equal(await shared(),true,alias);
     await db.query('delete from trip_photos where id=$1',[id(711)]);
   }
@@ -390,4 +395,127 @@ test('R4-4 photo writes reject cross-trip keys and prefix lookalikes while prese
     }
   });
   await rows('delete from trip_photos where id=$1',[other.id]);
+});
+
+test('R5-1 reference integrity preserves legacy values, binds new covers and rejects Storage photo retargeting',async()=>{
+  await db.exec('begin');
+  try {
+    // Synthetic legacy data predates the media triggers.
+    const legacy='https://synthetic.supabase.co/storage/v1/object/public/trip-covers/legacy-a.jpg';
+    const otherLegacy='https://synthetic.supabase.co/storage/v1/object/public/trip-covers/legacy-b.jpg';
+    await db.query('update public.trips set cover_url=$1 where id=$2',[legacy,id(40)]);
+    await db.query('update public.trips set cover_url=$1 where id=$2',[otherLegacy,id(41)]);
+    const [photo]=await rows('insert into public.trip_photos(trip_id,url,is_storage) values($1,$2,false) returning id',[id(40),'https://synthetic.supabase.co/storage/v1/object/public/trip-photos/legacy-a.jpg']);
+    await db.exec('alter table storage.objects add column id uuid default gen_random_uuid()');
+    const media=await readFile(new URL('../../supabase/hotfix/20261225000200_storage_media_policies.sql',import.meta.url),'utf8');
+    await db.exec(media);
+    const reject=async(q,args,reason)=>{
+      // Failed statements in this enclosing transaction require a savepoint.
+      await db.exec('savepoint rejected_reference');
+      await assert.rejects(db.query(q,args),e=>e.code==='42501' && e.message.includes(reason));
+      await db.exec('rollback to rejected_reference');
+    };
+    await as('authenticated',2,async()=>{
+      assert.equal((await rows('update public.trips set cover_url=cover_url,name=name where id=$1 returning id',[id(40)])).length,1);
+      const own=`covers/${id(40)}/${id(900)}.jpg`;
+      for(const value of [`covers/${id(41)}/${id(900)}.jpg`,otherLegacy,
+        `https://synthetic.supabase.co/storage/v1/object/public/trip-covers/${own}`,
+        `covers/${id(40)}/not-a-uuid.jpg`,`covers/${id(40)}/${id(900)}.svg`,
+        `covers/${id(40)}/${id(900)}.jpg?token=synthetic`, '']) {
+        await reject('update public.trips set cover_url=$1 where id=$2',[value,id(40)],'HOTFIX_COVER_REFERENCE_INVALID');
+        await reject('insert into public.trips(id,name,group_id,cover_url) values($1,$2,$3,$4)',[id(901),'Synthetic',id(10),value],'HOTFIX_COVER_REFERENCE_INVALID');
+      }
+      for(const ext of ['jpg','jpeg','png','webp','gif']) await rows('update public.trips set cover_url=$1 where id=$2',[`covers/${id(40)}/${id(900)}.${ext}`,id(40)]);
+      await rows('update public.trips set cover_url=null where id=$1',[id(40)]);
+      await rows('insert into public.trips(id,name,group_id,cover_url) values($1,$2,$3,$4)',[id(901),'Synthetic',id(10),`covers/${id(901)}/${id(900)}.webp`]);
+      await rows('insert into public.trips(name,group_id) values($1,$2)',['Synthetic default id',id(10)]);
+      assert.equal((await rows('update public.trip_photos set url=url where id=$1 returning id',[photo.id])).length,1);
+      for(const value of ['trip-photos/legacy-b.jpg','legacy-b.jpg','legacy/b.jpg',
+        'https://synthetic.supabase.co/storage/v1/object/public/trip-photos/legacy-b.jpg',
+        'https://synthetic.supabase.co/storage/v1/object/sign/trip-photos/legacy-b.jpg?token=synthetic',
+        'https://synthetic.supabase.test/storage/v1/object/public/trip-photos/legacy-b.jpg']) {
+        await reject('update public.trip_photos set url=$1 where id=$2',[value,photo.id],'HOTFIX_PHOTO_STORAGE_REFERENCE_FORBIDDEN');
+        await reject('insert into public.trip_photos(trip_id,url,is_storage) values($1,$2,false)',[id(40),value],'HOTFIX_PHOTO_STORAGE_REFERENCE_FORBIDDEN');
+      }
+      await rows('update public.trip_photos set url=$1 where id=$2',['https://images.example.test/photo.jpg',photo.id]);
+      await rows('insert into public.trip_photos(trip_id,url,is_storage) values($1,$2,false)',[id(40),'http://images.example.test/photo.jpg']);
+      await rows('insert into public.trip_photos(trip_id,url,is_storage,storage_path) values($1,$2,true,$3)',[id(40),'',`trips/${id(40)}/day1/r5.jpg`]);
+      await rows('insert into public.trip_photos(trip_id,url,is_storage) values($1,null,false)',[id(40)]);
+      // R4-4 still rejects an external URL when marked as an R2 storage key.
+      await reject('insert into public.trip_photos(trip_id,url,is_storage,storage_path) values($1,$2,true,$2)',[id(40),'https://images.example.test/photo.jpg'],'HOTFIX_PHOTO_PATH_INVALID');
+    });
+    await as('authenticated',1,async()=>{
+      await rows('update public.trips set cover_url=$1 where id=$2',[otherLegacy,id(40)]);
+      await rows('insert into public.trips(name,cover_url) values($1,$2)',['Synthetic admin',otherLegacy]);
+      await rows('update public.trip_photos set url=$1 where id=$2',['https://synthetic.supabase.co/storage/v1/object/public/trip-photos/legacy-b.jpg',photo.id]);
+      await rows('insert into public.trip_photos(trip_id,url,is_storage) values($1,$2,false)',[id(40),'trip-photos/legacy-b.jpg']);
+    });
+    const triggers=await rows("select t.tgname,p.prosecdef,p.proconfig from pg_catalog.pg_trigger t join pg_catalog.pg_proc p on p.oid=t.tgfoid where t.tgname in ('hotfix_cover_reference','hotfix_photo_reference')");
+    assert.equal(triggers.length,2);
+    for(const trigger of triggers) {assert.equal(trigger.prosecdef,false);assert.ok(trigger.proconfig.includes('search_path=""'));}
+  } finally {await db.exec('rollback; reset role');}
+});
+
+// Seed before the guard, exactly as historical rows existed before the hotfix.
+async function legacyPhoto() {
+  await db.exec('alter table trip_photos disable trigger hotfix_photo_reference');
+  try {
+    return (await rows('insert into trip_photos(trip_id,is_storage,storage_path) values($1,true,$2) returning id',
+      [id(40),'legacy/old-photo.JPG']))[0];
+  } finally { await db.exec('alter table trip_photos enable trigger hotfix_photo_reference'); }
+}
+
+test('R6-1 legacy photo row can update non-media fields',async()=>{
+  const photo=await legacyPhoto();
+  try {
+    await as('authenticated',2,async()=>{
+      const [updated]=await rows('update trip_photos set day=3,storage_path=storage_path where id=$1 returning day,storage_path,is_storage',[photo.id]);
+      assert.deepEqual(updated,{day:3,storage_path:'legacy/old-photo.JPG',is_storage:true});
+    });
+    // The media replacement must keep the same compatibility behavior.
+    await db.exec('begin');
+    try {
+      await db.exec('alter table storage.objects add column id uuid default gen_random_uuid()');
+      await db.exec(await readFile(new URL('../../supabase/hotfix/20261225000200_storage_media_policies.sql',import.meta.url),'utf8'));
+      await as('authenticated',2,async()=>{
+        assert.equal((await rows('update trip_photos set day=4 where id=$1 returning day',[photo.id]))[0].day,4);
+      });
+    } finally { await db.exec('rollback; reset role'); }
+  } finally { await rows('delete from trip_photos where id=$1',[photo.id]); }
+});
+
+test('R6-1 legacy storage_path cannot be changed to another trip prefix',async()=>{
+  // Check both the core guard and the media replacement, including early-return bypasses.
+  for(const media of [false,true]) {
+    const photo=await legacyPhoto();
+    await db.exec('begin');
+    try {
+      if(media) {
+        await db.exec('alter table storage.objects add column id uuid default gen_random_uuid()');
+        await db.exec(await readFile(new URL('../../supabase/hotfix/20261225000200_storage_media_policies.sql',import.meta.url),'utf8'));
+      }
+      await as('authenticated',2,async()=>{
+        for(const [sql,args] of [
+          ['update trip_photos set storage_path=$1 where id=$2',[`trips/${id(41)}/day1/stolen.jpg`,photo.id]],
+          ['update trip_photos set storage_path=$1 where id=$2',['legacy/another.jpg',photo.id]],
+          ['update trip_photos set is_storage=false where id=$1',[photo.id]],
+          ['update trip_photos set trip_id=$1 where id=$2',[id(42),photo.id]],
+          ['update trip_photos set is_storage=false,storage_path=$1 where id=$2',[`trips/${id(41)}/day1/stolen.jpg`,photo.id]],
+        ]) {
+          await db.exec('savepoint rejected_path');
+          await assert.rejects(db.query(sql,args),e=>e.code==='42501' && e.message==='HOTFIX_PHOTO_PATH_INVALID');
+          await db.exec('rollback to rejected_path');
+        }
+        await rows('update trip_photos set storage_path=$1 where id=$2',[`trips/${id(40)}/day1/replacement.jpg`,photo.id]);
+        // External values cannot be turned into R2 keys by flipping only the flag.
+        await rows('update trip_photos set is_storage=false,storage_path=$1 where id=$2',['https://images.example.test/photo.jpg',photo.id]);
+        await db.exec('savepoint rejected_flip');
+        await assert.rejects(db.query('update trip_photos set is_storage=true where id=$1',[photo.id]),e=>e.code==='42501');
+        await db.exec('rollback to rejected_flip');
+      });
+    } finally {
+      await db.exec('rollback; reset role');
+      await rows('delete from trip_photos where id=$1',[photo.id]);
+    }
+  }
 });

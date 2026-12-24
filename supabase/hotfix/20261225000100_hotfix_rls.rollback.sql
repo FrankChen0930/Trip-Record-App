@@ -164,6 +164,8 @@ drop policy if exists hotfix_guard_update on public.wish_places;
 drop policy if exists hotfix_allow_delete on public.wish_places;
 drop policy if exists hotfix_guard_delete on public.wish_places;
 alter table public.wish_places disable row level security;
+drop trigger if exists hotfix_photo_reference on public.trip_photos;
+drop function if exists public.app_check_photo_reference();
 drop function if exists public.app_admin_update_member(uuid,text,text,uuid);
 drop function if exists public.app_claim_member_by_verified_email();
 drop function if exists public.app_list_members();

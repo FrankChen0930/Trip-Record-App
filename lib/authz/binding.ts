@@ -1,6 +1,5 @@
 /** DRAFT — NOT RECONCILED WITH PRODUCTION SCHEMA. Binding never changes member ID. */
 import type { AuthzContext, Invitation, Member, PlatformAccount } from './types.ts';
-// @ts-expect-error TS5097: Node strip-types requires .ts.
 import { canManageGroup } from './policy.ts';
 export type BindingProof = { type: 'email_bound'; invitation: Invitation; successfullyAccepted: boolean } | { type: 'admin_confirmation'; actor: AuthzContext; groupId: string; confirmed: boolean };
 export function bindMember(member: Member, account: PlatformAccount, allMembers: readonly Member[], proof: BindingProof, now: string) {

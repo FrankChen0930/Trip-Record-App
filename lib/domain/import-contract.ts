@@ -1,12 +1,8 @@
 /** DRAFT — NOT RECONCILED WITH PRODUCTION SCHEMA. Spec §6.3–6.5. Pure server-side planning only. */
 import { createHash } from 'node:crypto';
-// @ts-expect-error TS5097: Node type-stripping requires explicit .ts imports.
 import { isLocalDate, isTimeZone, toEpoch } from './time.ts';
-// @ts-expect-error TS5097: Node type-stripping requires explicit .ts imports.
 import { currencyExponents } from './money.ts';
-// @ts-expect-error TS5097: Node type-stripping requires explicit .ts imports.
 import { placeCategories } from './place.ts';
-// @ts-expect-error TS5097: Node type-stripping requires explicit .ts imports.
 import { sourcePlatforms } from './sources.ts';
 import type { CandidateIntent } from './candidates.ts';
 export const importKinds = ['trip', 'preferences', 'favorite', 'candidate', 'place', 'itinerary', 'flight', 'lodging', 'transport', 'reservation', 'estimate', 'guide', 'note', 'checklist', 'plan_draft', 'budget', 'settings'] as const;

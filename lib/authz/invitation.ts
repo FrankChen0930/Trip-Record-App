@@ -1,6 +1,5 @@
 /** DRAFT — NOT RECONCILED WITH PRODUCTION SCHEMA. No persistence or raw-token storage. */
 import type { AuthzContext, Group, GroupMembership, Id, Invitation, InviteApplication, InviteMode, InviteTarget, Member, PlatformAccount, Trip, TripParticipant } from './types.ts';
-// @ts-expect-error TS5097: explicit .ts for the Node test runner.
 import { canInvite, canApproveApplication } from './policy.ts';
 export type InviteError = 'invalid_input' | 'admin_grant_forbidden' | 'authority_denied' | 'target_invalid' | 'expired' | 'revoked' | 'full' | 'identity_required' | 'explicit_accept_required' | 'wrong_email' | 'inactive' | 'application_not_pending' | 'application_mismatch';
 export type Result<T> = { ok: true; value: T } | { ok: false; reason: InviteError };

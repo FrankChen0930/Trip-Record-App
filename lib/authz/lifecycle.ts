@@ -1,5 +1,4 @@
 /** DRAFT — NOT RECONCILED WITH PRODUCTION SCHEMA. Spec §2.3. */
-// @ts-expect-error TS5097: explicit extension required by Node type-stripping.
 import { organizerAuthority } from './identity.ts';
 import type { AuthzContext, Lifecycle, Trip, TripAction } from './types.ts';
 function localDate(now: string, timezone: string): string {

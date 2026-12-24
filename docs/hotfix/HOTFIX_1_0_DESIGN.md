@@ -1,5 +1,7 @@
 # Hotfix 1.0 — emergency security fix
 
+**R5-1 fixed locally**：media forward SQL 加入 `BEFORE INSERT OR UPDATE` reference integrity triggers，非 admin 新封面只允許 NULL 或 `covers/<NEW.id>/<uuid>.(jpg|jpeg|png|webp|gif)`；UPDATE 可保留原 legacy 值。照片不可新增／改指向 Storage URL／非空裸物件 path（含 `trip-photos/`），外部 HTTP(S) URL 與 R4-4 storage_path 限制保留。`tests/db/hotfix-rls.test.mjs` 的 `R5-1 reference integrity preserves legacy values, binds new covers and rejects Storage photo retargeting` 與 `tests/db/storage-media.test.mjs` 的 `R5-1 references cannot grant known cross-group Storage objects` 提供回歸證據；原跨組重現已先確認 RED。正式 owner caller-role／hostile-reference gate 仍必須通過，lockdown 不因本機測試解除。
+
 狀態：本機實作／驗證；**未套用正式環境、未部署**。分支 `hotfix/1.0-security`；沿用 production c3c6686 + Phase 0，沒有導入 Phase 1–2 的資料模型或 UI 重構。相依套件另批已將 manifest／lockfile 同步至 Next 16.5.3；驗證紀錄見 acceptance。
 
 ## 威脅與界線
@@ -21,9 +23,9 @@ Owner 2026-12-24 確認：Supabase Free、PG 17.6、13 public 表、RLS 全關�
 | D5 PIN 退休 | 移除 PIN claim 與名冊上的本機切換／PIN 新增欄位。身分 store 只在記憶體，由 gate 根據 session 查到的成員設定。沒有信任 my_member_id；舊 key 只在登出時清除。`app_list_members()` 只回傳 id/nickname/real_name/role/user_id/created_at，email 僅本人及 admin，永不回傳 PIN。一般表 SELECT 也排除 pin/email。保留歷史 PIN 值，另排受控清理 migration。 |
 | D6 禁止升權 | authenticated 只能直接更新 nickname（RLS 限自己，admin 可管理 nickname）；敏感 role/user_id/email/pin 沒有 UPDATE grant。新增、刪除成員與群組／關聯寫入限 admin。`app_admin_update_member(member,new_email,new_role,new_user_id)` 為 admin-only RPC，防新增重複 UID。沒有提供 PIN 修改 RPC。 |
 | D7 旅程隔離 | 所有 8 子表以 trip_id 或 ticket→itinerary→trip 判斷，UPDATE 同時檢查原列與新歸屬。旅程 INSERT/UPDATE 的 group_id 必須在本人群組內或 admin；DELETE 保留群組協作既有能力，尚未實作 spec 的主辦人專屬刪除。`wish_places.found_by` 是成員欄位，因此限制本人／admin，無 owner 的歷史收藏限 admin（不重寫資料）。 |
-| D8 Realtime／封面 | 沿用 authenticated browser client 的 postgres_changes；INSERT/UPDATE 的 SELECT RLS 檢查不等於 DELETE 授權。登出／換帳號清除 query cache、移除 channels。本 hotfix 不改 publication；postcheck 盤點 publication／relreplident，明確標示 trip_members、groups、group_members，建議 owner 另審移除但本次不執行。Owner 接受 hotfix 殘留 DELETE PK／時間 metadata，Phase 1 改伺服器授權過濾的 broadcast。獨立 Storage 草稿使用 covers/<trip UUID>/<random>.ext；INSERT 驗 trip access，Storage 設 owner；UPDATE 原／新位置和 DELETE 需 admin 或 trip access 且物件 owner=auth.uid()。legacy 無 trip path 僅 admin 可破壞性寫入；restrictive guards 約束既有寬鬆寫入政策。讀取／public flag 不改。 |
-| D9 Server API | 七個 routes 均保留 Origin + 加入 bearer；以 anon key 建立 user-scoped client，auth.getUser(token) 向 Auth 驗證，不能只 decode JWT。恰一綁定才允許 places。媒體再用 user-scoped trips/group_members 驗證，RLS 同時生效；明確群組檢查使 app-first 的 RLS 尚未上線窗口也能運作。清單匯入的每一跳 redirect 都限 HTTPS／已知 Google host、禁止 credentials／非標準 port，最多 5 次 redirect、每次 10 秒；不轉送 bearer。無 service role。錯誤只回 reason code，不回 SDK／環境錯誤。 |
-| D10 媒體讀取 | R2 public r2.dev 及目前封面讀取設定不變。DB/API 授權不能保護已知 public URL。原圖 key = trips/旅程 UUID/dayN/隨機 UUID.ext，縮圖可由原圖推導；隨機性不是授權。Phase 1.6 改 private bucket + 授權短效 signed GET，盤點／遷移既有公開入口後才關閉 public。 |
+| D8 Realtime／封面 | 沿用 authenticated browser client 的 postgres_changes；INSERT/UPDATE 的 SELECT RLS 檢查不等於 DELETE 授權。登出／換帳號清除 query cache、移除 channels。本 hotfix 不改 publication；postcheck 盤點 publication／relreplident，明確標示 trip_members、groups、group_members，建議 owner 另審移除但本次不執行。Owner 接受 hotfix 殘留 DELETE PK／時間 metadata，Phase 1 改伺服器授權過濾的 broadcast。獨立 Storage 草稿使用 covers/<trip UUID>/<random>.ext；INSERT 驗 trip access，Storage 設 owner；UPDATE 原／新位置和 DELETE 需 admin 或 trip access 且物件 owner=auth.uid()。legacy 無 trip path 僅 admin 可破壞性寫入；restrictive guards 約束既有寬鬆寫入政策。Storage 讀取已改短效簽名；owner 已關閉 public，詳見 D10。 |
+| D9 Server API | 八個 routes 均保留 Origin + 加入 bearer；以 anon key 建立 user-scoped client，auth.getUser(token) 向 Auth 驗證，不能只 decode JWT。恰一綁定才允許 places。媒體再用 user-scoped trips/group_members 驗證，RLS 同時生效；明確群組檢查使 app-first 的 RLS 尚未上線窗口也能運作。清單匯入的每一跳 redirect 都限 HTTPS／已知 Google host、禁止 credentials／非標準 port，最多 5 次 redirect、每次 10 秒；不轉送 bearer。無 service role。錯誤只回 reason code，不回 SDK／環境錯誤。 |
+| D10 媒體讀取 | Owner 2026-12-25 已關閉 R2 r2.dev、無 custom domain（約 1.08k objects／826 MB），Storage trip-covers（1）／trip-photos（3）已 PRIVATE 並套 emergency lockdown。R2 POST /api/photos/urls 以 verified bearer + user-scoped RLS 查指定 trip 的 ≤100 photoIds，絕不簽 client key／不可見 row，核對 trips/<trip_id>/ 後簽 GetObject，thumb 推導、video 用原檔。TTL 900 秒、no-store、不記 key/URL。相簿／燈箱／影片依可見頁批次、14 分鐘 cache／refresh，載入 placeholder、失敗顯示錯誤，媒體錯誤只重新簽一次再顯示失敗或原圖備援。Storage createSignedUrl(path,900) 走 RLS；cover_url 新存 covers/<trip_id>/<uuid>.<ext>，保留 public/signed legacy URL 解析，legacy Storage photos 同樣簽名、外部 URLs 原樣。NEXT_PUBLIC_R2_PUBLIC_URL optional／unused。新 restrictive Storage policies 同時約束 7 個舊 permissive policies；owner 交易驗證通過才解除 lockdown。 |
 | D11 歷史資料 | 不刪欄位、不重寫成員、PIN、費用、票券或歷史旅程。未綁定者可繼續出現在同組名冊／分帳／票券，只有帳號存取資格受限。NULL group 由 admin 處理。preflight 只回 aggregate 數量。 |
 
 ## 額外安全選擇與相容性
@@ -49,14 +51,24 @@ Presign 不接收自訂 key，由伺服器在已授權 trip prefix 生成 UUID k
 3. 本次管理角色為 postgres，沒有其他繼承角色／BYPASSRLS／高權限 exposed schema／未盤點 RPC/view/trigger；需核對所有 owner 的 default ACL。程式只調整 postgres 的 future defaults，其他建立者需個別審查。
 4. 既有 public 函式／extension defaults（如 uuid_generate_v4）在撤掉 PUBLIC EXECUTE 後是否仍允許 authenticated 的合法 INSERT；有需要只對經審查的無害函式補最小 grant。不能批次 grant 全部 function。
 5. public table RLS 原本全關；ACL snapshot 在第一次 forward 前產生且只有 postgres 可讀寫。migration 不帶任何正式資料。
-6. Storage trip-covers bucket 是否 public、既有 policies／public grants；Realtime publication、replica identity、DELETE payload 行為；所有 SQL 檔頭均要求 **VERIFY AGAINST pg_dump --schema-only BEFORE APPLYING**。
+6. Storage 兩 buckets private／lockdown 為 owner-confirmed；7 個 legacy permissive policies 的確切名稱／定義仍待 listing、既有 grants；Realtime publication、replica identity、DELETE payload 行為；所有 SQL 檔頭均要求 **VERIFY AGAINST pg_dump --schema-only BEFORE APPLYING**。
 
 ## 剩餘風險／未驗證
 
-**R2 public URLs 與 public bucket 的封面 URL 仍可被匿名讀取**；同組協作可編輯費用、票券與以 member_id 區分的 memo。**個人 memo 只是現有 UI 分頁，不承諾對同組保密**。未新增主辦人、停權、邀請審核、私密票夾、旅程狀態或稽核模型。admin 可見全站；已下載或快取的資料無法追回；活躍 session 的關係撤銷由 RLS 即時擋新請求，UI 身分重載才更新。Realtime DELETE 不受一般 row RLS 授權，已接受 PK／時間 metadata 可能跨組或送達未綁定 authenticated 訂閱者；不得宣稱未綁定者所有通道零資料。實際 publication／relreplident／payload 與 token refresh 需用 hostile subscription 驗證，不能只看 UI filter。Phase 1 改伺服器授權過濾 broadcast。
+R5-1 已封鎖一般成員用可編輯引用取得其他旅程 Storage 物件的入口：media SQL 的 invoker BEFORE triggers（empty search_path、完整 schema-qualified references）保留 unchanged legacy，綁定新 cover 至 NEW.id，禁止照片新增／retarget Storage 引用。NULL cover 建旅程後再上傳；postcheck inventory／media rollback 同步管理 triggers。歷史資料不修寫，既存錯誤引用或 admin 寫入的引用仍需 owner inventory 核對；這不是完整物件登錄／不可變 provenance 模型。admin 例外、其他高權限 DB roles 與實際既有 triggers 的相容性仍需 dump／owner gate 驗證。
+
+**舊公開入口已由 owner 關閉；已簽 URL 在成員撤權後仍可能有效至到期（最多 15 分鐘），已下載副本無法追回**；同組協作可編輯費用、票券與以 member_id 區分的 memo。**個人 memo 只是現有 UI 分頁，不承諾對同組保密**。未新增主辦人、停權、邀請審核、私密票夾、旅程狀態或稽核模型。admin 可見全站；已下載或快取的資料無法追回；活躍 session 的關係撤銷由 RLS 即時擋新請求，UI 身分重載才更新。Realtime DELETE 不受一般 row RLS 授權，已接受 PK／時間 metadata 可能跨組或送達未綁定 authenticated 訂閱者；不得宣稱未綁定者所有通道零資料。實際 publication／relreplident／payload 與 token refresh 需用 hostile subscription 驗證，不能只看 UI filter。Phase 1 改伺服器授權過濾 broadcast。
 
 Places 已限制 active member，但沒有每人限速／預算控制，合法成員仍可能濫用 Google 配額；管理員須設供應者配額與警示。R2 upload 可能留下孤兒，且兩系統刪除無原子性；全域 alias check 與刪除之間的並行新增引用仍有競態。claim／admin binding 的表鎖由 SQL 實作，但單連線 PGlite 不證明真實多連線平行行為，需 staging 兩個獨立 connection 測試。相依套件 audit 證據見 acceptance，不能以本測試取代持續 dependency audit。正式 dump、備份復原、真 OAuth／PostgREST／Storage／R2／Realtime／Vercel 都未在本工作連線或驗證。
 
 ## 後續受控 PIN 清理工作（不在本次 SQL 執行）
 
 在實際 schema／依賴查核、備份復原及所有登入端停用 PIN 確認後，另開獨立 migration，由 owner 審查是否把既有 pin 設為 NULL、是否仍有 NOT NULL／舊腳本依賴，以及備份保留與加密規則；重新跑相容性測試後才套用。本 hotfix 不刪欄位、不讀出 PIN、不改寫任何既有值。
+
+## 媒體政策與 production-state addendum（2026-12-25）
+
+`supabase/migrations/20261225000000_production_storage_state.sql` 僅記錄 owner-confirmed private buckets、RLS、lockdown，plain Postgres 缺 storage schema 時跳過；7 個 legacy policies 不猜測、不建立，只在 tests fixture 模擬。它是 local/dev reproduction，正式 owner 已套用，不要重跑。
+
+`supabase/hotfix/20261225000200_storage_media_policies.sql` 的 per-command restrictive anon guards 拒絕兩 buckets；authenticated SELECT 以 empty-search_path、postgres-owned、authenticated-only EXECUTE 的 boolean helper 對照 trip 的 cover_url 或 trip_photos.url，並驗群組／admin。INSERT/UPDATE/DELETE cover 沿用 R3-2；legacy photos 禁 client 寫入，僅 admin DELETE。非目標 bucket 不新增限制。既有未知更嚴 restrictive policies 仍可能阻擋功能。
+
+[Owner 切換交易](STORAGE_MEDIA_SWITCHOVER.md) 包含 caller-role gates、savepoint 候選解鎖與 rollback、正式解鎖、re-lock 與 rollback 順序。Media rollback 先於 core rollback；core/postcheck 明列本次 media helper signature，未知 function guard 保留。4 個物件搬遷僅見 [評估](STORAGE_TO_R2_CONSOLIDATION.md)，未執行。

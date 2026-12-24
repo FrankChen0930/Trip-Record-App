@@ -24,7 +24,7 @@ begin
  if exists(select 1 from pg_catalog.pg_policies where schemaname='public' and policyname like 'hotfix\_%' escape '\')
  then raise exception 'HOTFIX_POLICY_COLLISION'; end if;
  if exists(select 1 from pg_catalog.pg_proc p join pg_catalog.pg_namespace n on n.oid=p.pronamespace
- where n.nspname='public' and p.proname in ('app_current_member_id','app_is_active_member','app_is_admin','app_member_group_ids','app_can_access_trip','app_can_read_member','app_list_members','app_claim_member_by_verified_email','app_admin_update_member','app_photo_object_shared'))
+ where n.nspname='public' and p.proname in ('app_current_member_id','app_is_active_member','app_is_admin','app_member_group_ids','app_can_access_trip','app_can_read_member','app_list_members','app_claim_member_by_verified_email','app_admin_update_member','app_photo_object_shared','app_storage_media_allowed','app_check_photo_reference'))
  then raise exception 'HOTFIX_FUNCTION_COLLISION'; end if;
  for o in select c.oid,n.nspname as schema_name,c.relname,c.relkind,c.relowner,c.relacl from pg_catalog.pg_class c join pg_catalog.pg_namespace n on n.oid=c.relnamespace
  where (n.nspname='public' and c.relkind in ('r','S')) or c.oid in (select distinct seq.oid from pg_catalog.pg_class seq
@@ -116,7 +116,7 @@ do $$ begin
  if exists(select 1 from pg_catalog.pg_class c join pg_catalog.pg_namespace n on n.oid=c.relnamespace
  where n.nspname='public' and c.relkind in ('v','m')) then raise exception 'HOTFIX_VIEW_REVIEW_REQUIRED'; end if;
  if exists(select 1 from pg_catalog.pg_proc p join pg_catalog.pg_namespace n on n.oid=p.pronamespace
- where n.nspname='public' and p.prosecdef and not exists(select 1 from unnest(array['public.app_current_member_id()','public.app_is_active_member()','public.app_is_admin()','public.app_member_group_ids()','public.app_can_access_trip(uuid)','public.app_can_read_member(uuid)','public.app_list_members()','public.app_claim_member_by_verified_email()','public.app_admin_update_member(uuid,text,text,uuid)','public.app_photo_object_shared(uuid)']) as a(signature) where p.oid=to_regprocedure(a.signature))
+ where n.nspname='public' and p.prosecdef and not exists(select 1 from unnest(array['public.app_current_member_id()','public.app_is_active_member()','public.app_is_admin()','public.app_member_group_ids()','public.app_can_access_trip(uuid)','public.app_can_read_member(uuid)','public.app_list_members()','public.app_claim_member_by_verified_email()','public.app_admin_update_member(uuid,text,text,uuid)','public.app_photo_object_shared(uuid)','public.app_storage_media_allowed(text,text,text,uuid,uuid)']) as a(signature) where p.oid=to_regprocedure(a.signature))
  and has_function_privilege('authenticated',p.oid,'EXECUTE')) then raise exception 'HOTFIX_RPC_REVIEW_REQUIRED'; end if;
 end $$;
 
@@ -305,12 +305,48 @@ drop policy if exists hotfix_allow_all on public.trip_accommodations;
 create policy hotfix_allow_all on public.trip_accommodations for all to authenticated using (public.app_can_access_trip(trip_id)) with check (public.app_can_access_trip(trip_id));
 drop policy if exists hotfix_guard_all on public.trip_accommodations;
 create policy hotfix_guard_all on public.trip_accommodations as restrictive for all to authenticated using (public.app_can_access_trip(trip_id)) with check (public.app_can_access_trip(trip_id));
+-- A core rerun after the media batch must not downgrade its URL guard.
+do $install_photo_guard$
+begin
+ if to_regprocedure('public.app_check_photo_reference()') is null then
+  execute $definition$
+create or replace function public.app_check_photo_reference()
+returns trigger language plpgsql security invoker set search_path = '' as $$
+begin
+ -- R6-1: WITH CHECK cannot compare OLD. Preserve legacy paths only when the
+ -- media identity is unchanged; changing is_storage or trip_id must revalidate.
+ if tg_op='INSERT' then
+  if new.storage_path is not null and not (
+   new.storage_path like 'trips/' || new.trip_id::text || '/%' or
+   (new.is_storage is false and new.storage_path ~* '^https?://')
+  ) then
+   raise exception using errcode='42501', message='HOTFIX_PHOTO_PATH_INVALID';
+  end if;
+ elsif new.storage_path is distinct from old.storage_path or
+       new.is_storage is distinct from old.is_storage or new.trip_id is distinct from old.trip_id then
+  if new.storage_path is not null and not (
+   new.storage_path like 'trips/' || new.trip_id::text || '/%' or
+   (new.is_storage is false and new.storage_path ~* '^https?://')
+  ) then
+   raise exception using errcode='42501', message='HOTFIX_PHOTO_PATH_INVALID';
+  end if;
+ end if;
+ return new;
+end $$;
+  $definition$;
+ end if;
+end $install_photo_guard$;
+alter function public.app_check_photo_reference() owner to postgres;
+revoke all on function public.app_check_photo_reference() from public,anon,authenticated;
+drop trigger if exists hotfix_photo_reference on public.trip_photos;
+create trigger hotfix_photo_reference before insert or update on public.trip_photos
+ for each row execute function public.app_check_photo_reference();
 alter table public.trip_photos enable row level security;
 grant select,insert,update,delete on public.trip_photos to authenticated;
 drop policy if exists hotfix_allow_all on public.trip_photos;
-create policy hotfix_allow_all on public.trip_photos for all to authenticated using (public.app_can_access_trip(trip_id)) with check (public.app_can_access_trip(trip_id) and (storage_path is null or storage_path like 'trips/' || trip_id::text || '/%' or (is_storage is false and storage_path ~* '^https?://')));
+create policy hotfix_allow_all on public.trip_photos for all to authenticated using (public.app_can_access_trip(trip_id)) with check (public.app_can_access_trip(trip_id));
 drop policy if exists hotfix_guard_all on public.trip_photos;
-create policy hotfix_guard_all on public.trip_photos as restrictive for all to authenticated using (public.app_can_access_trip(trip_id)) with check (public.app_can_access_trip(trip_id) and (storage_path is null or storage_path like 'trips/' || trip_id::text || '/%' or (is_storage is false and storage_path ~* '^https?://')));
+create policy hotfix_guard_all on public.trip_photos as restrictive for all to authenticated using (public.app_can_access_trip(trip_id)) with check (public.app_can_access_trip(trip_id));
 alter table public.trip_member_ticket_status enable row level security;
 grant select,insert,update,delete on public.trip_member_ticket_status to authenticated;
 drop policy if exists hotfix_allow_all on public.trip_member_ticket_status;

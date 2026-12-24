@@ -1,5 +1,4 @@
 /** DRAFT — NOT RECONCILED WITH PRODUCTION SCHEMA. Spec §3.4. No GPS required. */
-// @ts-expect-error TS5097: Node type-stripping requires explicit .ts imports.
 import { isLocalDate } from './time.ts';
 export interface PlannedVisit { id: string; date: string; placeId?: string; participantIds: readonly string[]; cancelled?: boolean }
 export interface ActualVisit { id: string; plannedItemId?: string; placeId: string; date: string; memberId: string; status: 'visited' | 'not_visited' | 'pending'; registrarMemberId: string; selfCorrected: boolean; registeredAt: string; actualTime?: string; expenseIds?: readonly string[] }

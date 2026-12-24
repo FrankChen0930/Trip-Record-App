@@ -1,4 +1,5 @@
 'use client';
+import { useCoverUrl } from '@/features/trips/hooks/useCoverUrl';
 import QueryError from '@/components/QueryError';
 import { useCurrentMember } from '@/features/members/hooks/useCurrentMember';
 
@@ -32,6 +33,7 @@ export default function TripExpensePage() {
 
   // 伺服器資料改由 feature hooks 提供（useExpenses 內含 Realtime 訂閱）
   const { data: tripInfo } = useTrip(tripId);
+  const coverUrl = useCoverUrl(tripInfo?.cover_url);
   // p9：成員名單限定為旅程所屬身分組（代墊人/分攤對象不再列出全站成員）
   const memberQuery = useTripMembers(tripId);
   const { data: members, error: rosterError, isLoading: rosterLoading } = memberQuery;
@@ -199,7 +201,7 @@ export default function TripExpensePage() {
       <div className="fixed top-0 left-0 w-full z-0 h-[280px] overflow-hidden bg-[var(--color-photo-base)]">
         <img
           alt=""
-          src={tripInfo?.cover_url || "https://images.unsplash.com/photo-1554224155-6726b3ff858f"}
+          src={coverUrl || "https://images.unsplash.com/photo-1554224155-6726b3ff858f"}
           className="w-full h-full object-cover"
           style={{ opacity, transform: reducedMotion ? undefined : `scale(${1 + scrollY * 0.001})` }}
         />
