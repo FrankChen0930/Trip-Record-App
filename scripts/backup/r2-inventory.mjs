@@ -8,6 +8,7 @@ export async function main() {
   await configure(args,{dataTarget:true});
   await guardedReserve(args,0);
   const {client,bucket} = await connectR2(args.credentials);
+  const snapshotTime=new Date().toISOString();
   const objects=[]; let token;
   try {
     do {
@@ -17,7 +18,7 @@ export async function main() {
       token = page.IsTruncated ? page.NextContinuationToken : undefined;
     } while (token);
     const manifest=inventory(objects,'r2',bucket);
-    await writeJson(join(args.target,'r2-inventory.json'),manifest);
+    await writeJson(join(args.target,'r2-inventory.json'),{...manifest,snapshotTime});
     console.log(JSON.stringify(summary(manifest)));
   } finally { client.destroy(); }
 }

@@ -38,7 +38,7 @@ export async function main() {
   }
   let manifest;
   if (args.manifest) manifest=validateInventory(await readJson(args.manifest),'supabase-storage','trip-covers');
-  else {await list(); manifest=inventory(objects,'supabase-storage','trip-covers'); await writeJson(join(args.target,'storage-inventory.json'),manifest);}
+  else {const snapshotTime=new Date().toISOString();await list(); manifest=inventory(objects,'supabase-storage','trip-covers'); await writeJson(join(args.target,'storage-inventory.json'),{...manifest,snapshotTime});}
   if (args.download) {
     await guardedBudget(args,planCapacity(manifest.bytes,manifest.count).total_bytes);
     await privateDir(join(args.target,'storage-objects'));

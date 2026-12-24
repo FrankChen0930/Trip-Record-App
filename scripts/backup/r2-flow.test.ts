@@ -137,3 +137,17 @@ test('all R2 modules and download helpers only import allowed S3 operations',asy
     for(const command of source.matchAll(/\b(\w+Command)\b/g)) assert.ok(['GetObjectCommand','HeadObjectCommand','ListObjectsV2Command'].includes(command[1]));
   }
 });
+
+test('normalized download inventory retains snapshot provenance and rejects mixed buckets',async()=>scratch(async dir=> {
+  const time='2026-12-24T17:18:00Z',bucket='demo-bucket';
+  const path=join(dir,'manifest.jsonl');
+  await writeJson(join(dir,'summary.json'),{provider:'r2',bucket,snapshotTime:time,generatedAt:time,readOnly:true,summary:{objects:1,bytes:1}});
+  await writeFile(path,JSON.stringify({key:'demo.jpg',size:1})+'\n',{mode:0o600});
+  const normalized=await readR2Manifest(path,bucket);
+  assert.equal(normalized.snapshotTime,time);
+  await writeJson(join(dir,'r2-inventory.json'),normalized);
+  assert.equal((await readR2Manifest(join(dir,'r2-inventory.json'),bucket)).snapshotTime,time);
+  await assert.rejects(readR2Manifest(path,'other-bucket'));
+  await writeFile(path,JSON.stringify({key:'demo.jpg',size:1,bucket:'other-bucket'})+'\n');
+  await assert.rejects(readR2Manifest(path,bucket));
+}));

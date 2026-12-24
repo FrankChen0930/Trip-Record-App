@@ -12,6 +12,19 @@ export function isPhotoObjectKey(key: unknown): key is string {
     /^trips\/[\w-]{1,64}\/day(?:0|[1-9]\d?)\/[A-Za-z0-9_-]+(?:_thumb)?\.(?:webp|jpg|jpeg|png|gif|mp4|mov)$/i.test(key);
 }
 
+// Persisted legacy keys share this conservative gate with the hotfix signer and
+// offline reconciliation. URL syntax is never part of an object key.
+export function isLegacyObjectKey(key: unknown): key is string {
+  return typeof key === 'string' && key.length > 0 && key.length <= 512 &&
+    !key.startsWith('/') && !/^[A-Za-z]:/.test(key) && !key.includes('\\') && !/[?#]/.test(key) &&
+    !key.includes('://') && !key.split('/').some(part => part === '..' || part === '.' || !part) &&
+    !/[\p{Cc}]/u.test(key) && !isPhotoObjectKey(key);
+}
+
+export function isSafePhotoKey(key: unknown): key is string {
+  return isPhotoObjectKey(key) || isLegacyObjectKey(key);
+}
+
 // 舊原圖可能是 JPG/PNG；縮圖 key 不保留原副檔名，因此全部檢查。
 export function objectReferenceKeys(key: string): string[] {
   if (!/_thumb\.webp$/i.test(key)) return [key];

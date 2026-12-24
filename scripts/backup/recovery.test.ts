@@ -56,12 +56,16 @@ test('real photo and cover mapping plus missing/orphan/duplicate reconciliation'
   assert.equal(photoKey({url:origin+'/'+key},origin),key);
   assert.equal(photoKey({url:'https://external.example.test/'+key},origin),null);
   assert.equal(photoKey({url:origin+'/'+key+'?bad=1'},origin),null);
-  const rows=[{is_storage:'t',storage_path:key},{is_storage:'t',storage_path:key},{is_storage:'t',storage_path:'trips/a/day1/missing.mp4'},{url:'https://external.example.test/x'},{is_storage:'t',storage_path:'../bad'}];
+  const rows=[{trip_id:'a',is_storage:'t',storage_path:key},{trip_id:'a',is_storage:'t',storage_path:key},{is_storage:'t',storage_path:'trips/a/day1/missing.mp4'},{url:'https://external.example.test/x'},{is_storage:'t',storage_path:'../bad'}];
   const objects=[{key},{key:'trips/a/day1/orphan.webp'},{key:'trips/a/day1/orphan_thumb.webp'}];
-  assert.deepEqual(reconcile(rows,objects,{origin}),{rows:5,rows_with_object:2,rows_missing_object:2,orphan_objects:1,duplicate_references:1,thumbnails_missing:1,thumbnails_orphaned:1,non_r2_external_urls:1,is_storage_rows:4,unmapped_storage_rows:1});
+  const r=reconcile(rows,objects,{origin});
+  assert.equal(r.rows,5);assert.equal(r.rows_with_object,2);assert.equal(r.rows_missing_object,2);
+  assert.equal(r.orphan_objects,1);assert.equal(r.duplicate_references,1);assert.equal(r.shared_references,1);
+  assert.equal(r.thumbnails_missing,1);assert.equal(r.thumbnails_orphaned,1);assert.equal(r.non_r2_external_urls,1);
+  assert.equal(r.is_storage_rows,4);assert.equal(r.unmapped_storage_rows,1);assert.equal(r.unsafe_references,1);
   const cover={cover_url:'https://db.example.test/storage/v1/object/public/trip-covers/covers/synthetic.webp'};
   assert.equal(coverKey(cover,'https://db.example.test'),'covers/synthetic.webp');
-  const c=reconcile([cover,cover],[{key:'covers/synthetic.webp'},{key:'covers/orphan.webp'}],{kind:'storage',origin:'https://db.example.test'});
+  const c=reconcile([{...cover,trip_id:'demo-trip'},{...cover,trip_id:'demo-trip'}],[{key:'covers/synthetic.webp'},{key:'covers/orphan.webp'}],{kind:'storage',origin:'https://db.example.test'});
   assert.equal(c.rows_with_object,2);assert.equal(c.duplicate_references,1);assert.equal(c.orphan_objects,1);
 });
 test('download retries bounded, SHA receipt resumes multipart and detects same-size corruption',async()=> {
