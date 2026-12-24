@@ -15,6 +15,18 @@ insert into app_phase1.maintenance_grants
  select format('grant execute on function %s to authenticated',p.oid::regprocedure)
  from pg_proc p join pg_namespace n on n.oid=p.pronamespace
  where n.nspname='public' and has_function_privilege('authenticated',p.oid,'EXECUTE');
+-- Include sequences outside public when owned by / used in defaults of public
+-- tables, matching the hotfix's application-sequence boundary.
+insert into app_phase1.maintenance_grants
+ select format('grant %s on sequence %s to authenticated%s',a.privilege_type,c.oid::regclass,
+ case when a.is_grantable then ' with grant option' else '' end)
+ from pg_class c cross join lateral aclexplode(c.relacl) a join pg_roles r on r.oid=a.grantee
+ where c.relkind='S' and r.rolname='authenticated' and (c.relnamespace='public'::regnamespace or exists(
+  select 1 from pg_depend d left join pg_attrdef ad on d.classid='pg_attrdef'::regclass and ad.oid=d.objid
+  join pg_class t on t.oid=case when ad.oid is not null then ad.adrelid else d.refobjid end
+  where t.relnamespace='public'::regnamespace and (
+   (d.classid='pg_class'::regclass and d.objid=c.oid and d.refclassid='pg_class'::regclass and d.deptype in ('a','i')) or
+   (d.classid='pg_attrdef'::regclass and d.refclassid='pg_class'::regclass and d.refobjid=c.oid))));
 do $$ declare p record; begin
  for p in select c.relname from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname='public' and c.relkind in ('r','p','v','m','f') loop
   execute format('revoke all on table public.%I from public,anon,authenticated',p.relname);
@@ -24,6 +36,15 @@ do $$ declare p record; begin
  end loop;
  for p in select fn.oid::regprocedure signature from pg_proc fn join pg_namespace n on n.oid=fn.pronamespace where n.nspname='public' loop
   execute format('revoke all on function %s from public,anon,authenticated',p.signature);
+ end loop;
+ for p in select c.oid::regclass as name from pg_class c where c.relkind='S' and (
+ c.relnamespace='public'::regnamespace or exists(
+  select 1 from pg_depend d left join pg_attrdef ad on d.classid='pg_attrdef'::regclass and ad.oid=d.objid
+  join pg_class t on t.oid=case when ad.oid is not null then ad.adrelid else d.refobjid end
+  where t.relnamespace='public'::regnamespace and (
+   (d.classid='pg_class'::regclass and d.objid=c.oid and d.refclassid='pg_class'::regclass and d.deptype in ('a','i')) or
+   (d.classid='pg_attrdef'::regclass and d.refclassid='pg_class'::regclass and d.refobjid=c.oid)))) loop
+  execute format('revoke all on sequence %s from public,anon,authenticated',p.name);
  end loop;
  -- Restrictive fences remain effective even if a later script accidentally grants tables.
  for p in select tablename from pg_tables where schemaname='public' loop

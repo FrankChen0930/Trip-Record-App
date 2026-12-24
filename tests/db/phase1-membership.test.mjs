@@ -13,6 +13,15 @@ async function as(user,fn,role='authenticated') {
  try {return await fn();} finally {await db.exec('reset role');}
 }
 const error = (q,args,reason) => assert.rejects(db.query(q,args),e=>e.message===reason);
+// Expected SQL errors inside a regression transaction must not abort later checks.
+async function denied(q,args=[],reason) {
+ await db.exec('savepoint r7_denied');
+ try {
+  await assert.rejects(async()=>{
+   try {await db.query(q,args);} finally {await db.exec('rollback to savepoint r7_denied');}
+  },e=>reason?e.message===reason:e.code==='42501');
+ } finally {await db.exec('release savepoint r7_denied');}
+}
 async function identity(n,email=`person${n}@example.test`,verified=true) {
  await db.query('insert into auth.users(id) values($1)',[id(n)]);
  await db.query("insert into auth.identities values($1,'google',$2)",[id(n),{email,email_verified:verified}]);
@@ -216,6 +225,72 @@ test('legacy co-editing retained, new trips automatically include organizer and 
   await error("update trips set legacy_group_edit=true where id=$1",[t.id],'TRIP_FORBIDDEN');
  });
 });
+test('R7 no client can enable legacy on a new trip or forge migration eligibility',async()=>{
+ await db.exec('begin');
+ try {
+ for(const n of [101,1]) for(const enabled of [true,null]) await as(n,()=>denied('select app_set_legacy_group_edit($1,$2)',[id(200),enabled],'LEGACY_ENABLE_FORBIDDEN'));
+ assert.equal(await value('select legacy_group_edit from trips where id=$1',[id(200)]),false);
+ assert.equal(await value('select legacy_eligible from trips where id=$1',[id(200)]),false);
+ assert.equal(await value('select legacy_eligible from trips where id=$1',[id(40)]),true);
+ for(const n of [101,1]) await as(n,async()=>{
+  assert.equal(await value("select has_column_privilege('authenticated','public.trips','legacy_eligible','UPDATE')"),false);
+  assert.equal(await value("select has_column_privilege('authenticated','public.trips','legacy_eligible','INSERT')"),false);
+  await denied('update trips set legacy_eligible=true where id=$1',[id(200)]);
+  await denied("insert into trips(name,group_id,legacy_eligible) values('合成偽造',$1,true)",[id(10)]);
+ });
+ } finally {await db.exec('rollback; reset role');}
+});
+test('R7 eligible legacy preserves shared co-editing while private content stays denied',async()=>{
+ // Transaction rolls back all synthetic edits so historical snapshot assertions stay meaningful.
+ await db.exec('begin');
+ try {
+  await identity(3); await identity(4);
+  await db.query("update trip_members set user_id=$1,status='active' where id=$2",[id(3),id(22)]);
+  await db.query("update trip_members set user_id=$1,status='active' where id=$2",[id(4),id(23)]);
+  await db.query('update trips set organizer_member_id=$1 where id=$2',[id(101),id(41)]);
+  await db.query("insert into trip_participants(trip_id,member_id,kind) values($1,$2,'group_member')",[id(41),id(102)]);
+  for(const n of [1,101,102,4]) await as(n,async()=>{
+   assert.equal((await rows('select * from trip_memos where trip_id=$1',[id(41)])).length,0,`private/unknown memos denied to ${n}`);
+   assert.equal((await rows('update trip_memos set content=content where trip_id=$1 returning id',[id(41)])).length,0);
+   assert.equal((await rows('delete from trip_memos where trip_id=$1 returning id',[id(41)])).length,0);
+   await denied("insert into trip_memos(trip_id,member_id,content) values($1,$2,'合成偽造私人筆記')",[id(41),id(22)]);
+   for(const table of ['trip_journals','trip_accommodations']) {
+    assert.equal((await rows(`select * from ${table} where trip_id=$1`,[id(41)])).length,0,table);
+    assert.equal((await rows(`delete from ${table} where trip_id=$1 returning id`,[id(41)])).length,0,table);
+    const col=table==='trip_journals'?'content':'note';
+    assert.equal((await rows(`update ${table} set ${col}=${col} where trip_id=$1 returning id`,[id(41)])).length,0,table);
+   }
+   assert.equal((await rows('select * from trip_member_ticket_status where itinerary_id=$1',[id(51)])).length,0);
+   assert.equal((await rows('update trip_member_ticket_status set is_ready=true where itinerary_id=$1 returning id',[id(51)])).length,0);
+   assert.equal((await rows('select * from trip_itinerary where id=$1',[id(51)])).length,0,'private ticket details');
+   assert.equal((await rows("select * from trip_bucket_list where trip_id=$1 and category<>'attraction'",[id(41)])).length,0,'unclassified booking/notes');
+  });
+  await as(1,async()=>{
+   assert.equal((await rows('select * from trip_memos where id=$1',[id(111)])).length,0,'Owner has no private bypass');
+  });
+  // The actual author is synthetic user 3 (member 22), a snapshot member.
+  await as(3,async()=>{
+   assert.equal((await rows('select * from trip_memos where id=$1',[id(111)])).length,1);
+   assert.equal((await rows('update trip_memos set content=content where id=$1 returning id',[id(111)])).length,1);
+  });
+  await as(4,async()=>{
+   for(const [table,key] of [['trip_itinerary',52],['trip_bucket_list',90],['trip_expenses',81],['trip_photos',131]]) {
+    assert.equal((await rows(`select id from ${table} where id=$1`,[id(key)])).length,1,table);
+    assert.equal((await rows(`update ${table} set id=id where id=$1 returning id`,[id(key)])).length,1,table);
+    assert.equal((await rows(`delete from ${table} where id=$1 returning id`,[id(key)])).length,1,table);
+   }
+  });
+  await as(101,()=>value('select app_set_legacy_group_edit($1,false)',[id(41)]));
+  for(const n of [101,1]) await as(n,()=>denied('select app_set_legacy_group_edit($1,true)',[id(41)],'LEGACY_ENABLE_FORBIDDEN'));
+  await as(4,()=>value('select app_can_edit_trip($1)',[id(41)])).then(x=>assert.equal(x,false));
+  // Reviewed human Owner maintenance path; never exposed as a client RPC.
+  await db.query('update trips set legacy_group_edit=true where id=$1 and legacy_eligible',[id(41)]);
+  await as(4,async()=>{
+   assert.equal(await value('select app_can_edit_trip($1)',[id(41)]),true);
+   assert.equal((await rows('select id from trip_memos where trip_id=$1',[id(41)])).length,0);
+  });
+ } finally {await db.exec('rollback; reset role');}
+});
 test('private trips exclude group admin, Owner and legacy spectators; no-group historical data remains restricted',async()=>{
  await db.query("insert into trips(id,name,organizer_member_id,group_id,visibility,legacy_group_edit) values($1,'合成私人旅程',$2,$3,'private',true)",[id(202),id(101),id(10)]);
  for(const n of [108,1,105]) await as(n,async()=>{
@@ -339,7 +414,7 @@ test('R6 migration snapshot excludes later joiners and switch revokes historical
  await db.query("insert into trip_member_ticket_status(itinerary_id,member_name) values($1,'合成歷史同行者')",[ticket.id]);
  await as(2,async()=>{
   assert.ok((await rows('select * from trip_expenses where trip_id=$1',[id(40)])).length>0);
-  assert.ok((await rows('select * from trip_member_ticket_status where itinerary_id=$1',[ticket.id])).length>0);
+  assert.equal((await rows('select * from trip_member_ticket_status where itinerary_id=$1',[ticket.id])).length,0,'R7 private tickets never inherit legacy');
  });
  await as(420,async()=>{
   assert.equal(await value('select app_can_edit_trip($1)',[id(40)]),false);
@@ -375,11 +450,47 @@ test('R6 verified Google applicant name and masked email are reviewer-only',asyn
  assert.equal(nameless.nickname,null); assert.equal(nameless.masked_email,'n***@example.test');
  for(const n of [105,430]) await as(n,()=>assert.rejects(db.query('select applicant_display_name,applicant_masked_email from invite_applications'),e=>e.code==='42501'));
 });
+test('R7 maintenance revokes sequence operations and unlock restores exact saved ACLs',async()=>{
+ await db.exec(`create sequence public.r7_usage_sequence;
+ create sequence public.r7_full_sequence;
+ create sequence public.r7_ungranted_sequence;
+ grant usage on sequence public.r7_usage_sequence to authenticated;
+ grant usage,select,update on sequence public.r7_full_sequence to authenticated with grant option;
+ create schema r7_sequence_fixture;
+ grant usage on schema r7_sequence_fixture to authenticated;
+ create sequence r7_sequence_fixture.memo_default;
+ alter table public.trip_memos alter column sort_order set default nextval('r7_sequence_fixture.memo_default');
+ grant usage on sequence r7_sequence_fixture.memo_default to authenticated;`);
+ const acl=()=>rows("select relname,coalesce(relacl,acldefault('s',relowner))::text acl from pg_class where relkind='S' and relnamespace in ('public'::regnamespace,'r7_sequence_fixture'::regnamespace) order by relname");
+ const original=await acl();
+ await as(101,()=>value("select nextval('public.r7_usage_sequence')")).then(x=>assert.equal(x,1));
+ await db.exec('begin');
+ try {
+  await db.exec(rollback.replace(/^begin;$/m,'').replace(/^commit;$/m,''));
+  for(const seq of ['public.r7_usage_sequence','public.r7_full_sequence','public.r7_ungranted_sequence','r7_sequence_fixture.memo_default']) await as(101,async()=>{
+   for(const privilege of ['USAGE','SELECT','UPDATE']) assert.equal(await value('select has_sequence_privilege($1,$2,$3)',['authenticated',seq,privilege]),false,`${seq}/${privilege}`);
+   for(const q of [`select nextval('${seq}')`,`select setval('${seq}',99)`,`select last_value from ${seq}`]) await denied(q);
+  });
+  await db.exec(forward.replace(/^begin;$/m,'').replace(/^commit;$/m,''));
+  await as(101,()=>denied("select nextval('public.r7_usage_sequence')"));
+  const unlock=await readFile(new URL('../../supabase/phase1/maintenance_unlock.sql',import.meta.url),'utf8');
+  await db.exec(unlock.replace(/^begin;$/m,'').replace(/^commit;$/m,''));
+  assert.deepEqual(await acl(),original);
+  await as(101,()=>value("select nextval('r7_sequence_fixture.memo_default')")).then(x=>assert.equal(x,1));
+  await as(101,async()=>{
+   assert.equal(await value("select nextval('public.r7_usage_sequence')"),2);
+   await denied("select setval('public.r7_usage_sequence',99)");
+   assert.equal(await value("select setval('public.r7_full_sequence',7)"),7);
+   await denied("select nextval('public.r7_ungranted_sequence')");
+  });
+ } finally {await db.exec('rollback; reset role');}
+});
 test('rollback retains data, closes Phase1 entry points and reapply preserves new trip flags',async()=>{
  await as(102,()=>value('select app_can_edit_trip($1)',[id(200)])).then(x=>assert.equal(x,true));
  await as(1,()=>value("select app_set_member_status($1,'suspended')",[id(102)]));
  const counts=await rows('select (select count(*) from invitations) invites,(select count(*) from trip_participants) participants,(select count(*) from audit_logs) logs');
  const preserved=await rows('select * from legacy_trip_access order by trip_id,member_id');
+ const eligibility=await rows('select id,legacy_eligible from trips order by id');
  await db.exec(rollback);
  assert.deepEqual(await rows('select * from legacy_trip_access order by trip_id,member_id'),preserved);
  for(const n of [1,108,101]) await as(n,async()=>{
@@ -399,6 +510,7 @@ test('rollback retains data, closes Phase1 entry points and reapply preserves ne
  await db.exec(forward);
  await as(101,()=>assert.rejects(db.query('select * from app_trip_summaries()'),e=>e.code==='42501'));
  await db.exec(unlock);
+ assert.deepEqual(await rows('select id,legacy_eligible from trips order by id'),eligibility);
  await as(102,async()=>{
   assert.equal(await value('select app_is_active_member()'),false);
   assert.deepEqual(await rows('select id from trips'),[]);

@@ -2,9 +2,9 @@
 
 **2026-12-25 batch A 更新：現行增量實作為 `supabase/phase1/20261226000100_phase1_membership.sql` 與保留資料 rollback，契約、風險與驗證見 [MEMBERSHIP_INVITATIONS](MEMBERSHIP_INVITATIONS.md)。**
 
-本批依 coordinator 核准設計疊加於 hotfix，非取代 hotfix。`trip_members` 新增平台角色／狀態，`group_members` 新增群組角色，獨立同行、九種邀請、交易審核／席次與稽核已實作；舊 admin 不升 Owner，既有旅程保留 legacy_group_edit，但只授權首次遷移的 legacy_trip_access 固定群組成員快照；新入群者只取得 §1.2 旁觀權，主辦人與同行不推測。新旅程預設 group_shared，旁觀者透過限欄 RPC，不直接讀含敏感欄位的 raw rows。資料分離不足的票券、帳務寫入、日記、相片更新／刪除採較窄權限；這些缺口不代表目標規格改變。
+本批依 coordinator 核准設計疊加於 hotfix，非取代 hotfix。`trip_members` 新增平台角色／狀態，`group_members` 新增群組角色，獨立同行、九種邀請、交易審核／席次與稽核已實作；舊 admin 不升 Owner，既有旅程首次固定 legacy_eligible 與 legacy_group_edit，但只授權首次遷移的 legacy_trip_access 固定群組成員快照；新入群者只取得 §1.2 旁觀權，主辦人與同行不推測。新旅程預設 group_shared，旁觀者透過限欄 RPC，不直接讀含敏感欄位的 raw rows。資料分離不足的私人票券、日記與訂房對所有旅程先拒絕；新旅程帳務寫入、相片更新／刪除仍採較窄權限；這些缺口不代表目標規格改變。
 
-production 逐欄 schema **仍未核實**；Data API 由 Owner 關閉，本次無正式套用。新檔不在 supabase/migrations，不會由 db reset 自動執行。rollback 先撤銷全部 public 表／欄位 ACL 及函式 EXECUTE，安裝 restrictive maintenance fences，再卸除本批 policies／triggers；保留原名資料表、欄位、audit、legacy 快照與停權狀態，媒體 lockdown 不移除。結束仍封鎖；Owner 審查後必須重套用 Phase 1 再獨立執行 maintenance_unlock.sql，否則拒絕解鎖。重套用本身也不解鎖，不重跑 legacy 回填。真正多 PostgreSQL session 最後一席競爭、真人 Auth／媒體／Realtime、6 趟歷史主辦人與同行回填、Owner 標記、固定 ID 帳務核對均待完成。
+production 逐欄 schema **仍未核實**；Data API 由 Owner 關閉，本次無正式套用。新檔不在 supabase/migrations，不會由 db reset 自動執行。rollback 先撤銷全部 public 表／欄位 ACL、應用程式 sequence ACL 及函式 EXECUTE，安裝 restrictive maintenance fences，再卸除本批 policies／triggers；保留原名資料表、欄位、audit、legacy 快照與停權狀態，媒體 lockdown 不移除。結束仍封鎖；Owner 審查後必須重套用 Phase 1 再獨立執行 maintenance_unlock.sql，否則拒絕解鎖。重套用本身也不解鎖，不重跑 legacy 回填。真正多 PostgreSQL session 最後一席競爭、真人 Auth／媒體／Realtime、6 趟歷史主辦人與同行回填、Owner 標記、固定 ID 帳務核對均待完成。
 
 以下為先前 draft 的歷史設計，**不能當作 batch A 已實作 schema／RPC 或正式部署指令**。其中 platform_accounts、Owner 讀寫維護工作階段（不含 R6 rollback DB 封鎖）、lifecycle、mapping ledger、MCP 等不屬本批。batch A 的預設 visibility、legacy 過渡與資料保留 rollback 以新文件為準。
 
@@ -15,10 +15,17 @@ The original draft SQL artifact is `supabase/drafts/phase1/001_permission_model.
 ## R6 增量決策（§1.1–1.3／§7.2）
 
 - 管理身分綁定：新增 Owner 明確確認參數與持久 confirmation；create/accept 都重新檢查 Owner 與目標權限。任命 admin 必須 active bound；普通 group admin 不得綁定其他群組身分。
-- 歷史相容：legacy_trip_access(trip_id, member_id, source, created_at) 僅首次填入遷移當下群組成員，不是 participant；保留當時 production 行為，後入群者不能繼承帳務／票券／編輯權。開關仍由主辦人／Owner 關閉，快照無 client 存取。
+- 歷史相容：legacy_trip_access(trip_id, member_id, source, created_at) 僅首次填入遷移當下群組成員，不是 participant；R7 收窄為共用內容的歷史共編，後入群者不能繼承帳務／私人資料／編輯權。開關仍由主辦人／Owner 關閉，快照無 client 存取。
 - 申請者識別：verified Google 名稱快照與 masked email；只給對應 reviewer。移除成員只回傳呼叫者可讀 trip IDs，通用提示固定出現、無數量。
 - 回退不丟資料、不自動解除封鎖；只有重套用新語義後才能獨立 unlock，避免恢復失效授權。production 欄位與 ACL 尚未核實；所有演練只用 inferred baseline。
 - 真正雙 session 輔助腳本與預期結果見 [MEMBERSHIP_INVITATIONS](MEMBERSHIP_INVITATIONS.md#r6-修正與選用雙-session-演練)；本次未執行，不宣稱並行驗收通過。
+
+## R7 增量決策（§1.2／§2.1／§7.2）
+
+- 既有資格只在首次遷移固定為 `trips.legacy_eligible=true`；新旅程預設 false，沒有 client 寫入 grant，任何 RPC 都不修改資格，reapply 不重算。一般 legacy RPC 僅可關閉；重新開啟限人類 Owner 另行核准、單一目標且檢查資格的受控 SQL，不新增 client 啟用入口。
+- 全部九張直接／間接引用 legacy 的政策已稽核，逐表清單見 [R7 處置](MEMBERSHIP_INVITATIONS.md)。共編限一般 activity、attraction、歷史共用支出與相簿；私人 memo 僅本人，未知 memo／journal 作者、票券本人與私人訂房先拒絕。activity／attraction 的共用 note 不作個人筆記；正式資料分類仍須隔離核對，不能宣稱已完成私人資料分離。
+- Rollback 保存／撤銷 public 及 public 表所依賴的跨 schema sequence ACL（USAGE／SELECT／UPDATE，含 grant option），unlock 只恢復保存的 authenticated grants，不補額外權限；PUBLIC／anon 維持撤銷。合成 fixture 涵蓋有 grant、部分 grant、grant option 與完全未授權的 sequence。
+- 修改的是尚未部署的本機草稿；既有欄位／型別／約束仍依 inferred baseline，production schema／ACL 尚未核實；無遠端操作或套用授權。
 
 ## Baseline mapping and gaps (§7.1)
 

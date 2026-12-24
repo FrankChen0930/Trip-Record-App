@@ -9,7 +9,7 @@ create table if not exists app_phase1.restore (kind text, name text, definition 
 create table if not exists app_phase1.state (singleton boolean primary key default true check(singleton), active boolean not null);
 do $$ begin
  if exists(select 1 from app_phase1.state where active) then raise exception 'PHASE1_ALREADY_ACTIVE'; end if;
- if not exists(select 1 from app_phase1.state) and (to_regclass('public.legacy_trip_access') is not null or to_regclass('public.invitations') is not null or to_regclass('public.trip_participants') is not null or to_regclass('public.invite_applications') is not null or to_regclass('public.invitation_receipts') is not null or to_regclass('public.audit_logs') is not null or exists(select 1 from information_schema.columns where table_schema='public' and ((table_name='trip_members' and column_name in ('status','platform_role')) or (table_name='trips' and column_name in ('visibility','organizer_member_id','legacy_group_edit')) or (table_name='group_members' and column_name='role') or (table_name in ('trip_itinerary','trip_bucket_list','trip_photos') and column_name='phase1_shared')))) then raise exception 'PHASE1_SCHEMA_REVIEW_REQUIRED'; end if;
+ if not exists(select 1 from app_phase1.state) and (to_regclass('public.legacy_trip_access') is not null or to_regclass('public.invitations') is not null or to_regclass('public.trip_participants') is not null or to_regclass('public.invite_applications') is not null or to_regclass('public.invitation_receipts') is not null or to_regclass('public.audit_logs') is not null or exists(select 1 from information_schema.columns where table_schema='public' and ((table_name='trip_members' and column_name in ('status','platform_role')) or (table_name='trips' and column_name in ('visibility','organizer_member_id','legacy_group_edit','legacy_eligible')) or (table_name='group_members' and column_name='role') or (table_name in ('trip_itinerary','trip_bucket_list','trip_photos') and column_name='phase1_shared')))) then raise exception 'PHASE1_SCHEMA_REVIEW_REQUIRED'; end if;
  if to_regprocedure('public.app_is_active_member()') is null then raise exception 'HOTFIX_REQUIRED'; end if;
  if (select extnamespace from pg_extension where extname='pgcrypto') <> 'extensions'::regnamespace then raise exception 'PGCRYPTO_SCHEMA_REVIEW_REQUIRED'; end if;
 end $$;
@@ -31,10 +31,21 @@ alter table public.group_members add column if not exists role text not null def
 alter table public.trips add column if not exists visibility text not null default 'group_shared' check(visibility in ('private','limited','group_shared'));
 alter table public.trips add column if not exists organizer_member_id uuid references public.trip_members(id);
 alter table public.trips add column if not exists legacy_group_edit boolean not null default false;
+-- Migration provenance only: never assigned by a client RPC or a later reapply.
+alter table public.trips add column if not exists legacy_eligible boolean not null default false;
+-- Table INSERT/UPDATE grants implicitly cover future columns. Replace them with
+-- an explicit column allowlist so eligibility has no client write privilege.
+revoke insert,update on public.trips from public,anon,authenticated;
+revoke insert(legacy_eligible),update(legacy_eligible) on public.trips from public,anon,authenticated;
+do $$ declare cols text; begin
+ select string_agg(quote_ident(attname),',' order by attnum) into cols from pg_attribute
+ where attrelid='public.trips'::regclass and attnum>0 and not attisdropped and attname<>'legacy_eligible';
+ execute format('grant insert(%s),update(%s) on public.trips to authenticated',cols,cols);
+end $$;
 do $$ begin
  if not exists(select 1 from app_phase1.state) then
   update public.trip_members set status=case when user_id is null then 'unbound' else 'active' end;
-  update public.trips set legacy_group_edit=true;
+  update public.trips set legacy_group_edit=true,legacy_eligible=true;
  end if;
 end $$;
 -- Frozen once, not a participant backfill. Existing members only (spec 1.2/7.2).
@@ -106,7 +117,7 @@ create or replace function public.app_can_read_trip(p_trip uuid) returns boolean
 $$;
 create or replace function public.app_can_edit_trip(p_trip uuid) returns boolean language sql stable security definer set search_path='' as $$
  select public.app_trip_role(p_trip) in ('organizer','participant') or
- (public.app_is_active_member() and exists(select 1 from public.trips t where t.id=p_trip and t.legacy_group_edit and t.visibility<>'private' and t.group_id in(select public.app_member_group_ids()) and exists(select 1 from public.legacy_trip_access a where a.trip_id=t.id and a.member_id=public.app_current_member_id())))
+ (public.app_is_active_member() and exists(select 1 from public.trips t where t.id=p_trip and t.legacy_eligible and t.legacy_group_edit and t.visibility<>'private' and t.group_id in(select public.app_member_group_ids()) and exists(select 1 from public.legacy_trip_access a where a.trip_id=t.id and a.member_id=public.app_current_member_id())))
 $$;
 create or replace function public.app_can_manage_trip(p_trip uuid) returns boolean language sql stable security definer set search_path='' as $$
  select public.app_trip_role(p_trip)='organizer'
@@ -297,10 +308,10 @@ $$;
 create or replace function app_phase1.trip_guard() returns trigger language plpgsql security invoker set search_path='' as $$ begin
  if current_user='authenticated' then
   if tg_op='INSERT' then
-   if not public.app_is_active_member() or new.group_id not in(select public.app_member_group_ids()) or new.group_id is null or (new.organizer_member_id is not null and new.organizer_member_id<>public.app_current_member_id()) or new.legacy_group_edit then raise exception 'TRIP_FORBIDDEN' using errcode='42501'; end if;
+   if not public.app_is_active_member() or new.group_id not in(select public.app_member_group_ids()) or new.group_id is null or (new.organizer_member_id is not null and new.organizer_member_id<>public.app_current_member_id()) or new.legacy_group_edit or new.legacy_eligible then raise exception 'TRIP_FORBIDDEN' using errcode='42501'; end if;
    new.organizer_member_id:=public.app_current_member_id();
   else
-   if new.organizer_member_id is distinct from old.organizer_member_id or new.group_id is distinct from old.group_id or new.legacy_group_edit is distinct from old.legacy_group_edit then raise exception 'TRIP_FORBIDDEN' using errcode='42501'; end if;
+   if new.organizer_member_id is distinct from old.organizer_member_id or new.group_id is distinct from old.group_id or new.legacy_group_edit is distinct from old.legacy_group_edit or new.legacy_eligible is distinct from old.legacy_eligible then raise exception 'TRIP_FORBIDDEN' using errcode='42501'; end if;
    if new.visibility is distinct from old.visibility and not public.app_can_manage_trip(old.id) then raise exception 'ORGANIZER_REQUIRED' using errcode='42501'; end if;
   end if;
  end if; return new;
@@ -367,22 +378,25 @@ do $$ declare t text; p record; cmd text; expr text; rd text; wr text; begin
   for p in select policyname from pg_policies where schemaname='public' and tablename=t and (policyname in ('hotfix_allow_select','hotfix_guard_select','hotfix_allow_insert','hotfix_guard_insert','hotfix_allow_update','hotfix_guard_update','hotfix_allow_delete','hotfix_guard_delete','hotfix_allow_all','hotfix_guard_all') or policyname in ('phase1_allow_select','phase1_guard_select','phase1_allow_insert','phase1_guard_insert','phase1_allow_update','phase1_guard_update','phase1_allow_delete','phase1_guard_delete')) loop execute format('drop policy %I on public.%I',p.policyname,t); end loop;
   if t='trips' then
    rd:='public.app_is_active_member() and (organizer_member_id=public.app_current_member_id() or public.app_can_edit_trip(id))'; wr:='public.app_can_edit_trip(id)';
-  elsif t='trip_member_ticket_status' then
-   -- Legacy tickets lack fixed owner/grants: keep restricted to compatibility trips only.
-   rd:='exists(select 1 from public.trip_itinerary i join public.trips t on t.id=i.trip_id where i.id=itinerary_id and t.legacy_group_edit and public.app_can_edit_trip(t.id))'; wr:=rd;
+  elsif t in ('trip_member_ticket_status','trip_journals','trip_accommodations') then
+   -- No fixed ticket owner/grants, journal author, or private booking split yet.
+   -- Legacy co-editing is never authority to read or write these private rows.
+   rd:='false'; wr:=rd;
   else
    rd:='public.app_can_edit_trip(trip_id)'; wr:=rd;
-   if t='trip_journals' then
-    rd:=rd||' and exists(select 1 from public.trips t where t.id=trip_id and t.legacy_group_edit)'; wr:=rd;
+   if t='trip_itinerary' then
+    rd:=rd||' and item_type=''activity'''; wr:=rd;
+   elsif t='trip_bucket_list' then
+    rd:=rd||' and category=''attraction'''; wr:=rd;
    elsif t='trip_expenses' then
-    wr:=wr||' and exists(select 1 from public.trips t where t.id=trip_id and t.legacy_group_edit)';
+    wr:=wr||' and exists(select 1 from public.trips t where t.id=trip_id and t.legacy_eligible and t.legacy_group_edit)';
    elsif t='trip_memos' then
-    rd:=rd||' and (member_id=public.app_current_member_id() or exists(select 1 from public.trips t where t.id=trip_id and t.legacy_group_edit))'; wr:=rd;
+    rd:=rd||' and member_id=public.app_current_member_id()'; wr:=rd;
    end if;
   end if;
   foreach cmd in array array['select','insert','update','delete'] loop
    expr:=case when cmd='select' then rd else wr end;
-   if t='trip_photos' and cmd in ('update','delete') then expr:=expr||' and exists(select 1 from public.trips t where t.id=trip_id and t.legacy_group_edit)'; end if;
+   if t='trip_photos' and cmd in ('update','delete') then expr:=expr||' and exists(select 1 from public.trips t where t.id=trip_id and t.legacy_eligible and t.legacy_group_edit)'; end if;
    if t='trips' and cmd='insert' then expr:='public.app_is_active_member() and group_id in(select public.app_member_group_ids())'; end if;
    if t='trips' and cmd='delete' then expr:='public.app_can_manage_trip(id)'; end if;
    execute format('create policy phase1_allow_%s on public.%I for %s to authenticated %s',cmd,t,cmd,case when cmd='insert' then 'with check ('||expr||')' when cmd='update' then 'using ('||expr||') with check ('||expr||')' else 'using ('||expr||')' end);
@@ -426,7 +440,9 @@ declare i public.invitations; a public.invite_applications; begin
 end $$;
 create or replace function public.app_set_legacy_group_edit(p_trip uuid,p_enabled boolean) returns void language plpgsql security definer set search_path='' as $$ begin
  if not public.app_is_admin() and not public.app_can_manage_trip(p_trip) then raise exception 'ORGANIZER_REQUIRED' using errcode='42501'; end if;
- -- Snapshot is immutable; this switch never grants a later joiner historical access.
+ -- Client RPC is one-way, even for Owner. Re-enabling is a separately reviewed
+ -- human Owner maintenance action, only WHERE legacy_eligible; never a client API.
+ if p_enabled is distinct from false then raise exception 'LEGACY_ENABLE_FORBIDDEN' using errcode='42501'; end if;
  update public.trips set legacy_group_edit=p_enabled where id=p_trip;
  perform app_phase1.audit('trip.legacy_changed','trip',p_trip);
 end $$;
