@@ -1,6 +1,6 @@
 import { join, resolve } from 'node:path';
 import { readFile, writeFile, readdir, lstat, realpath, rm, rename } from 'node:fs/promises';
-import { cli, configure, entry, readJson, writeJson, refuse, safeDestination, numberOption, guardedBudget, planCapacity } from './common.mjs';
+import { cli, configure, entry, readJson, writeJson, refuse, safeDestination, numberOption, guardedBudget, planCapacity, assertPrivate } from './common.mjs';
 import { inventory, fileVerified, hashFile } from './objects.mjs';
 export function chunkEntries(objects, limit) {
   if (!Number.isSafeInteger(limit) || limit<10240 || limit>2*1024**3) refuse('Chunk limit must be 10 KiB..2 GiB');
@@ -17,6 +17,7 @@ export function chunkEntries(objects, limit) {
 }
 export async function prepare(args) {
   await configure(args,{dataTarget:true});
+  await assertPrivate(args.manifest,{missing:'MANIFEST_MISSING'});
   const m=await readJson(args.manifest); const manifest=inventory(m.objects,m.provider,m.bucket);
   if (manifest.count!==m.count || manifest.bytes!==m.bytes) refuse('Inventory mismatch');
   const input=resolve(args.input);
@@ -50,17 +51,21 @@ export async function prepare(args) {
   console.log(JSON.stringify({chunks:chunks.length,count:manifest.count,bytes:manifest.bytes,status:'verified for packing'}));
 }
 export async function verifyChecksums(dir) {
+  await assertPrivate(dir,{directory:true,missing:'ARCHIVE_DIR_MISSING'});
+  await assertPrivate(join(dir,'SHA256SUMS'),{missing:'MANIFEST_MISSING'});
   const lines=(await readFile(join(dir,'SHA256SUMS'),'utf8')).trim().split('\n').filter(Boolean);
   const seen=new Set();
   for (const line of lines) {
     const m=/^([a-f0-9]{64})  (chunk-[0-9]{6}\.tar\.gpg)$/.exec(line);
     if (!m || seen.has(m[2])) refuse('Invalid archive checksum manifest');
     seen.add(m[2]);
-    if (await hashFile(await safeDestination(dir,m[2]))!==m[1]) refuse('Ciphertext checksum failed');
+    await assertPrivate(join(dir,m[2]),{missing:'MANIFEST_MISSING'});
+    if (await hashFile(join(dir,m[2]))!==m[1]) refuse('Ciphertext checksum failed');
   }
   const actual=(await readdir(dir)).filter(n=>n.endsWith('.gpg')||n.endsWith('.partial'));
   if (actual.length!==seen.size || actual.some(n=>!seen.has(n))) refuse('Incomplete/unlisted ciphertext');
   const summary=await readJson(join(dir,'archive-summary.json'));
+  if (!summary || !Number.isSafeInteger(summary.chunks)) refuse('Invalid archive summary');
   if (summary.chunks!==seen.size) refuse('Archive chunk count mismatch');
   console.log(JSON.stringify({chunks:seen.size,status:'checksum verified'}));
 }

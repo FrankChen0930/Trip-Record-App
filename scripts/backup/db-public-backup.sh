@@ -23,7 +23,7 @@ verify_dump() {
         node "$backup_lib_dir/dump-inspect.mjs" summary
     statuses=("${PIPESTATUS[@]}")
     set -e
-    [[ ${statuses[0]} == 0 && ${statuses[1]} == 0 ]] || fail 'Dump verification failed; source preserved.'
+    [[ ${statuses[0]} == 0 && ${statuses[1]} == 0 ]] || fail 'Dump decryption failed (wrong passphrase or damaged file) or invalid dump; source preserved.' DECRYPTION_FAILED
     if [[ ${statuses[2]} == 2 ]]; then
         printf 'REVIEW | historical counts changed; artifacts preserved; restore NOT verified.\n' >&2
         return 2
@@ -33,6 +33,8 @@ verify_dump() {
 }
 if [[ "$command" == verify ]]; then
     [[ $# == 1 ]] || fail 'verify --config FILE DIR'
+    check_db_checksum "$1"
+    capacity_guard 1 "$1"
     read_secret; verify_dump "$1"; exit 0
 fi
 [[ "$command" == backup && $# == 2 && $1 == --max-bytes ]] || fail 'backup --config FILE --max-bytes BYTES'
@@ -44,6 +46,7 @@ private_dir "$backup_root/database"
 capacity_guard "$budget" "$backup_root/database"
 read_secret; confirm_secret
 out=$(mktemp -d "$backup_root/database/$(date -u +%Y%m%dT%H%M%SZ)-XXXXXXXX")
+chmod 700 "$out"
 export PGCONNECT_TIMEOUT=15 PGSSLMODE=verify-full PGSSLROOTCERT="$db_ca" PGAPPNAME=trip_record_public_backup
 if ! pg_dump -W -h "$db_host" -p "$db_port" -U "$db_user" -d "$db_name" --format=custom --schema=public --strict-names --lock-wait-timeout=15s 2>/dev/null |
     (ulimit -f "$(((budget+1023)/1024))"; gpg_run --symmetric --s2k-count 65011712 --s2k-digest-algo SHA256 --cipher-algo AES256 --compress-algo none --output "$out/public.dump.gpg.partial" 3<<<"$trip_secret" 2>/dev/null); then

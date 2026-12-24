@@ -33,6 +33,7 @@ capacity_guard "$budget" "$HOME/trip-record-restore-drill"
 work=$(mktemp -d "$HOME/trip-record-restore-drill/$(date -u +%Y%m%dT%H%M%SZ)-XXXXXXXX")
 private_dir "$backup_root/drills"
 report=$(mktemp -d "$backup_root/drills/$(date -u +%Y%m%dT%H%M%SZ)-XXXXXXXX")
+chmod 700 "$work" "$report"
 init_gpg
 started=false success=false monitor=
 cleanup() {

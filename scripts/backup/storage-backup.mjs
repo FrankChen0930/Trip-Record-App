@@ -1,6 +1,6 @@
 import { Readable } from 'node:stream';
 import { join } from 'node:path';
-import { cli, configure, dryRun, entry, required, refuse, writeJson, readJson, safeKey, privateDir, planCapacity, guardedBudget } from './common.mjs';
+import { cli, configure, dryRun, entry, required, refuse, writeJson, readJson, safeKey, privateDir, planCapacity, guardedBudget, guardedReserve } from './common.mjs';
 import { inventory, downloadObjects, validateInventory, summary } from './objects.mjs';
 export function storageBase(value) {
   let url; try { url=new URL(value); } catch { refuse('BACKUP_SUPABASE_URL: invalid'); }
@@ -12,6 +12,7 @@ export async function main() {
   const args=cli({manifest:{type:'string'},download:{type:'boolean',default:false},concurrency:{type:'string',default:'2'}});
   if (dryRun(args,'read-only Supabase Storage trip-covers recursive inventory; --download enables guarded download')) return;
   const env=await configure(args,{dataTarget:true}); required(env,['BACKUP_SUPABASE_URL','SUPABASE_SERVICE_ROLE_KEY']);
+  await guardedReserve(args,0);
   const base=storageBase(env.BACKUP_SUPABASE_URL);
   const headers={apikey:env.SUPABASE_SERVICE_ROLE_KEY,Authorization:`Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}`,'Content-Type':'application/json'};
   const objects=[]; const visited=new Set();
@@ -20,7 +21,7 @@ export async function main() {
     visited.add(prefix);
     for (let offset=0;;offset+=1000) {
       const response=await fetch(`${base}/storage/v1/object/list/trip-covers`,{method:'POST',headers,redirect:'error',body:JSON.stringify({prefix,offset,limit:1000,sortBy:{column:'name',order:'asc'}}),signal:AbortSignal.timeout(60000)});
-      if (!response.ok) refuse('Storage listing failed');
+      if (!response.ok) refuse('Storage listing unavailable', [401,403].includes(response.status)?'PERMISSION_DENIED':'CONFIG_INVALID');
       const page=await response.json();
       if (!Array.isArray(page)) refuse('Storage listing invalid');
       for (const item of page) {
@@ -44,7 +45,7 @@ export async function main() {
     await downloadObjects(manifest,{...args,target:join(args.target,'storage-objects')},async object => {
       const path=object.key.split('/').map(encodeURIComponent).join('/');
       const response=await fetch(`${base}/storage/v1/object/authenticated/trip-covers/${path}`,{headers:{...headers,...(object.etag?{'If-Match':object.etag}:{})},redirect:'error',signal:AbortSignal.timeout(120000)});
-      if (!response.ok || !response.body) refuse('Storage download failed');
+      if (!response.ok || !response.body) refuse('Storage download unavailable',[401,403].includes(response.status)?'PERMISSION_DENIED':'CONFIG_INVALID');
       return Readable.fromWeb(response.body);
     });
   }

@@ -25,8 +25,8 @@ test('shared credentials validate format, protect values and refuse non-TTY befo
   for (const bad of [good+'EVIL_CANARY=secret\n',good+'R2_SECRET_ACCESS_KEY=CANARY\n',good.replace('https://','https://CANARY@'),good.replace('.com','.com?CANARY')]) {
     assert.throws(()=>parseCredentials(bad),(e: Error)=>!e.message.includes('CANARY')&&!e.message.includes('synthetic-secret'));
   }
-  await assert.rejects(readPassphrase('must not write',{isTTY:false},{isTTY:false}),/interactive/);
-  await assert.rejects(loadR2Credentials('/tmp/nonexistent-synthetic-credentials.gpg'),/interactive/);
+  await assert.rejects(readPassphrase('must not write',{isTTY:false},{isTTY:false}),/interactive/i);
+  await assert.rejects(loadR2Credentials('/tmp/nonexistent-synthetic-credentials.gpg'),/missing/i);
   const client=createR2Client(creds);
   try { assert.equal(client.config.forcePathStyle,true);assert.equal(await client.config.region(),'auto'); }
   finally {client.destroy();}

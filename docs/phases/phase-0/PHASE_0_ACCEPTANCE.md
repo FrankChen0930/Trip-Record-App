@@ -24,14 +24,14 @@
 
 | 項目 | 結果 | 證據 |
 |---|---|---|
-| Repository root | PASS | `/home/frank/projects/travel-record-project/my-trip-app` |
+| Repository root | PASS | `<repository-root>` |
 | HEAD、branch、remote、working tree 紀錄 | PASS | HEAD `c3c6686`；remote `origin`（GitHub，**Public**） |
 | 本機 main 與遠端 main 差異 | PASS | `git ls-remote`：遠端 main = `c3c6686`，與本機一致（沒有 fetch） |
 | 保留既有未提交與未追蹤檔案 | PASS | 都還在；`.gitignore` 的既有變更已併入分支 commit（純保護性規則） |
 | 正式版本與最後穩定版本 SHA | PASS | GitHub Deployments：Production `c3c6686`（success，2026-11-29T17:41:55Z） |
 | Baseline tag | PASS | `baseline/pre-korea-upgrade-20261224`（annotated、本機、未覆蓋任何既有紀錄） |
 | 開發分支 | PASS | `feat/korea-upgrade-phase-0`；main 沒有被修改 |
-| Git bundle | PASS | `/home/frank/trip-record-backups/git/trip-record-all-20261224.bundle` |
+| Git bundle | PASS | `~/trip-record-backups/git/` |
 | 備份完整性與可讀性 | PASS | `git bundle verify` 通過；clone 還原後 `c3c6686` 的 tree 完全一致；有 SHA-256 manifest |
 | 不在 Git 中的重要項目紀錄 | PASS | 見完成報告 §3。未追蹤的工具檔已打包成 tarball，掃描後沒有發現秘密 |
 | 沒有 push、merge、deploy，沒有把秘密或備份加入 Git | PASS | 只做本機 commit；staged 內容已掃描 |
@@ -48,9 +48,9 @@
 | Supabase：專案是否運作、是否暫停、region、方案 | PASS（owner 確認） | Healthy、Free、Singapore、PG 17.6；Data API disabled，必須保持 |
 | Supabase：實際 schema、constraints、RLS、policies、grants、extensions | PARTIAL | owner 確認 13 表、全數 RLS disabled、anon/authenticated broad grants；public dump 已備份，尚未校正 inferred baseline 或驗證完整 dependency/restore |
 | Supabase：Auth providers、成員綁定統計 | PARTIAL | owner 確認 2 bound / 3 unbound；Auth/users export decision 尚待處理 |
-| Supabase：Storage bucket、備份與 PITR | PARTIAL | owner 確認 Dashboard No backups；Storage 媒體尚未備份 |
-| R2：bucket、物件數、容量、CORS、lifecycle | BLOCKED | → H2、H8 |
-| R2：public access、custom domain | BLOCKED | → H8 |
+| Supabase：Storage bucket、備份與 PITR | PARTIAL | owner 確認 Dashboard No backups；Storage 兩 buckets 已由 owner 手動備份與完整性驗證，詳見末節 |
+| R2：bucket、物件數、容量、CORS、lifecycle | PARTIAL | Standard／APAC；owner inventory 1078 objects、826,024,241 bytes；CORS／lifecycle 未新增驗證 |
+| R2：public access、custom domain | PASS（owner） | Public Development URL DISABLED；無 custom domain |
 | Google Cloud：API、key 限制、billing、quota、OAuth | BLOCKED | → H9 |
 | 沒有修改任何正式雲端設定 | PASS | 只執行唯讀 HTTP（首頁 HEAD、無 Origin 的 API 403 檢查）與 GitHub API |
 
@@ -62,12 +62,12 @@
 | 未追蹤的 AI 工具與設定 | PASS | PASS | PASS（checksum） | NOT VERIFIED |
 | DB Schema（public only） | PASS（`db-public-backup.sh`；新 live flow 未驗證） | PASS（owner 2026-12-24） | PASS（owner checksum + decrypt + pg_restore 串流） | NOT VERIFIED |
 | DB 資料（public only） | PASS（`db-public-backup.sh`） | PASS（owner 2026-12-24） | PASS（13 表、六項筆數） | NOT VERIFIED |
-| R2 物件清單、keys、大小、etag | PASS（`r2-inventory.mjs`） | BLOCKED | NOT VERIFIED | — |
-| R2 物件內容（照片、影片、縮圖） | PASS（`r2-download.mjs`，容量 guard 與 MD5 驗證） | BLOCKED | NOT VERIFIED | NOT VERIFIED |
-| Supabase Storage（封面） | PASS（`storage-backup.mjs`） | BLOCKED | NOT VERIFIED | NOT VERIFIED |
+| R2 物件清單、keys、大小、etag | PASS | PASS（owner 2026-12-24/25） | PASS（owner） | — |
+| R2 物件內容（照片、影片、縮圖） | PASS | PASS（owner：1078 objects） | PASS（checksum + decrypt listing） | PASS（owner sample：5 objects）；full local 尚未跑 |
+| Supabase Storage（trip-covers／trip-photos） | PASS（owner manual flow；repo helper available） | PASS（owner：1 + 3 objects） | PASS（AES256 + SHA-256 + 原檔比較） | NOT VERIFIED |
 | 加密（gpg AES256 與金鑰復原流程） | PASS（tty→fd 3） | PASS（owner DB；本輪 random GPG selftest） | DB 由 owner 驗證；媒體未驗證 | — |
 | Manifest、checksum、筆數比對 | PASS（`manifest.mjs`、`verify.mjs`，以合成資料測試） | — | — | — |
-| 隔離環境還原演練 | PARTIAL（`restore-drill.sh`，純 helper / PGlite SQL 已測） | BLOCKED（缺 PG17 server；不需 Docker） | — | NOT VERIFIED |
+| 隔離環境還原演練 | PASS（Docker owner-run tooling ready） | NOT YET RUN（synthetic → real） | — | NOT VERIFIED |
 
 | 容量與安全項目 | 結果 | 說明 |
 |---|---|---|
@@ -75,7 +75,7 @@
 | Windows host 實際容量 | PASS | vhdx 位於 `D:\WSL\Ubuntu-24.04`；D: 剩餘 79.1 GB；停止門檻 50 GB |
 | 預估備份容量 | PARTIAL | 依歷史紀錄估計 1–2 GB；需要 H2 的實際數字 |
 | 費用評估 | PASS | R2 egress 免費、Class B 遠低於額度、DB 很小 |
-| 安全存放位置 | PASS | `/home/frank/trip-record-backups`（700 權限，不在 Git、不同步雲端） |
+| 安全存放位置 | PASS | `~/trip-record-backups/<category>/`（700 權限，不在 Git、不同步雲端） |
 | 備份腳本**不讀取** `.env.local` | PASS | 只接受明確指定的 `--config`；已用 grep 審查 |
 
 ## Phase 0.4 — 開發與測試環境隔離：**PARTIAL**
@@ -186,3 +186,28 @@ Full local Supabase stack remains blocked under the current normal-user invocati
 Later owner decision: docker group (root-equivalent), rootless Docker, or keep
 sudo-only Docker and use only the project Compose drill path. No option is selected
 or implemented by this addendum.
+
+
+## 2026-12-25 addendum — owner 備份完成與剩餘驗收（本節優先）
+
+以下是 owner 實際執行並驗證的回報，不是 worker 的 production 重跑結果。Phase 0 仍為 **PARTIAL**。
+
+| 項目 | 最新狀態 |
+|---|---|
+| H5-DB | **DONE：備份與完整性**。2026-12-24 public-schema encrypted dump PASS；Docker owner-run drill 工具已備妥，但 synthetic／real restore drill **NOT YET RUN** |
+| H5-R2 | **DONE：備份、完整性與 sample restore**。2026-12-24/25 inventory PASS；1078 objects、826,024,241 bytes，1 encrypted chunk；checksum + decrypt listing PASS；5 objects sample restore PASS。sample-restore 已重跑完整 verify，等同 standalone Step 4；完整本機還原尚未執行（可選） |
+| H5-Storage | **DONE：手動備份與完整性**。trip-covers：1 object／2.60 MB；trip-photos：3 objects／10.42 MB。GPG AES256 + SHA-256 + compare with originals PASS；完整服務 restore 未驗證 |
+| R2 存取與容量 | Standard／APAC，Public Development URL DISABLED，無 custom domain。密文 791 MiB、目錄合計 1.6 GiB；完成後 D: 可用 76 GiB（歷史量測）。Owner 決定保留明文 staging，不自動刪除 |
+| Storage 存取 | 兩 buckets PRIVATE；storage.objects RLS on；7 legacy PERMISSIVE policies 保留，其中 4 條無條件 TO PUBLIC SELECT／INSERT／UPDATE／DELETE。新增 RESTRICTIVE FOR ALL TO anon, authenticated：trip_record_emergency_lockdown，bucket_id NOT IN ('trip-covers', 'trip-photos')；anon／authenticated 各 0 files，admin 4 |
+| Production 邊界 | Storage write／delete／API 行為未正式驗證；hotfix 隔離測試不算 production 驗證。替代 policies 套用並驗證前必須保留 lockdown。Data API 必須維持 disabled，hotfix RLS 套用並驗證後由 owner 重新開啟；目前應用無法正常運作。R2 公開 URL 停用使照片顯示中斷，待 hotfix signed URLs 部署 |
+| H6 | Docker 已由 owner 安裝並確認，sudo-only；完整 local Supabase stack 的權限方案尚待決策，不以工具就緒宣稱還原成功 |
+
+剩餘 Phase 0 事項依優先順序：
+
+1. **DB restore drill：synthetic → real**，依 [Restore drill runbook](../../ops/RESTORE_DRILL_RUNBOOK.md) 由 owner 執行並保留 sanitized summary。
+2. **Storage policy listing**：owner 在私有終端取得 storage schema 的 `pg_policies`，欄位 `policyname, permissive, roles, cmd, qual, with_check`，供 Phase 1 清理設計；不移除緊急 lockdown。
+3. **Auth users／identities export decision**：決定匯出與還原範圍；public dump 與 dependency UUID stubs 不包含完整 Auth。
+4. **可選完整本機 media restore**；抽樣 PASS 不代表所有 objects 都已還原測試。
+5. **Local Supabase stack 決策**：docker group（root-equivalent）、rootless 或維持 sudo-only；本次不更改群組或 daemon。
+
+既有成功、failed／partial 備份保持原樣。僅以 `~/trip-record-backups/database/`、`~/trip-record-backups/r2/`、`~/trip-record-backups/storage/` 記錄分類位置；私人檔案名稱、manifest keys、credentials、hostnames 與帳號資訊不公開。詳見 [Backup and recovery](../../ops/BACKUP_AND_RECOVERY.md)。

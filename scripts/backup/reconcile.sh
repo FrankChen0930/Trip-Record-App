@@ -13,6 +13,8 @@ while [[ $# -gt 0 ]]; do
     shift 2
 done
 case "$kind" in r2) table=trip_photos;; storage) table=trips;; *) fail 'Unknown kind.';; esac
+capacity_guard 1 "$dump_dir"
+command -v pg_restore >/dev/null 2>&1 || fail 'PostgreSQL client unavailable.' CONFIG_INVALID
 init_gpg; trap cleanup_gpg EXIT
 read_secret
 gpg_run --decrypt "$dump_dir/public.dump.gpg" 3<<<"$trip_secret" 2>/dev/null |

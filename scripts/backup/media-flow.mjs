@@ -1,23 +1,26 @@
 // Local-only media archive operations. No cloud credentials are required here.
 import { spawn } from 'node:child_process';
 import { createWriteStream } from 'node:fs';
-import { readFile, writeFile, readdir, rename, rm, mkdtemp, lstat, realpath } from 'node:fs/promises';
+import { readFile, writeFile, readdir, rename, rm, mkdtemp, chmod, lstat, realpath } from 'node:fs/promises';
 import { join, resolve, dirname } from 'node:path';
 import { randomInt } from 'node:crypto';
 import { pipeline } from 'node:stream/promises';
 import { parseArgs } from 'node:util';
+import { archivePreflight, privateTree } from './archive-preflight.mjs';
 import { prepare, verifyChecksums } from './media-archive.mjs';
 import { readPassphrase, sendPassphrase, spawnGpg } from './r2-credentials.mjs';
 import { hashFile } from './objects.mjs';
-import { entry, refuse, readJson, writeJson, safeDestination, safeKey, privateDir, guardedReserve, guardedBudget, configure, numberOption } from './common.mjs';
+import { entry, refuse, readJson, writeJson, safeDestination, safeKey, privateDir, guardedReserve, guardedBudget, configure, numberOption, requireTool, BackupError } from './common.mjs';
 
-const gpgArgs=['--no-options','--batch','--no-tty','--quiet','--no-symkey-cache','--pinentry-mode','loopback','--passphrase-fd','3'];
+const gpgArgs=['--no-options','--batch','--no-tty','--quiet','--no-symkey-cache','--pinentry-mode','loopback','--passphrase-fd','3','--status-fd','4'];
 function child(command,args,passphrase) {
-  const options={stdio:['pipe','pipe','ignore',...(passphrase?['pipe']:[])]};
+  const options={stdio:['pipe','pipe','ignore',...(passphrase?['pipe','pipe']:[])]};
   const proc=command==='gpg'?spawnGpg(args,options):spawn(command,args,options);
+  let status='';
+  if(command==='gpg' && passphrase) proc.stdio[4].on('data',data=> { status=(status+data.toString()).slice(-16384); });
   const done=new Promise((res,rej)=> {
-    proc.on('error',()=>rej(new Error('Local archive tool could not start')));
-    proc.on('close',code=>code===0?res():rej(new Error('Local archive tool failed')));
+    proc.on('error',()=>rej(new BackupError('Local archive tool could not start','CONFIG_INVALID')));
+    proc.on('close',code=>code===0?res():rej(new BackupError(command==='gpg'?'GPG '+decryptionReason(status):'Archive tool failed',command==='gpg'?'DECRYPTION_FAILED':'CONFIG_INVALID')));
   });
   // Attach immediately: a failed child must never become an unhandled rejection.
   done.catch(()=>{});
@@ -27,6 +30,8 @@ function child(command,args,passphrase) {
   return {proc,done};
 }
 export async function encryptChunk(input,list,dest,passphrase) {
+  try { await lstat(dest); refuse('Archive ciphertext already exists; use a fresh directory'); }
+  catch(e) { if(e.code!=='ENOENT') throw e; }
   const tar=child('tar',['--format=ustar','--sort=name','--mtime=@0','--owner=0','--group=0','--numeric-owner','--mode=600','--no-recursion','-C',input,'--null','--verbatim-files-from','-T',list,'-cf','-']);
   const gpg=child('gpg',[...gpgArgs,'--symmetric','--cipher-algo','AES256','--compress-algo','none','--s2k-count','65011712'],passphrase);
   tar.proc.stdin.end();
@@ -42,8 +47,14 @@ async function decryptTar(cipher,passphrase,args,collect=false) {
   const chunks=[];
   tar.proc.stdout.on('data',chunk=> { if(collect) chunks.push(chunk); });
   const results=await Promise.allSettled([pipeline(gpg.proc.stdout,tar.proc.stdin),gpg.done,tar.done]);
-  if (results.some(r=>r.status==='rejected')) refuse('Archive decrypt/tar verification failed');
+  if(results[1].status==='rejected') throw results[1].reason;
+  if (results.some(r=>r.status==='rejected')) refuse('Archive decrypt/tar verification failed','DECRYPTION_FAILED');
   return Buffer.concat(chunks).toString('utf8');
+}
+export function decryptionReason(status) {
+  if(/\bBAD_PASSPHRASE\b/.test(status)) return 'wrong passphrase';
+  if(/\bBADMDC\b|\bNODATA\b/.test(status)) return 'damaged encrypted file';
+  return 'decryption failed (wrong passphrase or damaged file; indistinguishable)';
 }
 export async function verifyArchive(dir,passphrase) {
   await verifyChecksums(dir);
@@ -75,7 +86,7 @@ export async function restoreArchive(dir,passphrase,{sample=true,target,checkDis
   if (!manifest.chunks.length) refuse('No chunk available for restore test');
   const selected=sample?[manifest.chunks[randomInt(manifest.chunks.length)]]:manifest.chunks;
   let temp;
-  if (sample) temp=await mkdtemp(join(dir,'.restore-sample-'));
+  if (sample) { temp=await mkdtemp(join(dir,'.restore-sample-')); await chmod(temp,0o700); await privateDir(temp); }
   else {
     if(!target) refuse('Full restore requires --target (fresh private directory)');
     await privateDir(target);
@@ -110,19 +121,24 @@ export async function removeStaging(dir,input,passphrase) {
   await rm(actual,{recursive:true});
   console.log(JSON.stringify({status:'local plaintext staging removed'}));
 }
-export async function main() {
+export async function main({prompt=readPassphrase,checkDisk=guardedReserve,checkTool=requireTool}={}) {
   process.umask(0o077);
   const command=process.argv[2];
   const {values:args,positionals}=parseArgs({args:process.argv.slice(3),allowPositionals:true,strict:true,options:{config:{type:'string'},input:{type:'string'},manifest:{type:'string'},target:{type:'string'},'max-bytes':{type:'string'},'chunk-bytes':{type:'string'},'remove-staging':{type:'boolean'}}});
   const dir=resolve(positionals[0]??args.target??'.');
   if (!['encrypt','verify','sample-restore','restore'].includes(command)) refuse('Use encrypt, verify, sample-restore or restore');
+  if(positionals.length>1 || (command==='encrypt' && positionals.length)) refuse('Invalid positional arguments');
+  if(command!=='encrypt' && !positionals[0]) refuse('Explicit archive directory required');
   if(args['remove-staging'] && command!=='verify') refuse('--remove-staging is available only with verify');
   let passphrase;
   try {
     if(command==='encrypt') {
+      checkTool('gpg'); checkTool('tar');
+      if(!args.input || !args.manifest || !args.target) refuse('Input, manifest and target required');
+      await privateTree(resolve(args.input));
       await prepare(args);
-      passphrase=await readPassphrase('媒體封存密語（可與憑證密語不同）：');
-      const confirm=await readPassphrase('再次輸入媒體封存密語：');
+      passphrase=await prompt('媒體封存密語（可與憑證密語不同）：');
+      const confirm=await prompt('再次輸入媒體封存密語：');
       const same=passphrase.equals(confirm); confirm.fill(0);
       if(!same) refuse('Passphrases differ');
       const names=(await readdir(dir)).filter(n=>/^chunk-[0-9]{6}\.files$/.test(n)).sort();
@@ -154,17 +170,27 @@ export async function main() {
       await writeFile(join(dir,'SHA256SUMS'),sums.join('\n')+'\n',{flag:'wx',mode:0o600});
       await verifyArchive(dir,passphrase);
     } else {
-      passphrase=await readPassphrase('媒體封存密語：');
+      await archivePreflight(dir,{checkDisk,checkTool});
+      if(args['remove-staging']) {
+        if(!args.input) refuse('--remove-staging requires --input');
+        await privateTree(resolve(args.input));
+        const manifest=await readJson(join(dir,'archive-manifest.json'));
+        if(resolve(args.input)!==manifest.input || dirname(resolve(args.input))!==dirname(dir) || resolve(args.input)===dir) refuse('Staging must match original sibling input');
+      }
+      // Create/check restore target only after the archive has passed preflight.
+      if(command==='restore') {
+        await configure(args,{dataTarget:true});
+        if(resolve(args.target)===dir || resolve(args.target).startsWith(dir+'/')) refuse('Restore target must differ from archive');
+        if((await readdir(args.target)).length) refuse('Restore target must be empty');
+      }
+      if(command!=='verify') await archivePreflight(dir,{command,target:command==='restore'?args.target:dir,checkDisk,checkTool});
+      passphrase=await prompt('媒體封存密語：');
       if(command==='verify') {
         if(args['remove-staging']) {
           if(!args.input) refuse('--remove-staging requires --input');
           await removeStaging(dir,args.input,passphrase);
         } else await verifyArchive(dir,passphrase);
       } else {
-        if(command==='restore') {
-          await configure(args,{dataTarget:true});
-          if(resolve(args.target)===dir) refuse('Restore target must differ from archive');
-        }
         await restoreArchive(dir,passphrase,{sample:command==='sample-restore',target:args.target});
       }
     }

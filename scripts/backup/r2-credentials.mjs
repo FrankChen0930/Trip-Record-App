@@ -1,13 +1,15 @@
 import { spawn, spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, chmodSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { assertPrivate, requireTool, BackupError, refuse } from './common.mjs';
 import { S3Client } from '@aws-sdk/client-s3';
 export const defaultCredentials = join(homedir(), '.config/trip-record-backup/r2-credentials.gpg');
 const REQUIRED = ['R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY', 'R2_ENDPOINT', 'R2_BUCKET_NAME'];
 // Isolated homes avoid reading user GPG configuration or retaining an agent/cache.
 export function spawnGpg(args, options) {
   const home=mkdtempSync(join(tmpdir(),'trip-backup-gpg-'));
+  chmodSync(home,0o700);
   const env={PATH:process.env.PATH,HOME:home,LC_ALL:'C'};
   const proc=spawn('gpg',['--homedir',home,...args],{...options,env});
   let cleaned=false;
@@ -27,26 +29,26 @@ export function parseCredentials(text) {
     const line = raw.replace(/\r$/, '').trim();
     if (!line || line.startsWith('#')) continue;
     const m = /^(?:export\s+)?([A-Z][A-Z0-9_]*)=(.*)$/.exec(line);
-    if (!m) throw new Error('Credentials file has a line that is not KEY=VALUE');
+    if (!m) throw new BackupError('Credentials file has a line that is not KEY=VALUE');
     let value = m[2].trim();
     if ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'"))) value = value.slice(1, -1);
-    if (m[1] in values) throw new Error('Duplicate credential key');
+    if (m[1] in values) throw new BackupError('Duplicate credential key');
     values[m[1]] = value;
   }
-  for (const key of REQUIRED) if (!values[key]) throw new Error(`Missing ${key}`);
+  for (const key of REQUIRED) if (!values[key]) refuse('Missing credential configuration');
   const extra = Object.keys(values).filter((k) => !REQUIRED.includes(k));
-  if (extra.length) throw new Error('Unexpected keys in credentials');
+  if (extra.length) throw new BackupError('Unexpected keys in credentials');
   let url;
-  try { url = new URL(values.R2_ENDPOINT); } catch { throw new Error('R2_ENDPOINT is not a URL'); }
-  if (url.protocol !== 'https:' || !/^[a-z0-9]+\.r2\.cloudflarestorage\.com$/.test(url.hostname) || url.username || url.password || url.port || url.search || url.hash) throw new Error('R2_ENDPOINT must be https://<account>.r2.cloudflarestorage.com');
-  if (url.pathname !== '/' && url.pathname !== '') throw new Error('R2_ENDPOINT must not include a bucket path');
-  if (!/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/.test(values.R2_BUCKET_NAME)) throw new Error('R2_BUCKET_NAME invalid');
+  try { url = new URL(values.R2_ENDPOINT); } catch { throw new BackupError('R2_ENDPOINT is not a URL'); }
+  if (url.protocol !== 'https:' || !/^[a-z0-9]+\.r2\.cloudflarestorage\.com$/.test(url.hostname) || url.username || url.password || url.port || url.search || url.hash) throw new BackupError('R2_ENDPOINT must be https://<account>.r2.cloudflarestorage.com');
+  if (url.pathname !== '/' && url.pathname !== '') throw new BackupError('R2_ENDPOINT must not include a bucket path');
+  if (!/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/.test(values.R2_BUCKET_NAME)) throw new BackupError('R2_BUCKET_NAME invalid');
   return values;
 }
 
 export function readPassphrase(prompt, input = process.stdin, output = process.stderr) {
   return new Promise((resolvePass, reject) => {
-    if (!input.isTTY || !output.isTTY) return reject(new Error('Run in an interactive WSL terminal (no pipes)'));
+    if (!input.isTTY || !output.isTTY) return reject(new BackupError('Interactive terminal required (no pipes)','TTY_REQUIRED'));
     output.write(prompt);
     const wasRaw=input.isRaw;
     input.setRawMode(true);
@@ -59,11 +61,11 @@ export function readPassphrase(prompt, input = process.stdin, output = process.s
     };
     const onData=(chunk)=> {
       for(const ch of chunk) {
-        if(ch===3 || ch===4) { chunk.fill(0); return done(new Error('Cancelled')); }
-        if(ch===13 || ch===10) { chunk.fill(0); return done(length?undefined:new Error('Empty passphrase')); }
+        if(ch===3 || ch===4) { chunk.fill(0); return done(new BackupError('Cancelled')); }
+        if(ch===13 || ch===10) { chunk.fill(0); return done(length?undefined:new BackupError('Empty passphrase')); }
         if(ch===127 || ch===8) { if(length) secret[--length]=0; }
         else if(length<secret.length) secret[length++]=ch;
-        else { chunk.fill(0); return done(new Error('Passphrase too long')); }
+        else { chunk.fill(0); return done(new BackupError('Passphrase too long')); }
       }
       chunk.fill(0);
     };
@@ -81,17 +83,19 @@ export function sendPassphrase(stream,passphrase) {
 export function gpgDecrypt(file, passphrase) {
   return new Promise((resolveText, reject) => {
     const child = spawnGpg(['--no-options', '--batch', '--no-tty', '--quiet', '--no-symkey-cache',
-      '--pinentry-mode', 'loopback', '--passphrase-fd', '3', '--decrypt', file], { stdio: ['ignore', 'pipe', 'ignore', 'pipe'] });
+      '--pinentry-mode', 'loopback', '--passphrase-fd', '3', '--status-fd','4', '--decrypt', file], { stdio: ['ignore', 'pipe', 'ignore', 'pipe','pipe'] });
+    let status='';
+    child.stdio[4].on('data',c=>{status=(status+c.toString()).slice(-16384);});
     const chunks = [];
     let length = 0;
     child.stdout.on('data', (c) => { length += c.length; if (length > 65536) { c.fill(0); child.kill(); } else chunks.push(c); });
-    child.on('error', () => reject(new Error('gpg could not be started')));
+    child.on('error', () => reject(new BackupError('gpg unavailable','CONFIG_INVALID')));
     child.on('close', (code) => {
       const buf = Buffer.concat(chunks);
       const text = buf.toString('utf8');
       buf.fill(0);
       for (const c of chunks) c.fill(0);
-      if (code === 0 && length <= 65536) resolveText(text); else reject(new Error('gpg decryption failed (wrong passphrase or damaged file)'));
+      if (code === 0 && length <= 65536) resolveText(text); else reject(new BackupError(/\bBAD_PASSPHRASE\b/.test(status)?'Wrong passphrase':/\bBADMDC\b|\bNODATA\b/.test(status)?'Damaged encrypted file':'Wrong passphrase or damaged file (indistinguishable)','DECRYPTION_FAILED'));
     });
     sendPassphrase(child.stdio[3],passphrase);
   });
@@ -106,6 +110,8 @@ export function createR2Client(creds) {
   });
 }
 export async function loadR2Credentials(file = defaultCredentials) {
+  await assertPrivate(file);
+  requireTool('gpg');
   let passphrase;
   try {
     passphrase = await readPassphrase('R2 憑證 GPG 密語（輸入不顯示）：');

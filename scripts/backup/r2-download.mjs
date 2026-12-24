@@ -1,17 +1,17 @@
 import { GetObjectCommand, ListObjectsV2Command } from '@aws-sdk/client-s3';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { cli, configure, dryRun, entry, required, writeJson, refuse } from './common.mjs';
+import { cli, configure, dryRun, entry, required, writeJson, refuse, assertPrivate, guardedBudget, numberOption } from './common.mjs';
 import { downloadObjects, inventory, validateInventory } from './objects.mjs';
 import { connectR2 } from './r2-credentials.mjs';
 
 export async function readR2Manifest(path, bucket) {
   let text;
-  try { text = await readFile(path,'utf8'); } catch { refuse('Cannot read private inventory'); }
+  text = await readFile(path,'utf8');
   try {
     if (text.trimStart().startsWith('{') && !text.trimStart().startsWith('{"key"')) {
       const parsed = JSON.parse(text);
-      if (parsed.objects) return validateInventory(parsed,'r2',bucket);
+      if (parsed.objects) return validateInventory(parsed,'r2',bucket??parsed.bucket);
     }
   } catch { /* JSONL is parsed below. */ }
   try { return inventory(text.split('\n').filter(line=>line.trim()).map(line=>JSON.parse(line)),'r2',bucket); }
@@ -44,6 +44,14 @@ export async function main() {
   if (dryRun(args,'R2 encrypted credentials, JSONL inventory, bounded resumable download')) return;
   if (!args.relist) required(args,['manifest']);
   await configure(args,{dataTarget:true});
+  numberOption(args.concurrency,'concurrency',{integer:true,min:1});
+  if(Number(args.concurrency)>8) refuse('Concurrency must be 1..8');
+  if(!args.relist) {
+    await assertPrivate(args.manifest,{missing:'MANIFEST_MISSING'});
+    // Parse before prompting, even though bucket matching requires decrypted credentials.
+    await readR2Manifest(args.manifest);
+  }
+  await guardedBudget(args,numberOption(args['max-bytes'],'--max-bytes',{integer:true,min:1}));
   const {client,bucket}=await connectR2(args.credentials);
   try {
     const manifest=args.relist?await listR2(client,bucket):await readR2Manifest(args.manifest,bucket);

@@ -5,20 +5,19 @@
 - **說明：** 以下都是 Agent 依安全規則**不能代為執行**、或**缺少權限、工具**的事項。
 - **重要：** 請**不要**把密碼、Token、API Key 貼到對話中。需要憑證的步驟，一律寫進本機的忽略檔，由腳本自行讀取。
 
-## 優先順序總覽（2026-12-25 更新）
+## 優先順序總覽（2026-12-25 owner-run 最新更新）
 
-H4 **DONE**：本機 PG client 17.12；H5-DB **DONE**：owner 於 2026-12-24 完成 public 加密 dump 與完整性驗證。DB 還原仍未驗證。以下優先順序取代原本順序：
+H4、H5-DB、H5-R2、H5-Storage 的備份與完整性均 **DONE**；R2 sample restore **PASS**。H6 Docker 安裝 **DONE**，完整 stack 決策待辦。DB restore 尚未驗證。
 
-| 順序 | Owner action | 狀態 / 目的 |
+| 順序 | Owner action | 狀態 |
 |---|---|---|
-| 1 | H5-Media：依 MEDIA_BACKUP_RUNBOOK 建立私有 config，執行 R2 / Storage inventory、容量規劃、下載、加密、verify、與 dump 對帳 | 待執行；Data API 必須保持 disabled |
-| 2 | 安裝 PG17 server；停用／停止套件的 system service | 待 owner sudo；已有 PGDG source，無須 Docker |
-| 3 | 依 RESTORE_DRILL_RUNBOOK 跑 public restore drill（必要時另跑 preserve-owner-acl） | 待執行；不能把 checksum 當 restore |
-| 4 | 決定 Auth/users 與 identities/session 的匯出／復原範圍 | public dump 不包含 Auth；UUID stub 不算帳號備份 |
-| 5 | H1：私下將正式設定與備份密語存入密碼管理器；複製已驗證密文與 checksum 到獨立離線位置 | 不貼到對話；不清理既有備份或失敗目錄 |
-| 6 | H3/H7–H9：補齊 Auth/Storage、Vercel、R2、Google 後台設定盤點 | 只記錄不含個資的摘要；不執行舊 REST 盤點 |
-| 7 | H6：需要完整 Supabase Auth/Storage 本機測試時再選 Docker 方案 | 不阻擋原生 PG17 public drill |
-| 8 | H10/H11：MCP 資格、repo 可見性、後續治理決策 | 既有待決策事項 |
+| 1 | Docker DB restore drill：synthetic → real | NOT YET RUN |
+| 2 | storage schema pg_policies listing：policyname, permissive, roles, cmd, qual, with_check | Phase 1 cleanup 所需；lockdown 必須保留 |
+| 3 | Auth users／identities export decision | 待決策 |
+| 4 | 完整本機 media restore | 可選；sample PASS |
+| 5 | local Supabase：docker group／rootless／sudo-only | 待決策；不自動更改權限 |
+
+其他 H1、H7–H11 後台／離線副本／治理事項依原條目追蹤。Data API 必須保持 disabled，至 hotfix RLS 套用並驗證後由 owner 開啟。
 
 詳見 [MEDIA_BACKUP_RUNBOOK](../../ops/MEDIA_BACKUP_RUNBOOK.md)、[RESTORE_DRILL_RUNBOOK](../../ops/RESTORE_DRILL_RUNBOOK.md)。下列 2026-12-24 條目保留作歷史；凡涉及 REST 盤點、passphrase-file、缺 client 或舊還原流程者已被本次指引取代。
 
@@ -41,7 +40,7 @@ H4 **DONE**：本機 PG client 17.12；H5-DB **DONE**：owner 於 2026-12-24 完
 
 - **目的：** `.env.local` 是正式環境憑證的唯一本機副本，不在 Git 裡，Agent 依規則不能讀取或複製。電腦或 WSL 損毀時，需要它才能重建開發環境。
 - **步驟：**
-  1. 在 WSL 中用你習慣的編輯器開啟 `/home/frank/projects/travel-record-project/my-trip-app/.env.local`。
+  1. 在 WSL 中用你習慣的編輯器開啟 `.env.local`。
   2. 把每個變數存進密碼管理器（例如 Bitwarden 或 1Password 的 Secure Note）。
   3. 不要存到雲端硬碟的明文檔案，也不要貼到任何 AI 對話。
 - **費用：** 無。**正式環境變更：** 無。
@@ -79,7 +78,7 @@ sudo systemctl disable --now postgresql
 sudo service postgresql stop
 ```
 
-## H5. 備份 — DB DONE；媒體待執行
+## H5. 備份 — DB／R2／Storage 備份與完整性 DONE（最新證據見末節）
 
 **H5-DB DONE**：owner 於 2026-12-24 完成 public-only `public.dump.gpg` + `SHA256SUMS`，已驗證 checksum、解密、pg_restore 串流與六項筆數。還原 NOT VERIFIED。保留成功備份與兩個失敗／partial 目錄原樣。
 
@@ -96,7 +95,7 @@ sudo service postgresql stop
 - **完成後驗證：**
   ```bash
   docker info
-  cd /home/frank/projects/travel-record-project/my-trip-app && bash scripts/setup/local-setup.sh
+  cd <repository-root> && bash scripts/setup/local-setup.sh
   npx supabase start
   npm run test:e2e:local
   ```
@@ -186,3 +185,28 @@ access sudo-only Docker. Owner can decide later between docker group
 (root-equivalent), rootless Docker, or keeping sudo-only Docker with the project
 Compose drill path only. No global permissions change is part of this work.
 Application Auth/PostgREST/Storage usability is NOT VERIFIED by the database drill.
+
+
+## 2026-12-25 addendum — owner 備份完成與剩餘驗收（本節優先）
+
+以下是 owner 實際執行並驗證的回報，不是 worker 的 production 重跑結果。Phase 0 仍為 **PARTIAL**。
+
+| 項目 | 最新狀態 |
+|---|---|
+| H5-DB | **DONE：備份與完整性**。2026-12-24 public-schema encrypted dump PASS；Docker owner-run drill 工具已備妥，但 synthetic／real restore drill **NOT YET RUN** |
+| H5-R2 | **DONE：備份、完整性與 sample restore**。2026-12-24/25 inventory PASS；1078 objects、826,024,241 bytes，1 encrypted chunk；checksum + decrypt listing PASS；5 objects sample restore PASS。sample-restore 已重跑完整 verify，等同 standalone Step 4；完整本機還原尚未執行（可選） |
+| H5-Storage | **DONE：手動備份與完整性**。trip-covers：1 object／2.60 MB；trip-photos：3 objects／10.42 MB。GPG AES256 + SHA-256 + compare with originals PASS；完整服務 restore 未驗證 |
+| R2 存取與容量 | Standard／APAC，Public Development URL DISABLED，無 custom domain。密文 791 MiB、目錄合計 1.6 GiB；完成後 D: 可用 76 GiB（歷史量測）。Owner 決定保留明文 staging，不自動刪除 |
+| Storage 存取 | 兩 buckets PRIVATE；storage.objects RLS on；7 legacy PERMISSIVE policies 保留，其中 4 條無條件 TO PUBLIC SELECT／INSERT／UPDATE／DELETE。新增 RESTRICTIVE FOR ALL TO anon, authenticated：trip_record_emergency_lockdown，bucket_id NOT IN ('trip-covers', 'trip-photos')；anon／authenticated 各 0 files，admin 4 |
+| Production 邊界 | Storage write／delete／API 行為未正式驗證；hotfix 隔離測試不算 production 驗證。替代 policies 套用並驗證前必須保留 lockdown。Data API 必須維持 disabled，hotfix RLS 套用並驗證後由 owner 重新開啟；目前應用無法正常運作。R2 公開 URL 停用使照片顯示中斷，待 hotfix signed URLs 部署 |
+| H6 | Docker 已由 owner 安裝並確認，sudo-only；完整 local Supabase stack 的權限方案尚待決策，不以工具就緒宣稱還原成功 |
+
+剩餘 Phase 0 事項依優先順序：
+
+1. **DB restore drill：synthetic → real**，依 [Restore drill runbook](../../ops/RESTORE_DRILL_RUNBOOK.md) 由 owner 執行並保留 sanitized summary。
+2. **Storage policy listing**：owner 在私有終端取得 storage schema 的 `pg_policies`，欄位 `policyname, permissive, roles, cmd, qual, with_check`，供 Phase 1 清理設計；不移除緊急 lockdown。
+3. **Auth users／identities export decision**：決定匯出與還原範圍；public dump 與 dependency UUID stubs 不包含完整 Auth。
+4. **可選完整本機 media restore**；抽樣 PASS 不代表所有 objects 都已還原測試。
+5. **Local Supabase stack 決策**：docker group（root-equivalent）、rootless 或維持 sudo-only；本次不更改群組或 daemon。
+
+既有成功、failed／partial 備份保持原樣。僅以 `~/trip-record-backups/database/`、`~/trip-record-backups/r2/`、`~/trip-record-backups/storage/` 記錄分類位置；私人檔案名稱、manifest keys、credentials、hostnames 與帳號資訊不公開。詳見 [Backup and recovery](../../ops/BACKUP_AND_RECOVERY.md)。

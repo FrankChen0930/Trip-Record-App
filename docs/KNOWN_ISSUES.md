@@ -1,6 +1,6 @@
 # 已知問題登記
 
-更新：2026-12-24。保留 [Audit §12](/home/frank/projects/travel-record-project/audit-2026-12-24/TRIP_RECORD_PROJECT_AUDIT.md) 的 P0-1…P3-4 ID；severity 與新 roadmap Phase 不同。新增 Phase 0 findings 使用 KI-N*，不將 worker 的 P0-B1 誤當 P0 severity。
+更新：2026-12-24。保留 Audit §12（歷史本機報告） 的 P0-1…P3-4 ID；severity 與新 roadmap Phase 不同。新增 Phase 0 findings 使用 KI-N*，不將 worker 的 P0-B1 誤當 P0 severity。
 
 「Open」表示尚未解決；「Partial」表示只完成部分措施。以下 production 風險根據 code／歷史文件，正式 DB、grants、RLS 尚未遠端證實；未證實發生外洩。目標期別均為建議，**待使用者與 ChatGPT 確認**。
 
@@ -9,7 +9,7 @@
 | ID（severity） | 問題 | 狀態 | 證據／Phase 0 更新 | 建議目標 |
 |---|---|---|---|---|
 | P0-1（P0） | RLS 文件記錄停用；anon key 直連；client 篩選不構成隔離 | Open | STATUS 11/30、lib/supabase/client.ts、features/members/api.ts；mock 跨圈 URL／API 6 expected failures，非正式權限實測 | Phase 1 |
-| P0-2（P0） | hard-delete 且 DB／R2 無確認的可還原備份 | Partial | features/*/api.ts；Git bundle 已驗還原；DB／R2／Storage 僅工具就緒，未備份／還原，見 KI-N3 | Phase 0→1；soft-delete 排程待定 |
+| P0-2（P0） | hard-delete 且 DB／R2 無確認的可還原備份 | Partial | features/*/api.ts；Git bundle 已驗還原；owner DB／R2／Storage 備份與完整性 PASS；R2 sample restore PASS；DB drill 與完整服務還原未驗證，見 KI-N3 | Phase 0→1；soft-delete 排程待定 |
 | P1-1（P1） | p2b 放寬名冊／role／binding、漏 wish、刪全部 policies；server 無 session | Open／禁止原樣執行 | legacy-migrations README、lib/supabase/server.ts、Audit §8.5 | Phase 1 |
 | P1-2（P1） | 7 handlers 只驗來源；presign 缺授權／大小限制／rate limit | Open | lib/apiGuard.ts、app/api/photos/presign/route.ts | Phase 1 |
 | P1-3（P1） | 無多幣別；帳務用暱稱識別 | Open | expense/page.tsx、features/expenses/settle.ts；mock 金額為單位未指定的合成值 | Phase 2／5；Phase 1 決定行前約定 |
@@ -17,7 +17,7 @@
 | P1-5（P1） | next critical、xlsx high 等 audit 公告 | Resolved／本機掃描 | Phase 1.1：Next／config 16.5.3、官方 SheetJS 0.20.3、定向間接相依修補；production 9→0、full 25→0；逐筆路徑與可達性見 Batch 1.1，非未知漏洞保證 | Phase 1.1 |
 | P1-6（P1） | 11 月功能缺真實 browser／手機／OAuth 驗收 | Partial | mock E2E 已建；仍缺真機、WebKit、真實服務，見 testing/BASELINE_RESULTS.md | Phase 1 基線→6 驗收 |
 | P1-7（P1） | 雲端服務設定、可用性與費用未盤點 | Partial | Vercel commit／入口已確認；Supabase／R2／Google 盤點受阻；plan／usage／Auth／CORS 等未知 | Phase 0→1 |
-| P1-8（P1） | 公開 R2 URL 不受 DB 權限保護 | Open／歷史暫留決策 | features/photos/api.ts；2026-11-29 決定暫用 r2.dev，不代表已接受全部未來隱私風險 | Phase 1 決策；執行期別待定 |
+| P1-8（P1） | R2 public URL 與私有媒體存取 | Mitigated／可用性待修 | owner 2026-12-25：Public Development URL DISABLED、無 custom domain；照片顯示中斷至 hotfix signed URLs 部署 | Phase 1 |
 | P2-1（P2） | lint 失敗且掃到 tooling | Resolved／本機驗證 | Phase 1.1：npx eslint . exit 0，0 errors／6 原生圖片 warnings；tooling ignores、無 eslint-disable；舊產品基準 33 errors／8 warnings | Phase 1.1 |
 | P2-2（P2） | 多步更新無 transaction、孤兒物件 | Open | usePlanMutations、usePhotoMutations；備份工具不是一致性修復 | Phase 1 評估→3／5 |
 | P2-3（P2） | TW 預設、營業時間永久快取／今天語意、無韓國導航 | Open | lib/places.ts、useOpeningHours、useOsrmRoute | Phase 2／5 |
@@ -39,8 +39,8 @@
 | ID（severity） | 問題 | 狀態 | 證據 | 建議目標 |
 |---|---|---|---|---|
 | KI-N1（P2） | mobile 首頁側欄入口隱藏，BottomTabs 無主題入口 | Resolved／mock 驗證 | 手機首頁顯示原有側欄按鈕，既有 ThemeOptions 可達；兩個 mobile 切換測試通過，移除 P0-B1 expected failures；真機待 Phase 6 | Phase 1.1→6 |
-| KI-N2（P1） | 缺 Docker，local Supabase／Auth／Storage integration 無法驗證 | Blocked | facts、ENVIRONMENTS；9 integration cases skipped | Phase 0→1 |
-| KI-N3（P0） | 真實資料備份與還原未執行，不能以工具測試代替 | Blocked；延伸 P0-2 | 缺 pg_dump／專用 DB 與 Storage credentials；passphrase 未建立；Git restore 不能復原 DB／媒體 | Phase 0→1 |
+| KI-N2（P1） | local Supabase／Auth／Storage integration 無法驗證 | Partial | owner 已安裝 sudo-only Docker；完整 stack 待 docker group／rootless／sudo-only 決策 | Phase 0→1 |
+| KI-N3（P0） | 完整還原能力尚未驗證 | Partial；延伸 P0-2 | owner DB／R2／Storage 備份與完整性 PASS，R2 sample 5 objects PASS；DB synthetic→real drill、完整服務還原與 Auth export decision 待辦 | Phase 0→1 |
 | KI-N4（P2） | WSL df 無法反映 D: vhdx host 容量上限 | Guard ready／持續限制 | facts：D: 當時 79.1 GB，vhdx 270.9 GB；低於 50 GB 停止大量寫入，工具採 50 GiB 保留；Phase 0 budget 10 GB | Phase 0 與所有期別 |
 | KI-N5（P1） | Mock／PGlite 通過易被誤解為正式隔離或完整手機驗收 | Open／證據範圍已標示 | mock 49 pass／13 expected failures／4 skipped；無實機、WebKit、OAuth、Realtime、CORS 驗證 | Phase 1／6 |
 | KI-N6（P1） | Preview 尚無確定的資料與 credentials 分離策略 | Open | production Git integration 已確認；Preview／Protection／plan 未確認 | Phase 1，任何 push／deploy 前決定 |
@@ -49,3 +49,16 @@
 完整測試矩陣見 [Progress](phases/PROGRESS.md)、[Browser baseline](testing/BASELINE_RESULTS.md)；環境見 [ENVIRONMENTS](dev/ENVIRONMENTS.md)。問題結案必須記錄修正與對應實際驗證，expected failure 不是 resolved。新問題依 KI-N 編號遞增，保留舊 ID 與測試標籤對照。
 
 Phase 1.1 修復細節、95 筆 npm via 公告記錄與完整回歸：[Batch 1.1 health](phases/phase-1/BATCH_1_1_HEALTH.md)。Phase 0 基準保留於原報告；P0-1 六個 expected failures 未變更。
+
+
+## 2026-12-25 addendum — security risk list（owner 回報，worker 未連線）
+
+| ID（severity） | 風險與目前緩解 | 剩餘工作／狀態 |
+|---|---|---|
+| KI-N8（P0） | Storage legacy PERMISSIVE policies：7 條保留，其中 4 條無條件 TO PUBLIC SELECT／INSERT／UPDATE／DELETE；兩 buckets PRIVATE、storage.objects RLS on，RESTRICTIVE FOR ALL TO anon, authenticated 的 trip_record_emergency_lockdown 以 bucket_id NOT IN ('trip-covers', 'trip-photos') 封鎖 | Mitigated；owner 驗證 anon／authenticated 0 files、admin 4；production write／delete／API 未驗證。取得 storage pg_policies 全欄位清單後在 Phase 1 清理；替代 policies 套用並驗證前保留 lockdown |
+| KI-N9（P1） | Data API 已由 owner disabled，應用目前無法正常運作 | 必須保持停用至 hotfix RLS 套用並驗證，由 owner 重新啟用；本機 hotfix 測試不是部署證據 |
+| KI-N10（P1） | Realtime DELETE metadata residual：刪除事件 metadata 的殘餘暴露風險 | Open；hotfix 驗證／部署仍需追蹤，不宣稱 RLS 自動消除此風險 |
+| KI-N11（P1） | NULL-group／NULL-owner legacy data 需 admin-only | Open／hotfix 隔離測試不等於 production；正式資料與權限遷移待驗證 |
+| KI-N12（P1） | 明文 PIN 值仍儲存；已退役為認證因子 | Open；cleanup migration pending，尚未刪除正式資料 |
+
+P1-8 的 R2 公開存取已停用，但照片顯示須等 hotfix signed URLs 部署。DB 2026-12-24 dump、Storage 手動 GPG AES256／SHA-256／原檔比較、R2 2026-12-24/25 全備份與 5-object sample restore 均為 owner-run PASS；詳見 [Backup and recovery](ops/BACKUP_AND_RECOVERY.md)。本次未操作 production、未重跑 owner 的備份或權限檢查。

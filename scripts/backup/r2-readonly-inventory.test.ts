@@ -12,7 +12,7 @@ test('parses the 4-line encrypted credential format without shell semantics', ()
 });
 
 test('rejects missing, extra, duplicate keys, bad endpoint and bucket paths; errors never echo values', () => {
-  assert.throws(() => parseCredentials(good.replace(/R2_BUCKET_NAME=.*\n/, '')), /Missing R2_BUCKET_NAME/);
+  assert.throws(() => parseCredentials(good.replace(/R2_BUCKET_NAME=.*\n/, '')), /Missing credential configuration/);
   assert.throws(() => parseCredentials(`${good}EXTRA=1\n`), /Unexpected keys/);
   assert.throws(() => parseCredentials(`${good}R2_BUCKET_NAME=x2x\n`), /Duplicate/);
   assert.throws(() => parseCredentials(good.replace('https://', 'http://')), /must be https/);

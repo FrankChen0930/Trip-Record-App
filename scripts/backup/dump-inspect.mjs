@@ -1,8 +1,8 @@
 import { createInterface } from 'node:readline';
-import { readFile, lstat } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { hashFile } from './objects.mjs';
-import { entry, refuse } from './common.mjs';
+import { entry, refuse, assertPrivate } from './common.mjs';
 export const TABLES='group_members groups trip_accommodations trip_bucket_list trip_expenses trip_itinerary trip_journals trip_member_ticket_status trip_members trip_memos trip_photos trips wish_places'.split(' ');
 export const BASELINE={trips:6,trip_members:5,groups:3,trip_itinerary:118,trip_expenses:100,trip_photos:543};
 export function copyValue(text) {
@@ -41,7 +41,9 @@ export async function parseCopy(lines, onRow, {requireTables=[],requireColumns={
   return {counts,ddl};
 }
 export async function checkDumpChecksum(dir) {
-  const s=await lstat(join(dir,'public.dump.gpg'));
+  await assertPrivate(dir,{directory:true,missing:'ARCHIVE_DIR_MISSING'});
+  await assertPrivate(join(dir,'SHA256SUMS'),{missing:'MANIFEST_MISSING'});
+  const s=await assertPrivate(join(dir,'public.dump.gpg'),{missing:'MANIFEST_MISSING'});
   if (!s.isFile() || s.isSymbolicLink()) refuse('Dump must be a regular file');
   const sums=await readFile(join(dir,'SHA256SUMS'),'utf8');
   const line=sums.trim().split('\n').find(l=>/^[a-f0-9]{64} [ *]public\.dump\.gpg$/.test(l));

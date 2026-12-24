@@ -1,11 +1,44 @@
 import { parseArgs } from 'node:util';
-import { readFile, realpath, lstat, mkdir, statfs, open, rename } from 'node:fs/promises';
+import { readFile, realpath, lstat, mkdir, chmod, access, statfs, open, rename } from 'node:fs/promises';
+import { constants } from 'node:fs';
 import { resolve, dirname, basename, relative, isAbsolute } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { spawnSync } from 'node:child_process';
 
-export class BackupError extends Error {}
-export function refuse(message) { throw new BackupError(message); }
+export const ERROR_CODES = Object.freeze({ ARCHIVE_DIR_MISSING:20, MANIFEST_MISSING:21, PERMISSION_DENIED:22, PERMISSION_TOO_OPEN:23, CHECKSUM_MISMATCH:24, DECRYPTION_FAILED:25, INSUFFICIENT_DISK_SPACE:26, TTY_REQUIRED:27, CONFIG_INVALID:28, UNEXPECTED_ERROR:70 });
+export class BackupError extends Error {
+  constructor(message, category='CONFIG_INVALID') {
+    super(message); this.name='BackupError'; this.category=category; this.exitCode=ERROR_CODES[category];
+  }
+}
+export function refuse(message, category) {
+  category ??= /capacity|budget exceeded|byte budget|reserve/i.test(message)?'INSUFFICIENT_DISK_SPACE':/checksum|sha-?256 mismatch|receipt mismatch/i.test(message)?'CHECKSUM_MISMATCH':/decrypt/i.test(message)?'DECRYPTION_FAILED':/access denied/i.test(message)?'PERMISSION_DENIED':'CONFIG_INVALID';
+  throw new BackupError(message,category);
+}
+export function errorResult(error) {
+  if (error instanceof BackupError) return {exitCode:error.exitCode,message:`${error.category}: ${error.message}`};
+  const category=['EACCES','EPERM','EROFS'].includes(error?.code)?'PERMISSION_DENIED':error?.code==='ENOSPC'?'INSUFFICIENT_DISK_SPACE':error?.code==='ENOENT'||error instanceof SyntaxError||error instanceof TypeError&&error.code?.startsWith('ERR_PARSE_ARGS')?'CONFIG_INVALID':'UNEXPECTED_ERROR';
+  // Only the class identifier survives; never emit messages, filenames or SDK metadata.
+  const className=Object.getPrototypeOf(error??{})?.constructor?.name;
+  const name=/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(className??'')?className:'Error';
+  return {exitCode:ERROR_CODES[category],message:`${category}: ${category==='UNEXPECTED_ERROR'?`Unexpected ${name}; details suppressed`:'Check local configuration, access and available space'}`};
+}
+export function reportError(error) { const result=errorResult(error); console.error(result.message); process.exitCode=result.exitCode; }
+export function requireTool(tool) {
+  const result=spawnSync(tool,['--version'],{stdio:'ignore',env:cleanToolEnv()});
+  if (result.error || result.status!==0) refuse('Required local tool unavailable','CONFIG_INVALID');
+}
+export async function assertPrivate(path,{directory=false,missing='CONFIG_INVALID'}={}) {
+  let s;
+  try { s=await lstat(path); } catch(e) { if(e.code==='ENOENT') refuse('Required local input is missing',missing); throw e; }
+  if(s.isSymbolicLink() || (directory?!s.isDirectory():!s.isFile()) || s.uid!==process.getuid()) refuse('Input must be regular and owned by current user','PERMISSION_DENIED');
+  const mode=directory?0o700:0o600;
+  // The placeholder is intentional: never disclose private nested path names.
+  if((s.mode&0o077)) refuse(`Required mode ${mode.toString(8)}; fix: chmod ${mode.toString(8)} -- '<${directory?'directory':'file'}>'`,'PERMISSION_TOO_OPEN');
+  if((s.mode&0o7777)!==mode) refuse(`Required owner access mode ${mode.toString(8)}`,'PERMISSION_DENIED');
+  await access(path,constants.R_OK|(directory?constants.X_OK:0));
+  return s;
+}
 export const GiB = 1024 ** 3;
 export const repoRoot = fileURLToPath(new URL('../../', import.meta.url));
 export function cli(extra = {}) {
@@ -27,7 +60,7 @@ export function limits(args) {
 }
 export function required(env, names) {
   const missing = names.filter(name => !env[name]?.trim());
-  if (missing.length) refuse(`Missing variables: ${missing.join(', ')}`);
+  if (missing.length) refuse('Missing required configuration variables');
 }
 export function parseDedicatedEnv(text) {
   const env = {};
@@ -50,11 +83,12 @@ export async function credentials(path) {
   if (!rel.startsWith('..'+ '/') && rel !== '..' && !isAbsolute(rel)) refuse('Backup env file must be outside repository');
   if (basename(actual) !== 'backup.env') refuse('Dedicated credential file must be named backup.env');
   const s = await lstat(actual);
-  if (s.uid !== process.getuid() || !s.isFile() || s.size > 65536 || (s.mode & 0o077)) refuse('Backup env file must be a small regular file with mode 600');
+  await assertPrivate(actual);
+  if (s.size > 65536) refuse('Backup env file must be a small regular file with mode 600');
   return parseDedicatedEnv(await readFile(actual, 'utf8'));
 }
 export function checkCapacity({ freeBytes, hostFreeGb, plannedBytes, maxBytes, minFreeGb }) {
-  for (const n of [freeBytes, hostFreeGb, plannedBytes, maxBytes, minFreeGb]) if (!Number.isFinite(n) || n < 0) refuse('Capacity input invalid');
+  for (const n of [freeBytes, hostFreeGb, plannedBytes, maxBytes, minFreeGb]) if (!Number.isFinite(n) || n < 0) refuse('Capacity input invalid','CONFIG_INVALID');
   if (plannedBytes > maxBytes) refuse('Capacity refused: --max-bytes exceeded');
   if (freeBytes - plannedBytes < minFreeGb * GiB) refuse('Capacity refused: backup filesystem below reserve');
   if (hostFreeGb * GiB - plannedBytes < minFreeGb * GiB) refuse('Capacity refused: Windows VHDX host drive below reserve');
@@ -64,16 +98,23 @@ export function cleanToolEnv() {
   return Object.fromEntries(['PATH','HOME','SystemRoot','WSL_DISTRO_NAME'].filter(k => process.env[k]).map(k => [k,process.env[k]]));
 }
 export async function privateDir(path) {
-  await mkdir(path,{ recursive:true, mode:0o700 });
-  const s=await lstat(path);
-  if (!s.isDirectory() || s.isSymbolicLink() || (s.mode & 0o077) || s.uid !== process.getuid()) refuse('Private directory must be owned by current user with mode 700');
+  // Create parents one at a time; never chmod an existing user directory.
+  try { await lstat(path); }
+  catch(e) {
+    if(e.code!=='ENOENT') throw e;
+    const parent=dirname(resolve(path));
+    try { await lstat(parent); } catch(e) { if(e.code!=='ENOENT') throw e; await privateDir(parent); }
+    try { await mkdir(path,{mode:0o700}); await chmod(path,0o700); }
+    catch(e) { if(e.code!=='EEXIST') throw e; }
+  }
+  await assertPrivate(path,{directory:true});
 }
 export async function writeJson(path, value) {
   await privateDir(dirname(path));
   const handle = await open(path,'wx',0o600);
   try { await handle.writeFile(JSON.stringify(value,null,2)+'\n'); } finally { await handle.close(); }
 }
-export async function readJson(path) { return JSON.parse(await readFile(path,'utf8')); }
+export async function readJson(path) { await assertPrivate(path,{missing:'MANIFEST_MISSING'}); return JSON.parse(await readFile(path,'utf8')); }
 export function safeKey(key) {
   if (typeof key !== 'string' || !key || key.includes('\\') || key.startsWith('/') || /[\x00-\x1f\x7f]/.test(key) || key.split('/').some(s => !s || s === '.' || s === '..')) refuse('Unsafe object/file key');
   return key;
@@ -96,7 +137,7 @@ export async function safeDestination(root, key) {
 export async function atomicReplace(temp,dest) { await rename(temp,dest); }
 export function entry(meta, main) {
   if (process.argv[1] && meta.url === pathToFileURL(process.argv[1]).href) {
-    main().catch(error => { console.error(error instanceof BackupError ? error.message : 'Backup operation failed (details suppressed to protect credentials)'); process.exitCode = 1; });
+    main().catch(reportError);
   }
 }
 export function dryRun(args, description) {
@@ -137,7 +178,7 @@ export async function guardedBudget(args, plannedBytes, consumedBytes=0) {
   const max=numberOption(args['max-bytes'],'--max-bytes',{integer:true,min:1});
   if (consumedBytes+plannedBytes > max) refuse('Capacity refused: per-run byte budget exceeded');
   const mount=spawnSync('mountpoint',['-q','/mnt/d'],{stdio:'ignore',env:cleanToolEnv()});
-  if (mount.status !== 0) refuse('Capacity refused: /mnt/d must be mounted');
+  if (mount.error || mount.status !== 0) refuse('Capacity refused: Windows host drive must be mounted');
   const [host,local]=await Promise.all([statfs('/mnt/d'),statfs(args.target)]);
   checkCapacity({freeBytes:Number(local.bavail)*Number(local.bsize),hostFreeGb:Number(host.bavail)*Number(host.bsize)/GiB,plannedBytes,maxBytes:max-consumedBytes,minFreeGb:50});
 }
@@ -155,8 +196,9 @@ export function planCapacity(bytes,count=0,chunkBytes=2*GiB) {
 // Disk-only guard: byte budgets are charged separately by the transfer worker.
 export async function guardedReserve(args, remainingBytes) {
   const mount=spawnSync('mountpoint',['-q','/mnt/d'],{stdio:'ignore',env:cleanToolEnv()});
-  if (mount.status !== 0) refuse('Capacity refused: /mnt/d must be mounted');
+  if (mount.error || mount.status !== 0) refuse('Capacity refused: Windows host drive must be mounted');
   const [host,local]=await Promise.all([statfs('/mnt/d'),statfs(args.target)]);
   const free=Math.min(Number(host.bavail)*Number(host.bsize),Number(local.bavail)*Number(local.bsize));
-  if (!Number.isSafeInteger(remainingBytes) || remainingBytes<0 || free < 50*GiB+remainingBytes) refuse('Capacity refused: below 50 GiB reserve plus remaining bytes');
+  if (!Number.isSafeInteger(remainingBytes) || remainingBytes<0) refuse('Invalid remaining byte count','CONFIG_INVALID');
+  if (free < 50*GiB+remainingBytes) refuse('Capacity refused: below 50 GiB reserve plus remaining bytes');
 }

@@ -8,11 +8,12 @@ or changed an existing backup. The inferred repository migration remains inferre
 
 | Source | Tool ready | Executed | Integrity verified | Restore verified |
 |---|---|---|---|---|
-| DB, **public only** | Yes; shell guards/GPG and synthetic parsers tested; new live flow untested | **Owner: 2026-12-24** | **Owner: 2026-12-24** — SHA256, decrypt, pg_restore SQL stream, 13 tables, six counts | **No** — server package absent |
-| R2 originals / thumbnails / videos | Encrypted credentials + JSONL download/resume + archive/verify/sample/full local restore tested with synthetic files | Owner reports inventory executable; real download/archive not run by worker | Synthetic only; no real media set verified by worker | Synthetic `restore verified (sample)` and full local restore only; owner media restore pending |
-| Supabase Storage covers | Shared helpers tested; live Storage integration untested | No | No real cover set | No |
+| DB, **public only** | Yes; Docker owner-run restore drill tooling ready | **Owner: 2026-12-24** | **Owner: PASS**, encrypted public-schema dump | **NOT YET RUN** — synthetic → real Docker drill pending |
+| R2 originals / thumbnails / videos | Yes; inventory/download/archive/verify/sample/full local restore | **Owner: 2026-12-24/25 PASS**, 1078 objects / 826,024,241 bytes | **Owner: PASS**, ciphertext checksums + decrypt listing | **Owner: sample PASS (5 objects)**; optional full local restore not yet run |
+| Supabase Storage (`trip-covers`, `trip-photos`) | Owner manual backup complete; repository helpers available | **Owner: PASS**, 1 object / 2.60 MB + 3 objects / 10.42 MB | **Owner: PASS**, GPG AES256 + SHA-256 + compare with originals | **NOT VERIFIED**, comparison does not establish a full service restore |
+| Auth users / identities | Export scope decision pending; public dump excludes Auth | **NOT YET RUN** | **NOT VERIFIED** | **NOT VERIFIED** |
 
-2026-12-25 local validation for the encrypted R2 flow: `npm run test:scripts`
+Earlier 2026-12-25 local validation (historical; superseded by the final checks below): `npm run test:scripts`
 exited 1 (47/50 pass; all eight new R2 flow tests pass). Three existing subprocess
 stdout assertions fail in this environment: recovery `schema-mode`, isolated Next
 env loading, and isolated wrapper child env. The isolation test file also reproduces
@@ -21,7 +22,7 @@ its two failures when run alone. `npm test` passes 37/37; typecheck and
 files only; no real credentials, application env files or cloud access were used.
 
 These are four distinct states. The owner's already verified encrypted dump is under
-`~/trip-record-backups/database/<timestamp>/`, containing `public.dump.gpg` and
+`~/trip-record-backups/database/`, containing `public.dump.gpg` and
 `SHA256SUMS`. **Never modify, move or delete it. Leave the two earlier failed/partial
 backup directories alone as well.** Their existence is not successful backup evidence.
 No private directory names, row data, object keys, URLs or personal identifiers belong
@@ -138,3 +139,19 @@ reports never contain keys or URLs. Public-schema backup excludes Auth accounts,
 identities/sessions, platform schemas and external service settings. A successful
 public restore with auth UUID dependency stubs does not verify login, complete
 Supabase service recovery, or uploading/playing back media.
+
+
+## 2026-12-25 addendum — owner-run evidence and recovery boundaries
+
+本節以 owner 實際執行並驗證的回報更新狀態；本次 worker 未連線雲端，也未重新讀取私人備份。
+
+- **Storage 備份完成**：`trip-covers`（1 object、2.60 MB）與 `trip-photos`（3 objects、10.42 MB）由 owner 手動備份，GPG AES256、SHA-256、與原檔比較皆 PASS。兩個 buckets 均為 PRIVATE，`storage.objects` RLS 已開啟。
+- **Storage 緊急封鎖持續有效**：保留 7 條 legacy PERMISSIVE policies，其中 4 條無條件 TO PUBLIC 的 SELECT／INSERT／UPDATE／DELETE。Owner 新增 RESTRICTIVE FOR ALL TO anon, authenticated 的 `trip_record_emergency_lockdown`，條件為 `bucket_id NOT IN ('trip-covers', 'trip-photos')`。Owner 驗證 anon／authenticated 各見 0 files，admin 見 4。Production write／delete／API 行為尚未驗證；hotfix 隔離測試不等於正式驗證。替代 policies 套用並驗證前，必須保留 lockdown。
+- **R2 備份完成**：Standard、APAC；Public Development URL DISABLED、無 custom domain。Owner 2026-12-24/25 唯讀 inventory PASS，下載 1078 objects／826,024,241 bytes，加密為 1 chunk，checksum + decrypt listing PASS，抽樣還原 5 objects PASS。`sample-restore` 內部會重跑完整 verify，等同 standalone Step 4。密文 791 MiB、整個目錄 1.6 GiB，完成後 D: 可用 76 GiB；這是歷史量測，後續執行仍須保留 50 GiB 加 required bytes。明文 staging 依 owner 決策保留，不自動刪除。完整本機媒體還原尚未跑，屬可選。
+- **DB**：2026-12-24 public-schema 加密 dump 完整性 PASS；Docker owner-run drill 工具就緒，synthetic 與 real drill 都尚未執行。Auth users／identities 尚待決定匯出範圍，不在 public dump 中。
+- **可用性限制**：Data API 由 owner 停用，hotfix RLS 套用並驗證前必須保持停用，僅 owner 可重新開啟；應用目前無法正常運作。R2 公開 URL 停用後，照片顯示須等待 hotfix signed URLs 部署。
+
+媒體工具在詢問密語前檢查目錄、manifest、owner／700／600 權限、checksum、GPG／tar 與容量。工具只對自己新建目錄明確 chmod 700；既有目錄權限不符會拒絕並顯示 `chmod 700`／`chmod 600` 建議，`<directory>`／`<file>` 為隱私佔位符，請在私有終端換成對應輸入。錯誤代碼：20 ARCHIVE_DIR_MISSING、21 MANIFEST_MISSING、22 PERMISSION_DENIED、23 PERMISSION_TOO_OPEN、24 CHECKSUM_MISMATCH、25 DECRYPTION_FAILED、26 INSUFFICIENT_DISK_SPACE、27 TTY_REQUIRED、28 CONFIG_INVALID、70 UNEXPECTED_ERROR。GPG status 無法區分時明示「wrong passphrase or damaged file」。v1 archive 格式維持相容；純合成的修改前 fixture 驗證不涉及私人備份。
+
+
+2026-12-25 本次 worker 最終離線驗證：`npm run test:scripts` **61/61、exit 0**（沙箱初跑 subprocess EPERM／空輸出；取得自動核准後於沙箱外重跑合成測試，全數通過）；`npm test` **42/42、exit 0**（runner 報告）；`npm run typecheck` **exit 0**；`npx eslint scripts` **exit 0、零診斷**；`bash -n scripts/backup/*.sh` 及逐檔檢查 **5/5、exit 0**；`git diff --check` **exit 0**。新增 5 個測試涵蓋提示前錯誤、owner／permissions、umask、去敏輸出及修改前 v1 fixture 的驗證／錯誤密語／完整本機還原。未連線雲端、未讀取真實設定、未修改既有備份，未 commit。

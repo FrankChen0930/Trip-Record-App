@@ -13,7 +13,8 @@
 //     [--credentials ~/.config/trip-record-backup/r2-credentials.gpg] [--out ~/trip-record-backups/r2] [--samples 8]
 import { execFileSync } from 'node:child_process';
 import { randomInt } from 'node:crypto';
-import { mkdirSync, writeFileSync, createWriteStream, statSync } from 'node:fs';
+import { writeFileSync, createWriteStream } from 'node:fs';
+import { mkdtemp, chmod } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { ListObjectsV2Command, GetObjectCommand } from '@aws-sdk/client-s3';
@@ -21,7 +22,8 @@ import { ListObjectsV2Command, GetObjectCommand } from '@aws-sdk/client-s3';
 const RESERVE_BYTES = 50 * 1024 ** 3; // keep at least 50 GiB free on Windows D:
 import { connectR2, defaultCredentials } from './r2-credentials.mjs';
 export { parseCredentials } from './r2-credentials.mjs';
-const fail = (msg) => { console.error(`STOP | ${msg}`); process.exit(1); };
+import { entry, refuse, privateDir, guardedReserve } from './common.mjs';
+const fail = refuse;
 const gib = (n) => `${(n / 1024 ** 3).toFixed(2)} GiB`;
 const mib = (n) => `${(n / 1024 ** 2).toFixed(2)} MiB`;
 
@@ -33,10 +35,14 @@ export function parseArgs(argv) {
   };
   for (let i = 0; i < argv.length; i += 2) {
     const [flag, value] = [argv[i], argv[i + 1]];
+    if(value===undefined) fail('Missing inventory option value');
     if (flag === '--credentials') opts.credentials = resolve(value);
     else if (flag === '--out') opts.out = resolve(value);
-    else if (flag === '--samples') opts.samples = Math.max(0, Math.min(50, Number.parseInt(value, 10) || 0));
-    else fail(`Unknown option ${flag}`);
+    else if (flag === '--samples') {
+      opts.samples=Number(value);
+      if(!Number.isInteger(opts.samples)||opts.samples<0||opts.samples>50) fail('Samples must be 0..50');
+    }
+    else fail('Unknown inventory option');
   }
   return opts;
 }
@@ -109,7 +115,8 @@ function windowsDFree() {
 async function main() {
   const opts = parseArgs(process.argv.slice(2));
   process.umask(0o077);
-  try { statSync(opts.credentials); } catch { fail(`Credentials file not found: ${opts.credentials}`); }
+  await privateDir(opts.out);
+  await guardedReserve({target:opts.out},0);
   const freeBytes = windowsDFree();
   if (freeBytes === null) fail('Cannot read free space of Windows D: (/mnt/d). Is it mounted?');
   if (freeBytes <= RESERVE_BYTES) fail(`Windows D: has only ${gib(freeBytes)} free; 50 GiB must stay free.`);
@@ -117,10 +124,11 @@ async function main() {
   const { client, bucket } = await connectR2(opts.credentials);
 
   const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z');
-  const dir = join(opts.out, `inventory-${stamp}`);
-  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const dir = await mkdtemp(join(opts.out, `inventory-${stamp}-`));
+  await chmod(dir,0o700);
+  await privateDir(dir);
   const manifestPath = join(dir, 'manifest.jsonl');
-  const manifest = createWriteStream(manifestPath, { mode: 0o600 });
+  const manifest = createWriteStream(manifestPath, { flags:'wx', mode: 0o600 });
 
   console.log('Trip Record | R2 唯讀盤點：ListObjectsV2（全部分頁）+ 少量抽樣讀取。不寫入、不刪除、不改設定。');
   const objects = [];
@@ -166,7 +174,7 @@ async function main() {
   const operations = { inventoryListCalls: pages, inventorySampleGets: sampling.readable + sampling.failures,
     fullBackupGetsEstimate: objects.length, fullBackupListCallsEstimate: pages };
   const report = { generatedAt: new Date().toISOString(), readOnly: true, summary, sampling, capacity, operations };
-  writeFileSync(join(dir, 'summary.json'), `${JSON.stringify(report, null, 2)}\n`, { mode: 0o600 });
+  writeFileSync(join(dir, 'summary.json'), `${JSON.stringify(report, null, 2)}\n`, { flag:'wx', mode: 0o600 });
 
   console.log('\n=== 物件統計 ===');
   console.log(`物件總數：${summary.objects}　總容量：${gib(summary.bytes)}（${summary.bytes} bytes）　最大物件：${mib(summary.maxObjectBytes)}`);
@@ -186,9 +194,9 @@ async function main() {
   console.log(`本次盤點：List ${operations.inventoryListCalls} 次（Class A）、Get ${operations.inventorySampleGets} 次（Class B）。`);
   console.log(`完整備份約需 Get ${operations.fullBackupGetsEstimate} 次（Class B，每月 1,000 萬次免費）＋ List ${operations.fullBackupListCallsEstimate} 次；R2 下載流量免費。`);
   console.log('預估在免費額度內（實際以帳單為準；本月其他用量無法由唯讀憑證得知）。');
-  console.log(`\n私人輸出（含物件 key，勿上傳或貼到對話）：${dir}`);
+  console.log('私人盤點報告已寫入指定輸出目錄。');
   client.destroy();
   console.log('PASS | 唯讀盤點完成。');
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) main().catch(() => fail('Inventory failed (details suppressed)'));
+entry(import.meta,main);

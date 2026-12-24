@@ -1,7 +1,7 @@
 # PHASE_0_COMPLETION_REPORT
 
 - **日期：** 2026-12-24
-- **專案：** `/home/frank/projects/travel-record-project/my-trip-app`
+- **專案：** `<repository-root>`
 - **分支：** `feat/korea-upgrade-phase-0`（本機，**沒有** push、merge、deploy）
 - **基準：** `baseline/pre-korea-upgrade-20261224` → `c3c6686`（= 正式版）
 - **整體狀態：** **PARTIAL**
@@ -16,7 +16,7 @@
 |---|---|---|
 | 0.1 Git Baseline | **PASS** | tag、開發分支、`--all` bundle 都已建立，並實際還原驗證 tree 一致 |
 | 0.2 雲端盤點 | **PARTIAL** | 確認正式版 = `c3c6686`、Vercel 自動部署、repo 為 Public；Supabase、R2、Google、Vercel 後台 BLOCKED |
-| 0.3 備份與復原 | **PARTIAL** | Git 已備份並驗證還原；DB、R2、Storage 的**工具已完成，但尚未執行** |
+| 0.3 備份與復原 | **PARTIAL** | Git 已驗還原；owner DB／R2／Storage 備份與完整性 PASS、R2 sample restore PASS；DB drill 未跑（2026-12-25，詳見末節） |
 | 0.4 環境隔離 | **PARTIAL** | env 範本、驗證、fail-closed guard、隔離 wrapper、推導 baseline、合成 seed、PGlite 都可用；本機 Supabase 缺 Docker |
 | 0.5 測試基準 | **PARTIAL** | unit 73/73、DB 8/8、scripts 17/17、mock E2E 66（49/13 預期失敗/4 跳過）；lint 與 audit 的既有問題記為 FAIL |
 | 0.6 治理文件 | **PASS** | 20 份新文件、3 份更新，含 Roadmap、ADR、Known Issues、Handoff、Decision Log |
@@ -31,15 +31,15 @@
 
 | 項目 | 值 |
 |---|---|
-| Repository root | `/home/frank/projects/travel-record-project/my-trip-app` |
-| Remote | `origin` → `github.com/FrankChen0930/Trip-Record-App`（**Public**，default branch `main`） |
+| Repository root | `<repository-root>` |
+| Remote | `origin` → GitHub repository（**Public**，default branch `main`） |
 | 本機 main / 遠端 main | 都是 `c3c6686f8fe8971703277bc567eaa1376993b18d`（`git ls-remote` 確認，沒有 fetch） |
 | 正式版本 | `c3c6686`：GitHub Deployment 8148870286，Production，success，2026-11-29T17:41:55Z（UTC） |
 | 最後穩定版本 | `c3c6686` |
 | Baseline tag | `baseline/pre-korea-upgrade-20261224`（annotated，tag object `d04e860`，只在本機） |
 | 開發分支 | `feat/korea-upgrade-phase-0`；4 個 commit：`4388188`、`63453d5`、`cbbdcb7`、`f5b1a44`，以及最後的報告 commit |
-| Git bundle | `/home/frank/trip-record-backups/git/trip-record-all-20261224.bundle`（510 KB，含全部 refs） |
-| 驗證 | `git bundle verify` OK；clone 還原後 `c3c6686` 的 tree 與原 repo **完全一致**；SHA-256 manifest 在 `/home/frank/trip-record-backups/manifests/git-20261224.sha256` |
+| Git bundle | `~/trip-record-backups/git/`（510 KB，含全部 refs） |
+| 驗證 | `git bundle verify` OK；clone 還原後 `c3c6686` 的 tree 與原 repo **完全一致**；SHA-256 manifest 在 `~/trip-record-backups/manifests/` |
 | 其他備份 | `uncommitted-gitignore-20261224.patch`；`untracked-tooling-20261224.tar.gz`（AI 工具與設定，掃描後沒有秘密） |
 | 歷史秘密掃描 | 全部 commit 沒有 JWT 或 API key；`.env` 檔從未被 commit |
 
@@ -102,7 +102,7 @@
 
 **費用：** R2 egress 免費、GET 次數遠低於免費額度；DB 很小。
 
-**存放位置：** `/home/frank/trip-record-backups`（700 權限，不在 Git，不同步雲端）。
+**存放位置：** `~/trip-record-backups/<category>/`（700 權限，不在 Git，不同步雲端）。
 
 ## 6. 隔離環境建置情況
 
@@ -144,7 +144,7 @@
 - P2-5 個人 memo 分頁缺失（×3）
 - **KI-N1（新發現）** 手機首頁的側欄與主題入口被隱藏（×2）
 
-**原始輸出：** `/home/frank/trip-record-backups/phase0-checks/`（lint、audit、build log）。
+**原始輸出：** `~/trip-record-backups/phase0-checks/`（lint、audit、build log）。
 
 ## 8. 新增及修改的檔案（`baseline..HEAD`：92 個檔案，+4146/−34）
 
@@ -166,7 +166,7 @@
 | `node_modules`（pglite、playwright、supabase CLI） | 約 +150 MB（669 MB → 822 MB） |
 | Playwright Chromium headless shell | 約 +132 MB（`~/.cache/ms-playwright`） |
 | 瀏覽器函式庫（使用者目錄） | 7 MB |
-| 備份目錄 `/home/frank/trip-record-backups` | 1.4 MB |
+| 備份目錄 `~/trip-record-backups/<category>/` | 1.4 MB |
 | E2E 暫存 snapshot | 0（曾累積 820 MB，已清除並修正為自動清理） |
 | Windows D: 剩餘空間 | 79.1 GB → **79.1 GB**（沒有可見變化） |
 
@@ -265,3 +265,31 @@ repository TypeScript check pass. Full scripts suite: 44/47 pass, with three exi
 backup/dev child-stdout failures, also reproduced with only those two pre-existing
 test files (16/19 pass). No existing backup/dev file was changed to bypass them.
 Docker/PG17 runtime acceptance remains pending owner execution.
+
+
+## 2026-12-25 addendum — owner 備份完成與剩餘驗收（本節優先）
+
+以下是 owner 實際執行並驗證的回報，不是 worker 的 production 重跑結果。Phase 0 仍為 **PARTIAL**。
+
+| 項目 | 最新狀態 |
+|---|---|
+| H5-DB | **DONE：備份與完整性**。2026-12-24 public-schema encrypted dump PASS；Docker owner-run drill 工具已備妥，但 synthetic／real restore drill **NOT YET RUN** |
+| H5-R2 | **DONE：備份、完整性與 sample restore**。2026-12-24/25 inventory PASS；1078 objects、826,024,241 bytes，1 encrypted chunk；checksum + decrypt listing PASS；5 objects sample restore PASS。sample-restore 已重跑完整 verify，等同 standalone Step 4；完整本機還原尚未執行（可選） |
+| H5-Storage | **DONE：手動備份與完整性**。trip-covers：1 object／2.60 MB；trip-photos：3 objects／10.42 MB。GPG AES256 + SHA-256 + compare with originals PASS；完整服務 restore 未驗證 |
+| R2 存取與容量 | Standard／APAC，Public Development URL DISABLED，無 custom domain。密文 791 MiB、目錄合計 1.6 GiB；完成後 D: 可用 76 GiB（歷史量測）。Owner 決定保留明文 staging，不自動刪除 |
+| Storage 存取 | 兩 buckets PRIVATE；storage.objects RLS on；7 legacy PERMISSIVE policies 保留，其中 4 條無條件 TO PUBLIC SELECT／INSERT／UPDATE／DELETE。新增 RESTRICTIVE FOR ALL TO anon, authenticated：trip_record_emergency_lockdown，bucket_id NOT IN ('trip-covers', 'trip-photos')；anon／authenticated 各 0 files，admin 4 |
+| Production 邊界 | Storage write／delete／API 行為未正式驗證；hotfix 隔離測試不算 production 驗證。替代 policies 套用並驗證前必須保留 lockdown。Data API 必須維持 disabled，hotfix RLS 套用並驗證後由 owner 重新開啟；目前應用無法正常運作。R2 公開 URL 停用使照片顯示中斷，待 hotfix signed URLs 部署 |
+| H6 | Docker 已由 owner 安裝並確認，sudo-only；完整 local Supabase stack 的權限方案尚待決策，不以工具就緒宣稱還原成功 |
+
+剩餘 Phase 0 事項依優先順序：
+
+1. **DB restore drill：synthetic → real**，依 [Restore drill runbook](../../ops/RESTORE_DRILL_RUNBOOK.md) 由 owner 執行並保留 sanitized summary。
+2. **Storage policy listing**：owner 在私有終端取得 storage schema 的 `pg_policies`，欄位 `policyname, permissive, roles, cmd, qual, with_check`，供 Phase 1 清理設計；不移除緊急 lockdown。
+3. **Auth users／identities export decision**：決定匯出與還原範圍；public dump 與 dependency UUID stubs 不包含完整 Auth。
+4. **可選完整本機 media restore**；抽樣 PASS 不代表所有 objects 都已還原測試。
+5. **Local Supabase stack 決策**：docker group（root-equivalent）、rootless 或維持 sudo-only；本次不更改群組或 daemon。
+
+既有成功、failed／partial 備份保持原樣。僅以 `~/trip-record-backups/database/`、`~/trip-record-backups/r2/`、`~/trip-record-backups/storage/` 記錄分類位置；私人檔案名稱、manifest keys、credentials、hostnames 與帳號資訊不公開。詳見 [Backup and recovery](../../ops/BACKUP_AND_RECOVERY.md)。
+
+
+本次 worker 本機檢查（2026-12-25）：scripts **61/61、exit 0**（沙箱 subprocess EPERM 後，經自動核准於沙箱外離線重跑）；unit runner **42/42、exit 0**；typecheck **exit 0**；scripts ESLint **exit 0、0 diagnostics**；backup shell syntax 逐檔 **5/5、exit 0**；diff whitespace **exit 0**。舊版純合成 v1 archive fixture 已驗證並完整本機還原；這些結果不升級 owner 尚未執行的 DB drill 或 production API 驗收。沒有 commit、雲端連線或既有備份變動。
