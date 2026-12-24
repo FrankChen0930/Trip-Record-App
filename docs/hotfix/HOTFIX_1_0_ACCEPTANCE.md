@@ -66,7 +66,7 @@ R6-1 本輪指定檢查（2026-12-25，本機合成資料；下方 media／R4／
 | 1 回滾依賴順序 | `R3-1`：forward → Storage → rollback → forward 成功；同交易先依明確名稱移除 Storage policies，再 public policies／依賴函式／helpers；沒有 `DROP ... CASCADE`。原 ACL snapshot 包含 sequence。 | owner 先停用 Data API；核對實際依賴與備份。 |
 | 2 封面 | `R3-2` SQL：INSERT 需 path trip access；UPDATE/DELETE 需 admin 或 trip access + owner UID，原／新位置都受限；legacy 非 admin 拒絕。mock browser：新 trip 回傳 id 後才上傳 `covers/<trip UUID>/<random UUID>.<ext>`。 | Storage schema／舊 policies／bucket public flag 與實際 SDK owner 欄位需核對。owner 已將兩 buckets private；新讀取用 signed URLs，待 owner transaction gate 與實際 SDK owner 欄位驗證。 |
 | 3 Claim | `R3-3`：confirmed email-signup 無 Google identity 拒絕、未驗證 Google 拒絕、verified Google 成功、同 email 第二個 UID 拒絕、已綁定拒絕。email lower/trim，忽略 auth.users email／confirmed timestamp／metadata；原 admin binding RPC 保留。 | Dashboard inspection DONE：Google-only／Email provider DISABLED／signups ENABLED。Real OAuth integration NOT VERIFIED；勿誤關全域 Google 首次建帳。未測真實多連線競爭，SQL table lock 序列化。 |
-| 4 Realtime DELETE | `R3-4`：postcheck 列出 publication table names／replica identity 並標示 trip_members／groups／group_members；forward 不改 publication。 | owner 已接受 DELETE primary keys／事件時間可能送給任何 authenticated subscriber；Phase 1 改 server-filtered broadcast。建議 owner 另審移除名冊三表，未執行。需 hostile subscriber smoke。 |
+| 4 Realtime DELETE | `R3-4`：postcheck 列出 publication table names／replica identity 並標示 trip_members／groups／group_members；forward 不改 publication。 | B4 已改 C：app channels OFF／可見20s refetch；13表publication移除草稿未套用。PENDING OWNER RISK ACCEPTANCE；需 catalog／hostile subscriber及refetch smoke，見 REALTIME_RISK.md。 |
 | 5 Sequences | `R3-5`：舊 authenticated UPDATE／USAGE 撤銷；unbound `setval(legacy_sequence,…)` 拒絕。13 表欄位擁有或 default 參照的 sequence 取得 USAGE；不給 SELECT／UPDATE。postcheck 列出三種角色的 grants。 | dump 核對其他 object creators 的 defaults／sequence RPC；USAGE 本身仍可消耗序號。 |
 | 6 Photo delete | `R3-6` PGlite：boolean-only SECURITY DEFINER RPC 先檢查 caller 可存取 photo trip，再查所有 trips 的 original／thumbnail aliases，含混合副檔名大小寫與直接 thumbnail 引用；無權 caller 拒絕。route fakes：shared 保留物件仍刪 row、false 才刪 R2、RPC error／非 boolean fail closed。 | 非原子：reference check 後仍可能新增引用；R2／DB 部分失敗需重試／受控清理。真實 R2 未測。 |
 | 7 媒體 read/upload/delete | Read ACL reference injection 已以 R5-1 triggers 修正；其餘新 R2 signed GET route（15 分鐘／no-store／user RLS／key prefix），visible-page 批次 cache、一次錯誤刷新、thumbnail fallback／燈箱／影片；Storage signed covers／legacy photos，新 cover 存 path；PGlite 載入 owner-reported exact 7 originals + lockdown，驗跨組／anon／unbound 拒絕、owner writes、legacy 保護、rollback/relock。 | Owner private buckets／R2 public OFF 已生效，不重跑；替代政策套用／caller gate／解除 lockdown 只按同交易 switch-over；再 owner enable API／真實媒體 smoke。已簽 URL 最多 15 分鐘有效、下載副本不可追回。 |
@@ -130,7 +130,7 @@ R4-1 至 R4-5 皆先加入同名回歸測試並觀察 RED，再修正至 GREEN�
 | R3-1 High | Fixed locally | Storage 依賴造成原 rollback 失敗已重現；新交易可回滾再套用。 |
 | R3-2 High | Fixed locally | 跨組 cover 寫入／非 owner 刪除／legacy 拒絕；新 row 後才 upload。 |
 | R3-3 High | Fixed locally + owner Auth gate | 原 confirmed email-signup 能 CLAIMED 已重現；改可信 Google identity。 |
-| R3-4 Medium | Accepted residual + inventory | publication 未改；DELETE PK／時間 residual 明載，Phase 1 server-filtered broadcast。 |
+| R3-4 Medium | PENDING OWNER RISK ACCEPTANCE | B4：app realtime OFF，optional 00400未套用；publication仍UNKNOWN，DELETE residual未宣稱解決。見 REALTIME_RISK.md。 |
 | R3-5 Medium | Fixed locally | 原 unbound setval 成功已重現；撤銷後拒絕。 |
 | R3-6 Medium | Fixed locally, concurrent-reference residual | 全域 aliases RPC + route fakes，保留共享物件仍刪 row。 |
 | R3-7 Medium | Fixed locally | member create/edit group default／no-group restriction／無 group 禁建。 |
@@ -163,7 +163,7 @@ PGlite 是 inferred baseline 上的 auth.users／auth.identities／storage.objec
 
 Browser mock 有 bearer session 與有限 RLS predicate，對外請求阻擋；不是正式 OAuth／JWT／DB／R2／Realtime 驗證。既有 expected failures／skips 保留，不降低斷言。iPhone／Pixel 是 Chromium emulation，非真機或 WebKit。
 
-2026-12-25 owner 已關閉 R2 public development URL（無 custom domain）並將兩 Storage buckets private。**簽名 URLs 在權限撤銷後仍可能有效至到期（最多 15 分鐘），已下載副本不可追回**。Realtime DELETE 的 primary key／時間 metadata 是 owner 接受的 hotfix residual，不可宣稱 unbound authenticated 完全收不到任何 metadata。R2 刪除／DB row 及引用查核不具跨系統原子性。正式 release 仍需備份復原、schema／Auth gate、SQL caller-role gate，以及啟 API 後 browser／API／Storage／R2／Realtime smoke，詳見 [部署計畫](HOTFIX_1_0_DEPLOYMENT.md) 與 [設計](HOTFIX_1_0_DESIGN.md)。
+2026-12-25 owner 已關閉 R2 public development URL（無 custom domain）並將兩 Storage buckets private。**簽名 URLs 在權限撤銷後仍可能有效至到期（最多 15 分鐘），已下載副本不可追回**。Realtime DELETE 的 primary key／時間 metadata 仍為 PENDING OWNER RISK ACCEPTANCE；B4 app OFF 不取代publication removal，不可宣稱 unbound authenticated 完全收不到任何 metadata。R2 刪除／DB row 及引用查核不具跨系統原子性。正式 release 仍需備份復原、schema／Auth gate、SQL caller-role gate，以及啟 API 後 browser／API／Storage／R2／Realtime smoke，詳見 [部署計畫](HOTFIX_1_0_DEPLOYMENT.md) 與 [設計](HOTFIX_1_0_DESIGN.md)。
 
 ## ESLint 完整檔案參數
 
@@ -257,3 +257,40 @@ Storage inventory／legacy cleanup（2026-12-25，本機實作）：baseline 直
 PGlite 新增 initial lockdown、all-table inventory、rename drift／WITH CHECK drift、switch-over refusal、cleanup／rollback media ACL snapshots、non-media client CRUD denied、caller gate 失敗整體回滾、lockdown present/absent cleanup 測試。Cleanup rollback 精確恢復 catalog 七個 legacy definitions；media restrictive guards 仍生效。正式 owner caller fixtures／交易 gate／SDK smoke 尚未執行；完整 emergency restore 與 optional later cleanup 見 [Storage runbook](STORAGE_MEDIA_SWITCHOVER.md)。
 
 本批 required local checks：`npm run typecheck` PASS；`npm test` PASS（25 runner tests）；`npm run test:db` PASS（41 tests）；`npm run test:scripts` PASS（18 tests）；`npx eslint` changed files PASS（0 errors；SQL／Markdown 因 repo 無對應 ESLint config 而 ignored warnings）。未改 app code，未跑 e2e。未讀取真實 dotenv、未連網／cloud、未 commit、未套用正式環境。
+
+
+## B1／B4（2026-12-25 implementation worker）
+
+本節取代早期 R3-4 的 accepted residual 狀態。[API security matrix](API_SECURITY_MATRIX.md) 以 source 證明8 routes（7 POST＋1 DELETE）、無 server actions／middleware；56 caller cells均有獨立 route test，過期token由getUser error模擬，拒絕前不呼叫服務。search／nearby新增座標／kind防護；既有群組協作hotfix基線保留，Phase 1 uploader細分尚未實作。
+
+[Realtime decision](REALTIME_RISK.md)：C app OFF，兩hooks直接成員gate，可見20s更新／focus重抓。Optional owner `00400` forward/rollback尚未套用；preflight／postcheck列publication與replica identity。**PENDING OWNER RISK ACCEPTANCE**：只部署C不能阻止hostile authenticated subscribers。Official server DELETE語意 UNVERIFIED-from-docs（禁止連外，offline SDK無說明）。指定spec/SCHEMA不在本checkout；唯讀參照sibling `my-trip-app/docs/`，production逐欄與publication仍待owner gate。
+
+Owner steps：API OFF → 既有備份／schema／core SQL／媒體gates → review/deploy C → review optional00400並選擇移除13表或明確接受殘餘風險 → catalog postcheck／hostile subscriber與兩session refetch smoke → 原有release gates。所有SQL保持NOT APPLIED；rollback publication須在core rollback之前，API仍OFF。
+
+### B1／B4 exact checks（本批，非上方歷史批次）
+
+Base `e4f265e`／`hotfix-1.0-rc5`；未commit／push／merge。所有測試使用合成資料、PGlite／mock／loopback，沒有registry或cloud網路。隔離build以throwaway snapshot跑webpack，未讀取真實dotenv；只有非秘密 `.env.example` 作為變數名稱模板。
+
+| 精確命令 | 本批結果 |
+|---|---|
+| `npm run typecheck` | exit 0 |
+| `npx eslint app/api/places/nearby/route.ts app/api/places/search/route.ts features/expenses/hooks/useExpenses.ts features/itinerary/hooks/useItinerary.ts lib/serverRoutes.test.ts lib/realtimeConfig.ts lib/realtimeConfig.test.ts tests/db/realtime-publication.test.mjs tests/db/hotfix-rls.test.mjs` | exit 0；無輸出。以 `npm_config_offline=true` 禁止安裝／連網 |
+| `npm test` | exit 0；207 pass、0 fail、0 skipped |
+| `npm run test:db` | 最終exit 0；46 pass、0 fail、0 skipped。首次44/45，因擴大既有report欄位語意觸發原斷言；保留原欄位／斷言，另加新欄位及斷言後通過。新增獨立metadata schema後再跑全套46/46 |
+| `npm run test:scripts` | exit 0；18 pass、0 fail、0 skipped |
+| `node scripts/dev/with-isolated-env.mjs -- npm run build` | exit 0；Next16.5.3，compiled、TypeScript、16/16 static pages、8 API routes及build traces完成 |
+| `LD_LIBRARY_PATH=/home/frank/.local/share/trip-record-pwlibs/root/usr/lib/x86_64-linux-gnu npm run test:e2e && npm run test:e2e:clean` | exit 0；唯一一次，132 cases：124正常通過＋4既有expected failures＋4既有skips；CLI 128 passed／4 skipped（7.5m），0非預期失敗。clean exit 0，產物及server snapshots已移除 |
+| `git diff --check` | exit 0 |
+
+回歸RED證據：HEAD原search／nearby路由→2個座標測試fail（200≠400）；修正後通過。Realtime snapshot原共用core schema→rollback integration fail（2BP01）；改獨立私有schema後通過。沒有刪除、skip或放寬原測試；原R3-4斷言保留且加新欄位斷言。
+
+### B1／B4 files changed（17）
+
+- `app/api/places/nearby/route.ts`、`app/api/places/search/route.ts`：外部計費前座標／kind驗證。
+- `lib/serverRoutes.test.ts`：56 caller cells＋拒絕前服務／body存取與錯誤redaction測試。
+- `lib/realtimeConfig.ts`、`lib/realtimeConfig.test.ts`：單一flag、可見20s／focus更新及hook guards測試。
+- `features/itinerary/hooks/useItinerary.ts`、`features/expenses/hooks/useExpenses.ts`：接上flag／member gate／refresh。
+- `supabase/hotfix/preflight_readonly.sql`、`supabase/hotfix/postcheck_readonly.sql`：publication／replica identity與13表目標inventory。
+- `supabase/hotfix/20261225000400_realtime_publication.sql`、`supabase/hotfix/20261225000400_realtime_publication.rollback.sql`：optional owner草稿，NOT APPLIED。
+- `tests/db/realtime-publication.test.mjs`、`tests/db/hotfix-rls.test.mjs`：catalog／冪等／guard／rollback integration及新report斷言。
+- `docs/hotfix/API_SECURITY_MATRIX.md`、`docs/hotfix/REALTIME_RISK.md`、`docs/hotfix/HOTFIX_1_0_ACCEPTANCE.md`、`docs/hotfix/HOTFIX_1_0_DEPLOYMENT.md`：完整矩陣、風險／規格決策與owner gates。

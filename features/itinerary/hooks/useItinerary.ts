@@ -1,6 +1,8 @@
 import { useEffect } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/lib/supabase/client';
+import { canOpenRealtime, travelRefreshOptions } from '@/lib/realtimeConfig';
+import { useSessionStore } from '@/stores/session';
 import { itineraryApi } from '../api';
 import type { ItineraryItem, TripAccommodation } from '@/lib/types';
 
@@ -9,13 +11,15 @@ export interface ItineraryBundle {
   accommodations: TripAccommodation[];
 }
 
-// 一次取回行程 + 取票狀態 + 住宿，並把取票狀態併進每筆行程。內建 Realtime 訂閱。
+// 一次取回行程 + 取票狀態 + 住宿，並把取票狀態併進每筆行程。可見時每 20 秒更新。
 export function useItinerary(tripId: string | undefined) {
   const queryClient = useQueryClient();
+  const memberId = useSessionStore(state => state.member?.id);
 
   const query = useQuery({
     queryKey: ['itinerary', tripId],
-    enabled: !!tripId,
+    enabled: !!tripId && !!memberId,
+    ...travelRefreshOptions,
     queryFn: async (): Promise<ItineraryBundle> => {
       const itinRes = await itineraryApi.list(tripId as string);
       if (itinRes.error) throw itinRes.error;
@@ -35,7 +39,7 @@ export function useItinerary(tripId: string | undefined) {
   });
 
   useEffect(() => {
-    if (!tripId) return;
+    if (!canOpenRealtime(memberId, tripId)) return;
     const channel = supabase
       .channel(`trip-realtime-${tripId}`)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'trip_itinerary', filter: `trip_id=eq.${tripId}` },
@@ -52,7 +56,7 @@ export function useItinerary(tripId: string | undefined) {
         })
       .subscribe();
     return () => { supabase.removeChannel(channel); };
-  }, [tripId, queryClient]);
+  }, [tripId, memberId, queryClient]);
 
   return query;
 }

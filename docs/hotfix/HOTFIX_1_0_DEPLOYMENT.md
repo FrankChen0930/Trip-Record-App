@@ -95,7 +95,7 @@ rollback;
 
 每個 caller（未綁定、組 A、組 B、admin）分開 BEGIN／ROLLBACK，檢查 13 表可見範圍、直接他組 trip ID、NULL-group admin-only、同組合法 CRUD、跨組 INSERT／UPDATE 搬移拒絕、敏感欄位拒絕；寫入僅用合成測試列並 rollback。另以 `set local role anon` 及 `set local request.jwt.claims = '{"role":"anon"}'` 的獨立交易確認 table／RPC 權限拒絕，預期錯誤後立即 ROLLBACK。SQL claims 模擬只驗 DB predicate，不能證明真 JWT／PostgREST／OAuth。
 
-postcheck 另盤點 `supabase_realtime` publication 與 `relreplident`。本 hotfix **不修改 publication**；`trip_members`、`groups`、`group_members` 若已發布會被明確標示，建議 owner 另審移除（本次沒有執行）。不能把一般 SELECT RLS 當成 DELETE 事件授權：owner 接受本 hotfix 殘留 DELETE PK／發生時間 metadata 暴露，仍需在下一步實測。Phase 1 改由伺服器授權並過濾的 broadcast。
+B4 supersedes舊Realtime accepted residual：詳見 [Realtime風險與草稿](REALTIME_RISK.md)。`preflight_readonly.sql`／postcheck盤點 publication tables、scope、relreplident；正式狀態UNKNOWN。App單一flag停用所有channels，行程／票券／住宿及費用改可見20s refetch＋focus always。Owner可在API OFF、core SQL完成後審查 optional `20261225000400_realtime_publication.sql`：私有snapshot、移除13 app tables、保留非目標表，FOR ALL TABLES／schema publications／OID drift拒絕，未套用。若選擇執行，postcheck確認13表均移除，再跑hostile subscriber smoke（含既存session／重新訂閱）；若保留任何敏感publication，狀態必須 **PENDING OWNER RISK ACCEPTANCE**，不能把app OFF或Data API OFF當成停止Realtime服務的證據。官方DELETE語意 **UNVERIFIED-from-docs**（offline SDK沒有server保證，禁止連外）。Phase 1再做authorized Broadcast；不直接開回flag。
 
 ## 6 — Owner 重新啟用 Data API，再逐人真實 smoke
 
@@ -108,7 +108,7 @@ postcheck 另盤點 `supabase_realtime` publication 與 `relreplident`。本 hot
 | 原兩個綁定帳號 | 不需重新認領；各自群組清單、直接 URL、同組 CRUD、票券／費用／memo／journal／photo 全測。 |
 | 三個待綁定朋友，各自實測 | Google identity email_verified=true、identity email 正好匹配一列才自動 claim；舊 member id 不變、歷史費用／票券仍在、正確群組可見、他組不可見。沒有預填 email 者應拒絕。 |
 | admin | NULL-group 歷史旅程、名冊、群組關聯、email 準備／RPC 可用；PIN 不能讀。 |
-| 兩個同組 session + 他組 session | 行程／票券／費用 Realtime 同組 INSERT/UPDATE 正常、他組 row payload 隔離；另用未綁定／他組 hostile subscription（不用 UI filter）記錄 DELETE 的 PK／時間暴露及 replica identity，不承諾 DELETE 零 metadata。 |
+| 兩個同組 session + 他組 session | C版確認無app channel，行程／票券／費用在可見20s或focus更新，hidden不poll。若00400已套，unbound／cross-group hostile subscribers對13表（含DELETE、既存session／重連）均無事件；若未套則仍PENDING OWNER RISK ACCEPTANCE，另記實際payload／replica identity。 |
 | 媒體 | 合法影像／縮圖／影片簽名與 PUT；錯 trip/key／大小／MIME 拒絕；刪除有 row、跨組／無 row 拒絕；`app_photo_object_shared(uuid)` 全域 original／thumbnail alias 檢查判為共享時只刪 DB row、保留物件；R2 錯誤可見、可重試；封面新 trip path 上傳／owner 更新刪除／跨組拒絕／legacy 非 admin 拒絕。album／縮圖／影片／封面 signed GET 可載入，沒有 r2.dev requests；他組／anon／unbound 無法取得新簽名；既有 signed URL 最多 15 分鐘有效。 |
 | 換帳號／登出 | 保護頁卸載、query cache 清除、channels 關閉，不能看到上一帳號清單。 |
 
@@ -119,7 +119,7 @@ postcheck 另盤點 `supabase_realtime` publication 與 `relreplident`。本 hot
 政策／權限錯誤先在 staging 重現並修復最小範圍。若主要操作中斷且短時間無法修復，由 owner 決定回滾或維護停機。Rollback 會恢復舊 unrestricted grants；API 不得在這些 grants 下開放。
 
 1. **先由 owner 停用 Data API，確認已停用，再進行任何恢復 unrestricted grants 的操作。** 暫停寫入／共編，確認備份與第一次 forward 的私有 ACL snapshot 尚在，保留事故時間／aggregate 證據。
-2. 先執行 media rollback `20261225000200_storage_media_policies.rollback.sql` 恢復原 lockdown 並移除媒體 helper 依賴，再以 postgres 執行 `20261225000100_hotfix_rls.rollback.sql` 完整交易。rollback 在同一交易中**先明確 DROP 本次命名的 Storage policies**，再移除本次 public policies／關閉 RLS，之後才能移除依賴 helpers 並依 snapshot 還原 ACL。不得先 DROP helper，也不得用 `DROP FUNCTION ... CASCADE` 解依賴。未知依賴應使交易失敗，維持 API 停用並人工審查。保持 Storage private／R2 public 關閉；需要立即鎖回可先執行 storage_media_relock.sql。其他 bucket 設定依原 dump 另行處理。
+2. 若已套 optional00400，API OFF下先審查其 `.rollback.sql`，在core rollback前恢復首次snapshot的publication membership；此操作重新引入DELETE風險，PENDING OWNER RISK ACCEPTANCE。再執行 media rollback `20261225000200_storage_media_policies.rollback.sql` 恢復原 lockdown 並移除媒體 helper 依賴，再以 postgres 執行 `20261225000100_hotfix_rls.rollback.sql` 完整交易。rollback 在同一交易中**先明確 DROP 本次命名的 Storage policies**，再移除本次 public policies／關閉 RLS，之後才能移除依賴 helpers 並依 snapshot 還原 ACL。不得先 DROP helper，也不得用 `DROP FUNCTION ... CASCADE` 解依賴。未知依賴應使交易失敗，維持 API 停用並人工審查。保持 Storage private／R2 public 關閉；需要立即鎖回可先執行 storage_media_relock.sql。其他 bucket 設定依原 dump 另行處理。
 3. App 可留新版；API 停用時仍為維護狀態，不承諾正常 app 功能。若回退 build，只使用 owner 審查版本。沒有 snapshot 不猜 grants，依受控備份／dump 還原。
 4. Aggregate 核對歷史資料。回滾不撤銷已完成的 claim，固定 member id／歷史引用保留。snapshot 清理後不可重跑 rollback；先修正、重跑測試、產生新備份，再重新套 forward。
 5. **完成新一輪 SQL caller-role gate 後才能重新啟用 API**，再跑真實 smoke；不能因 rollback SQL 成功便重開服務。
@@ -161,7 +161,7 @@ Redirect allowlist 的精確建議（待 owner 操作）：
 2. Owner Google 登入：回 `/` 並完成資格檢查，只呈現授權範圍群組／旅程（admin 依既有權限可見全站）；確認歷史資料可讀。朋友用預先指定 email 的 verified Google identity 首次登入：claim 恰好綁原 member UUID、歷史引用不變；再登入不得另建 member 或重綁。對照 [PGlite claim 回歸](../../tests/db/hotfix-rls.test.mjs) 的 `R3-3 confirmed email signup and unverified Google cannot claim; verified identities serialize one binding`（含 CLAIMED／MEMBER_BOUND／ALREADY_BOUND）；單連線測試不能代替實際並行驗收。
 3. 載入照片縮圖、原圖、封面與影片：signed URL 正常、`/api/photos/urls` no-store、沒有 public R2 讀取；他組／unbound 無新簽名。記錄狀態與 TTL，不保存完整 URL／token。
 4. 登出：顯示 Google-only 登入畫面，上一帳號文字／圖片消失、成員／query／媒體／偏好清除、channels 關閉。切換 owner→朋友，再反向切換：只有目前帳號授權資料、沒有切換後新發出的舊 bearer 請求；無權直接 trip URL／跨組 CRUD／媒體簽名均拒絕。admin 不能用作跨組拒絕的反例，須用非 admin 朋友及非其群組旅程。
-5. 保持同帳號 idle 至真實 token 更新，回前景確認 `TOKEN_REFRESHED`、API 改用更新 token，頁面／草稿／媒體快取保留，不閃回 login、不重新 claim。兩個 session 的同組 Realtime 與他組隔離依第 6 步一併驗證。
+5. 保持同帳號 idle 至真實 token 更新，回前景確認 `TOKEN_REFRESHED`、API 改用更新 token，頁面／草稿／媒體快取保留，不閃回 login、不重新 claim。兩個 session 的可見20s refetch／focus與hostile subscriber隔離依第 6 步一併驗證。
 6. 記錄候選 commit/build、Preview alias、選項 A/B、環境名稱、測試時間、匿名化帳號角色、每項 pass/fail、HTTP status／reason code、claim 前後 UUID 相等與 aggregate、token 更新事件／過期時間、清理／移除 Preview allowlist 的時間。HAR／截圖須遮掉 email、bearer、refresh token、URL hash、完整 signed URLs 與真實資料；不把原始認證資料放 repo。
 
 **Release blockers**：Dashboard inspection **DONE**；Real OAuth integration **NOT VERIFIED**。未完成以上驗收前不能宣稱 **service restored**，但此 blocker **不阻擋 Data API 保持 OFF 時部署 hotfix app／套 SQL**。備份／schema／SQL caller-role／媒體 switch-over／Data API owner 決策 gates 繼續適用。Auth account 建立不等於 app 授權；不能為通過驗收放寬 claim／RLS。
@@ -188,3 +188,8 @@ SheetJS 使用固定官方 tarball `https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.2
 | Runtime scopes（程式碼核對） | `signInWithOAuth({ provider: 'google', options: { redirectTo: origin + '/', queryParams: { prompt: 'select_account' } } })`，未指定額外 `scopes`、無 `access_type=offline`；c3c6686、hotfix、Phase 1 三個版本一致 — 程式碼核對 DONE |
 | Localhost JS origin | 建議在 hotfix 驗收後移除（隔離開發不使用正式 OAuth client）。 |
 | Real OAuth login / claim | **NOT VERIFIED** |
+
+
+## B1 API security gate
+
+[API_SECURITY_MATRIX.md](API_SECURITY_MATRIX.md) 是本批完整8-route／8-handler inventory與56 caller-cell unit證據；7僅POST數量。Owner真實smoke須涵蓋invalid／expired token（401）、unbound（403）、cross-group三照片路由（403）、同組與admin成功；Places無群組resource、cross-group bound member可200。全部token經getUser驗證、只用caller-scoped DB；無Supabase service-role。Rate limiter／通用HTTP body cap尚未實作，owner審查配額與用量；不能將欄位上限誤當總流量上限。逐欄production schema仍須按fingerprints差異核對；未假設新uploader欄位。
