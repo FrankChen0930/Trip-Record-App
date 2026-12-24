@@ -12,6 +12,16 @@ Owner 2026-12-24 確認：Supabase Free、PG 17.6、13 public 表、RLS 全關�
 
 **OWNER DECISION 2026-12-25：Data API 目前 DISABLED。** 保持停用部署 app 與 SQL，owner 直接 SQL connection 用 caller roles 驗證後才重新啟用，再做真實 browser／API／Realtime smoke。API 停用時 app 無法完成 member authorization，Google Auth 登入成功不代表資料功能可用。任何恢復 unrestricted grants 的 rollback 都先停用 Data API。
 
+## OAuth flow (as implemented)
+
+瀏覽器 `lib/supabase/client.ts` 使用 supabase-js v2 `createClient` 預設 Auth 選項：**implicit flow**、`detectSessionInUrl: true`、`autoRefreshToken: true`、持久化 session。`features/auth/api.ts` 的 Google OAuth 使用 `redirectTo = window.location.origin + '/'` 與 `prompt=select_account`。Supabase 的 provider callback 完成後導回 app `/`，SDK 從 URL hash 取得 session；app 沒有 `/auth/callback` route，也沒有 `exchangeCodeForSession`，不是 PKCE code exchange。Google client 的 Supabase callback 與 app Redirect URL 是兩個不同位置。
+
+產品為 Google-only：登入 UI 與 API 已移除 Magic Link，使用管理員預先指定信箱的 Google 帳號。首次 session 先執行 verified Google identity claim RPC，再查唯一已綁定 member；未綁定者只顯示「尚未獲得授權」。claim 保留既有 member UUID，不能靠 Auth account 建立或 localStorage 取得授權。
+
+SDK 自動更新 token；同一 user id 的 `TOKEN_REFRESHED` 只更新 session，不清除 query／媒體快取、不重做 claim、不卸載頁面或閃現登入畫面。`SIGNED_OUT` 或 user id 改變時，在通知 React session 前使舊 async generation 失效、清除 signed-media cache、memo 待存佇列、成員 store、React Query cache、Realtime channels，以及 `my_member_id`、`plan-panel-sizes:v1`、`trip_*_dayZero`／`trip_*_photoDay`（包含照片偏好 memory fallback 與 masonry ratio map）。主題偏好不含帳號資料，可保留。Providers／QueryClient 以 user id 分開掛載，舊 mutation 的成功／失敗 callback 只能更新已卸載的 client，不能用樂觀更新 rollback 將舊資料放進新帳號。保護內容資格查詢完成前不渲染；舊請求回傳不能重填媒體快取，取得 API token 的途中換帳號會拒絕送出，已在途的 API fetch 與 memo update 會 abort；舊 memo queue 不在新 session 補送。已送出請求與已簽發 URL 的伺服器效力不會因前端清理撤銷，既有 URL 最長仍可有效 15 分鐘。
+
+本機 event／route／DB tests 不代表真實 OAuth 整合已驗證。Owner Dashboard inspection **DONE**（2026-12-25）；**Real OAuth integration NOT VERIFIED**，阻擋「service restored」，不阻擋 Data API 停用期間套 SQL。設定與 Preview 驗收見 [部署 Auth checklist](HOTFIX_1_0_DEPLOYMENT.md#supabase-auth-設定-checklist重新啟用-api-前的必要-gate)。
+
 ## D1–D11 決策與實作
 
 | 決策 | 本次實作 |
@@ -20,7 +30,7 @@ Owner 2026-12-24 確認：Supabase Free、PG 17.6、13 public 表、RLS 全關�
 | D2 匿名拒絕 | 13 表開 RLS，撤掉 PUBLIC/anon 表、欄位、public function ACL，撤掉 PUBLIC/anon/authenticated sequence ACL；authenticated 表權限重新限縮為 CRUD，移除 TRUNCATE 等旁路。postgres 的全域與 public schema 預設權限也撤掉 PUBLIC/anon；全域 PUBLIC EXECUTE 必須單獨撤掉，單靠 IN SCHEMA 不足。 |
 | D3 未綁定 | 每項政策都要求 active member 或可存取旅程；群組與名冊不能被未綁定帳號讀取。全站 gate 顯示登入畫面，已登入但未授權顯示「尚未獲得授權／請聯絡管理員」，Data API 停用／404／503／網路錯誤顯示「服務維護中，請稍後再試」，其他授權錯誤另顯示授權確認失敗與重試。 |
 | D4 安全綁定 | 登入後自動呼叫無參數 `app_claim_member_by_verified_email()`。只用 Auth 管理的 `auth.identities` 中 `provider=google`、`(identity_data->>'email_verified')::boolean IS TRUE` 的 identity email；完全忽略 `auth.users.email`、`email_confirmed_at`、user metadata、瀏覽器傳入 email、暱稱或 PIN。identity email 與 member email 都 lower/trim，做完整等值比較，必須恰有一個匹配且未綁定的成員。以短暫表鎖序列化 claim，防重複／平行認領。回傳 AUTH_REQUIRED、ALREADY_BOUND、EMAIL_UNVERIFIED、EMAIL_MISMATCH、EMAIL_AMBIGUOUS、MEMBER_BOUND、CLAIMED。原有 2 綁定不重寫。 |
-| D5 PIN 退休 | 移除 PIN claim 與名冊上的本機切換／PIN 新增欄位。身分 store 只在記憶體，由 gate 根據 session 查到的成員設定。沒有信任 my_member_id；舊 key 只在登出時清除。`app_list_members()` 只回傳 id/nickname/real_name/role/user_id/created_at，email 僅本人及 admin，永不回傳 PIN。一般表 SELECT 也排除 pin/email。保留歷史 PIN 值，另排受控清理 migration。 |
+| D5 PIN 退休 | 移除 PIN claim 與名冊上的本機切換／PIN 新增欄位。身分 store 只在記憶體，由 gate 根據 session 查到的成員設定。沒有信任 my_member_id；舊 key 在登出／user id 變更時清除。`app_list_members()` 只回傳 id/nickname/real_name/role/user_id/created_at，email 僅本人及 admin，永不回傳 PIN。一般表 SELECT 也排除 pin/email。保留歷史 PIN 值，另排受控清理 migration。 |
 | D6 禁止升權 | authenticated 只能直接更新 nickname（RLS 限自己，admin 可管理 nickname）；敏感 role/user_id/email/pin 沒有 UPDATE grant。新增、刪除成員與群組／關聯寫入限 admin。`app_admin_update_member(member,new_email,new_role,new_user_id)` 為 admin-only RPC，防新增重複 UID。沒有提供 PIN 修改 RPC。 |
 | D7 旅程隔離 | 所有 8 子表以 trip_id 或 ticket→itinerary→trip 判斷，UPDATE 同時檢查原列與新歸屬。旅程 INSERT/UPDATE 的 group_id 必須在本人群組內或 admin；DELETE 保留群組協作既有能力，尚未實作 spec 的主辦人專屬刪除。`wish_places.found_by` 是成員欄位，因此限制本人／admin，無 owner 的歷史收藏限 admin（不重寫資料）。 |
 | D8 Realtime／封面 | 沿用 authenticated browser client 的 postgres_changes；INSERT/UPDATE 的 SELECT RLS 檢查不等於 DELETE 授權。登出／換帳號清除 query cache、移除 channels。本 hotfix 不改 publication；postcheck 盤點 publication／relreplident，明確標示 trip_members、groups、group_members，建議 owner 另審移除但本次不執行。Owner 接受 hotfix 殘留 DELETE PK／時間 metadata，Phase 1 改伺服器授權過濾的 broadcast。獨立 Storage 草稿使用 covers/<trip UUID>/<random>.ext；INSERT 驗 trip access，Storage 設 owner；UPDATE 原／新位置和 DELETE 需 admin 或 trip access 且物件 owner=auth.uid()。legacy 無 trip path 僅 admin 可破壞性寫入；restrictive guards 約束既有寬鬆寫入政策。Storage 讀取已改短效簽名；owner 已關閉 public，詳見 D10。 |
@@ -47,7 +57,7 @@ Presign 不接收自訂 key，由伺服器在已授權 trip prefix 生成 UUID k
 ## 必須由 schema dump 核對的假設
 
 1. 13 張 public 表、UUID id、單一 group_id、各子表 trip_id、票券 itinerary_id；wish_places 的 found_by FK、照片沒有 uploader；所有實際 column/constraint/index/trigger/default 和推定 baseline 是否相符。
-2. trip_members 有 role/user_id/email/pin、nickname/real_name/created_at；email 唯一索引、UID 重複及 admin 綁定現況；Auth 管理的 auth.identities 需存在可信 Google identity，`(identity_data->>'email_verified')::boolean IS TRUE`；provider identity email 與 member email 用 lower/trim 匹配。不能以 auth.users email／confirmed timestamp 或 raw_user_meta_data 代替。確認 Auth providers、Confirm Email、email-change confirmations 與是否真正需要 email/password；Google-only 建議停用 email/password signup。全域禁止 signup 另會擋首次 Google 建帳，不能混淆。
+2. trip_members 有 role/user_id/email/pin、nickname/real_name/created_at；email 唯一索引、UID 重複及 admin 綁定現況；Auth 管理的 auth.identities 需存在可信 Google identity，`(identity_data->>'email_verified')::boolean IS TRUE`；provider identity email 與 member email 用 lower/trim 匹配。不能以 auth.users email／confirmed timestamp 或 raw_user_meta_data 代替。確認 Auth providers、Confirm Email、email-change confirmations 與是否真正需要 email/password；Google-only，owner 已確認 Email provider 停用。全域禁止 signup 另會擋首次 Google 建帳，不能混淆。
 3. 本次管理角色為 postgres，沒有其他繼承角色／BYPASSRLS／高權限 exposed schema／未盤點 RPC/view/trigger；需核對所有 owner 的 default ACL。程式只調整 postgres 的 future defaults，其他建立者需個別審查。
 4. 既有 public 函式／extension defaults（如 uuid_generate_v4）在撤掉 PUBLIC EXECUTE 後是否仍允許 authenticated 的合法 INSERT；有需要只對經審查的無害函式補最小 grant。不能批次 grant 全部 function。
 5. public table RLS 原本全關；ACL snapshot 在第一次 forward 前產生且只有 postgres 可讀寫。migration 不帶任何正式資料。

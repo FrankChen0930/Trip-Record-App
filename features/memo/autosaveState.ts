@@ -6,11 +6,14 @@ import type { TripMemo } from '@/lib/types';
 // 佇列跟著 QueryClient 保留，跨頁卸載後重新掛載也不會讓同一筆寫入交錯。
 const queues = new WeakMap<QueryClient, Map<string | undefined, ReturnType<typeof makeQueue>>>();
 function makeQueue() {
+  const controller = new AbortController();
+  const queue = createAutosaveQueue<Partial<TripMemo>>(async (id, updates) => {
+    const { error } = await memoApi.update(id, updates, controller.signal);
+    if (error) throw error;
+  });
   return {
-    ...createAutosaveQueue<Partial<TripMemo>>(async (id, updates) => {
-      const { error } = await memoApi.update(id, updates);
-      if (error) throw error;
-    }),
+    ...queue,
+    dispose() { controller.abort(); queue.dispose(); },
     revisions: new Map<string, number>(),
     reportedErrors: new WeakSet<Error>(),
   };
@@ -23,3 +26,10 @@ export function getMemoAutosaveQueue(client: QueryClient, tripId: string | undef
   return queue;
 }
 
+export function clearMemoAutosaveQueues(client: QueryClient) {
+  for (const queue of queues.get(client)?.values() ?? []) {
+    queue.revisions.clear();
+    queue.dispose();
+  }
+  queues.delete(client);
+}

@@ -4,7 +4,8 @@ import { seed, id, type Row } from './seed';
 export { expect, id };
 export const png = readFileSync('tests/e2e/fixtures/photo.png');
 export type Write = { table: string; method: string; body: unknown; query: string };
-export const test = base.extend<{ mock: { writes: Write[]; blocked: string[]; tables: Record<string, Row[]> }; member: number | null; rpcAvailable: boolean }>({
+type AuthRequest = { url: string; authorization: string | undefined };
+export const test = base.extend<{ mock: { writes: Write[]; blocked: string[]; tables: Record<string, Row[]>; requests: AuthRequest[]; changeSession: (member: number | null, event?: 'SIGNED_IN' | 'TOKEN_REFRESHED') => Promise<void> }; member: number | null; rpcAvailable: boolean }>({
   member: [22, { option: true }],
   rpcAvailable: [true, { option: true }],
   mock: [async ({ page, context, member, rpcAvailable, baseURL }, use) => {
@@ -21,18 +22,18 @@ export const test = base.extend<{ mock: { writes: Write[]; blocked: string[]; ta
     let signedSequence = 0;
     let next = 1000;
     // Synthetic auth session, no PIN/local identity. 99 represents signed-in unbound.
-    const userId = member === null ? null : id(member === 20 ? 1 : member === 21 ? 2 : member);
+    let userId = member === null ? null : id(member === 20 ? 1 : member === 21 ? 2 : member);
     for (const m of tables.trip_members) if (m.id === id(22) || m.id === id(23)) m.user_id = m.id;
-    const user = { id: userId, email: 'session@example.test', aud: 'authenticated', role: 'authenticated', user_metadata: {}, app_metadata: { provider: 'google' } };
-    const token = `mock-session-${member}`;
-    const session = { access_token: token, refresh_token: 'synthetic-refresh', token_type: 'bearer', expires_at: Math.floor(Date.now()/1000)+3600, expires_in: 3600, user };
+    let user = { id: userId, email: 'session@example.test', aud: 'authenticated', role: 'authenticated', user_metadata: {}, app_metadata: { provider: 'google' } };
+    let token = `mock-session-${member}`;
+    let session = { access_token: token, refresh_token: 'synthetic-refresh', token_type: 'bearer', expires_at: Math.floor(Date.now()/1000)+3600, expires_in: 3600, user };
     await context.addInitScript(({ session, signedIn }) => {
       localStorage.removeItem('my_member_id');
       if (signedIn) localStorage.setItem('sb-127-auth-token', JSON.stringify(session));
       else localStorage.removeItem('sb-127-auth-token');
     }, { session, signedIn: member !== null });
-    const me = tables.trip_members.find(m => m.user_id === userId);
-    const myGroups = tables.group_members.filter(g => g.member_id === me?.id).map(g => g.group_id);
+    let me = tables.trip_members.find(m => m.user_id === userId);
+    let myGroups = tables.group_members.filter(g => g.member_id === me?.id).map(g => g.group_id);
     const canTrip = (tripId: unknown) => !!me && tables.trips.some(t => t.id === tripId && (me.role === 'admin' || myGroups.includes(t.group_id)));
     const canRead = (table: string, row: Row): boolean => {
       if (!me) return false;
@@ -42,6 +43,22 @@ export const test = base.extend<{ mock: { writes: Write[]; blocked: string[]; ta
       if (table === 'wish_places') return me.role === 'admin' || row.found_by === me.id;
       if (table === 'trip_member_ticket_status') return canTrip(tables.trip_itinerary.find(i => i.id === row.itinerary_id)?.trip_id);
       return canTrip(row.trip_id);
+    };
+    const requests: AuthRequest[] = [];
+    const changeSession = async (nextMember: number | null, event: 'SIGNED_IN' | 'TOKEN_REFRESHED' = 'SIGNED_IN') => {
+      userId = nextMember === null ? null : id(nextMember === 20 ? 1 : nextMember === 21 ? 2 : nextMember);
+      token = `mock-session-${nextMember}${event === 'TOKEN_REFRESHED' ? '-refreshed' : ''}`;
+      user = { ...user, id: userId, email: event === 'TOKEN_REFRESHED' ? 'refreshed@example.test' : 'session@example.test' };
+      session = { ...session, user, access_token: token };
+      me = tables.trip_members.find(m => m.user_id === userId);
+      myGroups = tables.group_members.filter(g => g.member_id === me?.id).map(g => g.group_id);
+      await page.evaluate(({ session, event, signedIn }) => {
+        if (signedIn) localStorage.setItem('sb-127-auth-token', JSON.stringify(session));
+        else localStorage.removeItem('sb-127-auth-token');
+        const channel = new BroadcastChannel('sb-127-auth-token');
+        channel.postMessage({ event: signedIn ? event : 'SIGNED_OUT', session: signedIn ? session : null });
+        channel.close();
+      }, { session, event, signedIn: nextMember !== null });
     };
     // Next 16.5 uses loopback HMR for its React debug channel; closing it stalls hydration.
     await context.routeWebSocket('**/*', ws => {
@@ -54,6 +71,7 @@ export const test = base.extend<{ mock: { writes: Write[]; blocked: string[]; ta
     // Context guard covers popups; explicit page guard covers every page request.
     const handler: Parameters<typeof page.route>[1] = async route => {
       const req = route.request(), url = new URL(req.url());
+      requests.push({ url: req.url(), authorization: req.headers().authorization });
       if (!['127.0.0.1', 'localhost'].includes(url.hostname)) { blocked.push(req.url()); await route.abort('blockedbyclient'); return; }
       const json = (data: unknown, status = 200, headers = {}) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(data), headers });
       if (url.pathname.startsWith('/api/') && (req.headers().authorization !== `Bearer ${token}` || !me)) { await json({ error: 'MEMBER_REQUIRED' }, 403); return; }
@@ -81,6 +99,7 @@ export const test = base.extend<{ mock: { writes: Write[]; blocked: string[]; ta
       if (url.pathname.startsWith('/api/places/')) { await json({ results: [], weekdayDescriptions: [] }); return; }
       if (url.pathname.startsWith('/mock-put/')) { writes.push({ table: 'object', method: req.method(), body: { bytes: req.postDataBuffer()?.length, contentType: req.headers()['content-type'] }, query: '' }); await route.fulfill({ status: 200 }); return; }
       if (url.pathname.startsWith('/mock-media/') || url.pathname.startsWith('/storage/v1/mock-media/')) { await route.fulfill({ contentType: 'image/png', body: png }); return; }
+      if (url.pathname === '/auth/v1/logout') { await route.fulfill({ status: 204 }); return; }
       if (url.pathname.startsWith('/auth/v1/')) { await json(userId ? user : { user: null, session: null }); return; }
       if (url.pathname.startsWith('/storage/v1/')) {
         if (url.pathname.startsWith('/storage/v1/object/sign/')) {
@@ -155,6 +174,6 @@ export const test = base.extend<{ mock: { writes: Write[]; blocked: string[]; ta
     };
     await context.route('**/*', handler);
     await page.route('**/*', handler);
-    await use({ writes, blocked, tables });
+    await use({ writes, blocked, tables, requests, changeSession });
   }, { auto: true }],
 });

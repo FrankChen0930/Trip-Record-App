@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
-import { Button, Card, Input } from '@/components/ui';
+import { Button, Card } from '@/components/ui';
 import { useToast } from '@/components/Toast';
 import { useSession } from '@/features/auth/hooks/useSession';
 import { authApi } from '@/features/auth/api';
@@ -12,14 +12,10 @@ import styles from '@/app/login/login.module.css';
 export default function LoginScreen() {
   const { session, loading } = useSession();
   const { toast } = useToast();
-  const [email, setEmail] = useState('');
-  const [sent, setSent] = useState(false);
-  const [sending, setSending] = useState(false);
-  const [emailExpanded, setEmailExpanded] = useState(false);
   const [redirecting, setRedirecting] = useState(false);
 
   const handleGoogleSignIn = async () => {
-    if (redirecting || sending) return;
+    if (redirecting) return;
     setRedirecting(true);
     try {
       const { error } = await authApi.signInWithGoogle();
@@ -28,23 +24,6 @@ export default function LoginScreen() {
     } catch (error) {
       toast(authErrorMessage(error), 'error');
       setRedirecting(false);
-    }
-  };
-
-  const handleSend = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (redirecting || sending) return;
-    if (!email.trim()) { toast('請輸入 Email', 'warning'); return; }
-    setSending(true);
-    try {
-      const { error } = await authApi.sendMagicLink(email.trim());
-      if (error) throw error;
-      setSent(true);
-      toast('登入連結已寄出，請查收信箱', 'success');
-    } catch (error) {
-      toast(authErrorMessage(error), 'error');
-    } finally {
-      setSending(false);
     }
   };
 
@@ -58,7 +37,7 @@ export default function LoginScreen() {
     <div style={{ background: 'transparent', minHeight: '100vh' }} className="flex flex-col items-center justify-center p-6">
       <div className="w-full max-w-sm">
         <h1 style={{ color: 'var(--color-ink)' }} className="text-2xl font-black mb-1 text-center">Trip Record</h1>
-        <p style={{ color: 'var(--color-ink-muted)' }} className="text-xs text-center mb-8">使用 Google 帳號登入，或選擇 Email 登入連結</p>
+        <p style={{ color: 'var(--color-ink-muted)' }} className="text-xs text-center mb-8">使用管理員預先指定信箱的 Google 帳號登入</p>
 
         <Card>
           {loading ? (
@@ -72,17 +51,10 @@ export default function LoginScreen() {
               <Link href="/"><Button style={{ width: '100%' }}>進入首頁</Button></Link>
               <Button variant="secondary" style={{ width: '100%' }} onClick={handleSignOut}>登出</Button>
             </div>
-          ) : sent ? (
-            <div className="text-center py-2">
-              <p style={{ color: 'var(--color-ink)' }} className="font-bold text-sm mb-2">信件已寄出 📮</p>
-              <p style={{ color: 'var(--color-ink-muted)' }} className="text-xs leading-relaxed">
-                請到 <span className="font-bold break-all">{email}</span> 收信，點擊連結即可登入。
-              </p>
-              <button onClick={() => setSent(false)} style={{ color: 'var(--color-primary-strong)' }} className="text-xs underline mt-4">用其他 email</button>
-            </div>
           ) : (
             <div className="flex flex-col gap-4">
-              <button type="button" onClick={handleGoogleSignIn} disabled={redirecting || sending}
+              <button type="button" onClick={handleGoogleSignIn} disabled={redirecting}
+                aria-label={redirecting ? '正在前往 Google…' : '使用 Google 帳號登入'}
                 aria-busy={redirecting}
                 className={`${styles.googleButton} flex min-h-11 w-full items-center justify-center gap-2.5 rounded-full px-3 py-2.5 text-sm font-medium hover:opacity-90 disabled:opacity-60 disabled:cursor-wait focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-primary)]`}>
                 <svg aria-hidden="true" focusable="false" viewBox="0 0 48 48" className="h-5 w-5 shrink-0">
@@ -93,25 +65,6 @@ export default function LoginScreen() {
                 </svg>
                 <span role="status">{redirecting ? '正在前往 Google…' : '使用 Google 帳號登入'}</span>
               </button>
-              <div className="flex items-center gap-3 text-xs text-[var(--color-ink-muted)]">
-                <span className="h-px flex-1 bg-[var(--color-border-strong)]" />或<span className="h-px flex-1 bg-[var(--color-border-strong)]" />
-              </div>
-              <button type="button" aria-expanded={emailExpanded} aria-controls="email-login-form"
-                disabled={redirecting || sending} onClick={() => setEmailExpanded(!emailExpanded)}
-                className="min-h-11 text-sm underline underline-offset-4 text-[var(--color-primary-strong)] disabled:opacity-60 rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-primary)]">
-                用 Email 登入連結
-              </button>
-              {emailExpanded && (
-                <form id="email-login-form" onSubmit={handleSend} className="flex flex-col gap-4">
-                  <label htmlFor="login-email" className="text-xs text-[var(--color-ink-muted)]">Email</label>
-                  <Input id="login-email" name="email" type="email" autoComplete="email" required
-                    value={email} disabled={redirecting || sending}
-                    onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" autoFocus />
-                  <Button type="submit" variant="secondary" disabled={sending || redirecting} style={{ width: '100%' }}>
-                    {sending ? '寄送中…' : '寄送登入連結'}
-                  </Button>
-                </form>
-              )}
             </div>
           )}
         </Card>

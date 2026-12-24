@@ -11,6 +11,7 @@ export function createAutosaveQueue<T extends object>(
     running?: Promise<void>;
     ready: boolean;
   };
+  let disposed = false;
   const entries = new Map<string, Entry>();
 
   function start(id: string, entry: Entry): Promise<void> | undefined {
@@ -21,7 +22,7 @@ export function createAutosaveQueue<T extends object>(
     entry.waiters = [];
     entry.ready = false;
     // 延到微任務開始，確保同步完成或拋錯的 writer 也有 running 狀態。
-    entry.running = Promise.resolve().then(() => write(id, updates)).then(
+    entry.running = Promise.resolve().then(() => { if (!disposed) return write(id, updates); }).then(
       () => { waiters.forEach(({ resolve }) => resolve()); },
       (cause: unknown) => {
         const error = cause instanceof Error ? cause : new Error('備忘錄儲存失敗', { cause });
@@ -49,7 +50,18 @@ export function createAutosaveQueue<T extends object>(
   }
 
   return {
+    dispose() {
+      disposed = true;
+      for (const entry of entries.values()) {
+        clearTimeout(entry.timer);
+        entry.pending = undefined;
+        entry.waiters.forEach(({ resolve }) => resolve());
+        entry.waiters = [];
+      }
+      entries.clear();
+    },
     enqueue(id: string, updates: T, immediate = false): Promise<void> {
+      if (disposed) return Promise.resolve();
       const entry = entries.get(id) ?? { waiters: [], ready: false };
       entries.set(id, entry);
       entry.pending = { ...entry.pending, ...updates };

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, Fragment } from 'react';
 import { usePathname } from 'next/navigation';
 import { useQueryClient } from '@tanstack/react-query';
 import { useSession } from './hooks/useSession';
@@ -9,18 +9,32 @@ import { supabase } from '@/lib/supabase/client';
 import { useSessionStore } from '@/stores/session';
 import type { Member } from '@/lib/types';
 import { authorizationFailure } from './authorizationFailure';
+import { resetSessionState, sessionGeneration } from './sessionBoundary';
+import { clearMemoAutosaveQueues } from '@/features/memo/autosaveState';
 import LoginScreen from './components/LoginScreen';
 
 export function AuthBridge({ children }: { children: React.ReactNode }) {
-  const { session, loading } = useSession();
   const pathname = usePathname();
   const queryClient = useQueryClient();
+  const reset = useCallback(() => {
+    let storage: Storage | undefined;
+    try { storage = window.localStorage; } catch { /* Storage can be disabled. */ }
+    resetSessionState(storage);
+    clearMemoAutosaveQueues(queryClient);
+    useSessionStore.getState().setMember(null);
+    void queryClient.cancelQueries();
+    queryClient.clear();
+    void supabase.removeAllChannels();
+  }, [queryClient]);
+  const { session, loading } = useSession(reset);
   const [result, setResult] = useState<{ user: string; member: Member | null; failure: 'maintenance' | 'failed' | null } | null>(null);
   const [retry, setRetry] = useState(0);
   const userId = session?.user.id;
   const currentMember = useSessionStore(state => state.member);
   useEffect(() => {
     let cancelled = false;
+    const generation = sessionGeneration();
+    const stale = () => cancelled || generation !== sessionGeneration();
     useSessionStore.getState().setMember(null);
     void queryClient.cancelQueries();
     queryClient.clear();
@@ -28,18 +42,19 @@ export function AuthBridge({ children }: { children: React.ReactNode }) {
     if (userId) void (async () => {
       try {
         const claim = await authApi.claimVerifiedEmail();
+        if (stale()) return;
         // Pre-RLS deployment: missing RPC is allowed ONLY for existing user_id bindings.
         if (claim.error && claim.error.code !== 'PGRST202') throw { ...claim.error, status: claim.status };
         const { data, error, status } = await supabase.from('trip_members')
           .select('id,nickname,real_name,role,user_id,created_at').eq('user_id', userId).limit(2);
         if (error) throw { ...error, status };
         const member = data?.length === 1 ? data[0] as Member : null;
-        if (!cancelled) {
+        if (!stale()) {
           useSessionStore.getState().setMember(member);
           setResult({ user: userId, member, failure: null });
         }
       } catch (error) {
-        if (!cancelled) setResult({ user: userId, member: null, failure: authorizationFailure(error) });
+        if (!stale()) setResult({ user: userId, member: null, failure: authorizationFailure(error) });
       }
     })();
     return () => { cancelled = true; };
@@ -57,5 +72,5 @@ export function AuthBridge({ children }: { children: React.ReactNode }) {
   </div>;
   if (currentMember?.user_id !== userId || currentMember?.id !== result.member.id)
     return <p role="status" className="p-8">確認成員資格中…</p>;
-  return children;
+  return <Fragment key={userId}>{children}</Fragment>;
 }

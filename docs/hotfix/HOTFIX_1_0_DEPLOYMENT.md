@@ -58,7 +58,7 @@ SQL 上線前可由 owner SQL Editor 對指定 id 做參數化 UPDATE email；�
 
 Vercel env gate：owner 在受控 console 確認 `R2_ACCOUNT_ID`、`R2_ACCESS_KEY_ID`、`R2_SECRET_ACCESS_KEY` 存在，`R2_BUCKET` 指向 trip-photos，server credentials 至少具 GetObject（另保留既有 PutObject／DeleteObject），GET/PUT CORS 對 app 正確。不得列出 secret 值。`NEXT_PUBLIC_R2_PUBLIC_URL` optional／unused，不再 productionRequired；不重開 r2.dev／custom domain。
 
-先在隔離 staging schema／Vercel preview 驗證同一 build 的 OAuth、RPC／RLS、兩種群組、NULL group admin、合法 CRUD、歷史資料、8 個 API bearer、封面與 Realtime。production 不供自動測試連線。完成下方 Auth 設定 checklist；正式環境 Data API 維持 DISABLED，暫停共編，owner 再部署相同 build。
+依下方 Preview OAuth acceptance plan 由 owner 選 A（獨立 staging project）或 B（SQL／Data API 決策完成後使用 production）。獨立 schema 不能隔離 Supabase Auth。production 不供自動測試連線；Dashboard inspection 已完成，Real OAuth integration 尚未驗證，但不阻擋正式 Data API 維持 DISABLED 時先部署 app／套 SQL。暫停共編，owner 部署候選 build。
 
 app 仍先於 SQL，避免舊 build 的無 bearer server client／名冊 `select('*')` 與新 ACL 不相容。**停用 Data API 時，Auth 的 Google 登入可能成功，但 app 無法查詢成員／旅程，server authorization 也無法正常運作。這是維護狀態，不能拿此時的瀏覽器結果當功能驗收。** 缺少 RPC 的 PGRST202 才有安全 fallback；API-disabled／404／503／網路錯誤顯示「服務維護中，請稍後再試」，不會被視為缺少 RPC；其他授權錯誤另顯示。
 
@@ -99,11 +99,11 @@ postcheck 另盤點 `supabase_realtime` publication 與 `relreplident`。本 hot
 
 ## 6 — Owner 重新啟用 Data API，再逐人真實 smoke
 
-只有備份／schema／Auth checklist、SQL postcheck 與 caller-role gate 全通過後，才由 owner 手動重新啟用 Data API。記錄啟用時間，讓已停在授權錯誤畫面的 session 重試或重新載入。以下要走真實 browser、PostgREST／RPC、server API、Storage／R2 與 Realtime；本機 mock 或 SQL role test 不取代此步。任何失敗先保持／恢復 Data API 停用並排查。
+只有備份／schema、Auth Dashboard inspection 與精確 Redirect URL 準備、SQL postcheck 與 caller-role gate 通過後，才由 owner 決定是否為受控驗收手動重新啟用 Data API。這個啟用決策不代表 service restored；Real OAuth integration 仍是 NOT VERIFIED，必須在這個驗收窗口完成下方真實測試，通過後才能宣稱恢復服務。記錄啟用時間，讓已停在授權錯誤畫面的 session 重試或重新載入。以下要走真實 browser、PostgREST／RPC、server API、Storage／R2 與 Realtime；本機 mock 或 SQL role test 不取代此步。任何失敗先保持／恢復 Data API 停用並排查。
 
 | 操作者／路徑 | 人工 smoke 必驗 |
 |---|---|
-| 無痕匿名 | 所有 app route 顯示登入；直接 REST/RPC／7 API 拒絕，不能以偽造 Origin 開權。 |
+| 無痕匿名 | 所有 app route 顯示登入；直接 REST/RPC／8 API 拒絕，不能以偽造 Origin 開權。 |
 | 新的非受邀 Google 帳號 | 顯示尚未授權；13 表無可見資料；places quota 路由 403；PIN／localStorage 無法認領。 |
 | 原兩個綁定帳號 | 不需重新認領；各自群組清單、直接 URL、同組 CRUD、票券／費用／memo／journal／photo 全測。 |
 | 三個待綁定朋友，各自實測 | Google identity email_verified=true、identity email 正好匹配一列才自動 claim；舊 member id 不變、歷史費用／票券仍在、正確群組可見、他組不可見。沒有預填 email 者應拒絕。 |
@@ -126,20 +126,65 @@ postcheck 另盤點 `supabase_realtime` publication 與 `relreplident`。本 hot
 
 ## Supabase Auth 設定 checklist（重新啟用 API 前的必要 gate）
 
-Owner 在 Dashboard 私下檢查並記錄通過／未通過，不記錄 secret 或實際 email：
+以下 **DONE（dashboard inspection）** 是 owner 於 2026-12-25 查看 production Supabase Auth 的回報；本工作沒有連線或修改 Dashboard，也不是登入成功的證據。
 
-- Google provider 已啟用；只保留真正需要的 providers。核對 site URL、preview／production 精確 redirect allowlist，移除廣泛 redirect。
-- 明確決定 email/password 是否有產品需求。**目前 Google-only，建議停用 email/password signup／不需要的 Email provider 登入方式**，避免多出未受審查的註冊途徑。不要把「停用 email/password signup」和全域「Allow new users to sign up」混為一談；全域 signup 關閉也會阻止新朋友首次 Google OAuth 建帳，除非先有受控預建帳號流程。
-- 若仍需要 email/password，啟用並真實驗證 Confirm Email、禁止未經 mailbox 驗證的 auto-confirm，核對 signup 與 email-change confirmations／secure email change；核對帳號連結與 Google identity 的影響。任何 email/password 帳號僅憑 confirmed timestamp 仍不得 claim。
-- 在 staging 驗證可信 `auth.identities` 的 Google `(identity_data->>'email_verified')::boolean IS TRUE`、Google identity email 與預設 member email lower/trim 完整匹配；缺 provider、false／缺值、email 缺漏或歧義均拒絕；認領完全忽略 `auth.users.email`／confirmed timestamp／user metadata。不可用 user-editable `raw_user_meta_data.email_verified` 替代。
-- 允許建立 Auth account 不等於 app 授權；陌生 Google 帳號必須保持 unbound。若無法核對上述 provider／verification 保證，維持 API 停用並改由 owner 受控綁定，不放寬 claim／RLS。
+| 檢查 | 狀態／owner 回報 |
+|---|---|
+| 產品決定 | DONE — Google-only |
+| Allow new users to sign up | DONE — ENABLED；讓新朋友可首次 Google 建 Auth account，仍須 member claim 才授權 |
+| Manual linking／anonymous sign-ins | DONE — 皆 DISABLED |
+| Confirm email | DONE — ENABLED；不取代 verified Google identity 的 claim 條件 |
+| Providers | DONE — Google ENABLED；Email、Phone 與其他 providers DISABLED |
+| Google client／callback | DONE — client id／secret 已配置，callback 已配置；不記錄值 |
+| Google verification options | DONE — Skip nonce checks DISABLED；Allow users without email DISABLED |
+| Site URL | DONE — `https://trip-record-app.vercel.app` |
+| Redirect URLs 現況 | DONE — `https://trip-record-app.vercel.app/`、`http://localhost:3000`、`https://trip-record-app.vercel.app`、`http://localhost:3000/**`；尚無 Vercel Preview URL |
+| Real OAuth integration | **NOT VERIFIED** — 以下實際 browser／JWT／PostgREST／claim／媒體驗收尚未執行 |
+
+Redirect allowlist 的精確建議（待 owner 操作）：
+
+- **KEEP** `https://trip-record-app.vercel.app/`：精確符合 Google `redirectTo = origin + '/'`。
+- **REMOVE** `http://localhost:3000` 與 `http://localhost:3000/**`：隔離 dev 永遠不使用 production Auth；本機合成測試不能使用這些 production allowlist。
+- **REMOVE** `https://trip-record-app.vercel.app`：**僅在 hotfix app 已正式部署、確認 Google-only UI／API 生效後移除**。已讀取 `git show c3c6686:features/auth/api.ts`：目前 production build 的 Google `redirectTo` 為 `window.location.origin + '/'`，但 `sendMagicLink` 的 `emailRedirectTo` 是沒有尾斜線的 `window.location.origin`。因此不能在仍部署 c3c6686 時提早移除無尾斜線項目；新版上線後此 retired Magic Link 才不再使用它。Email provider 現已停用不改變這個部署時序。
+- **NEVER** 新增 `*.vercel.app` 或其他廣泛 wildcard。
+- **PREVIEW**：從 Vercel dashboard 複製一個確切 branch alias，確認後加尾斜線，暫時加入 `https://<project>-git-<branch>-<scope>.vercel.app/`。這只是格式，不能原樣貼 placeholder、猜測 URL 或加入 wildcard；驗收完成後移除該確切項目。若走選項 A，加入 staging Supabase 的 allowlist；選項 B 才暫加 production Auth。
+
+### Preview OAuth acceptance plan — owner 選 A 或 B（尚未選擇／執行）
+
+**A — 隔離 staging Supabase project（free tier）**：新建 cloud resource 是 owner 決定；本工作不建立。只放 synthetic data／測試成員與 staging SQL，套 hotfix app／SQL／Storage policies；須將該 staging project's Supabase Auth callback 加入 Google OAuth client，配置 Preview-scoped Supabase／server／媒體環境變數與確切 Preview redirect。不可把 production secrets／資料複製到 synthetic staging。此選項可先驗證整合，但正式恢復仍須 production smoke。
+
+**B — Preview 使用 production Auth／DB**：只在 **hotfix SQL 已套用、SQL postcheck／caller-role gate 通過，而且第 6 步 Data API 決策與啟用條件已滿足後** 執行。使用 owner 與一位朋友的帳號，不將正式憑證或資料交給自動測試。Owner 控制短暫啟 API；失敗立即維持／恢復停用。不在 unrestricted 舊 DB 上跑 Preview OAuth smoke。
+
+兩個選項均使用同一候選 build、確切 Preview alias／redirect，逐項記錄：
+
+1. 無痕首次登入未受邀的新 Google 帳號：回 `/`、顯示未授權，13 表／旅程／媒體不可見，不能靠改 localStorage 認領。以同源請求測八 routes：`/api/photos/urls`、`/api/photos/presign`、`/api/photos/object`（DELETE）、`/api/places/search`、`nearby`、`details`、`hours`、`import-list`；無 bearer 401、有效但 unbound bearer 403，不產生新簽名／上傳／外部 Places 呼叫。
+2. Owner Google 登入：回 `/` 並完成資格檢查，只呈現授權範圍群組／旅程（admin 依既有權限可見全站）；確認歷史資料可讀。朋友用預先指定 email 的 verified Google identity 首次登入：claim 恰好綁原 member UUID、歷史引用不變；再登入不得另建 member 或重綁。對照 [PGlite claim 回歸](../../tests/db/hotfix-rls.test.mjs) 的 `R3-3 confirmed email signup and unverified Google cannot claim; verified identities serialize one binding`（含 CLAIMED／MEMBER_BOUND／ALREADY_BOUND）；單連線測試不能代替實際並行驗收。
+3. 載入照片縮圖、原圖、封面與影片：signed URL 正常、`/api/photos/urls` no-store、沒有 public R2 讀取；他組／unbound 無新簽名。記錄狀態與 TTL，不保存完整 URL／token。
+4. 登出：顯示 Google-only 登入畫面，上一帳號文字／圖片消失、成員／query／媒體／偏好清除、channels 關閉。切換 owner→朋友，再反向切換：只有目前帳號授權資料、沒有切換後新發出的舊 bearer 請求；無權直接 trip URL／跨組 CRUD／媒體簽名均拒絕。admin 不能用作跨組拒絕的反例，須用非 admin 朋友及非其群組旅程。
+5. 保持同帳號 idle 至真實 token 更新，回前景確認 `TOKEN_REFRESHED`、API 改用更新 token，頁面／草稿／媒體快取保留，不閃回 login、不重新 claim。兩個 session 的同組 Realtime 與他組隔離依第 6 步一併驗證。
+6. 記錄候選 commit/build、Preview alias、選項 A/B、環境名稱、測試時間、匿名化帳號角色、每項 pass/fail、HTTP status／reason code、claim 前後 UUID 相等與 aggregate、token 更新事件／過期時間、清理／移除 Preview allowlist 的時間。HAR／截圖須遮掉 email、bearer、refresh token、URL hash、完整 signed URLs 與真實資料；不把原始認證資料放 repo。
+
+**Release blockers**：Dashboard inspection **DONE**；Real OAuth integration **NOT VERIFIED**。未完成以上驗收前不能宣稱 **service restored**，但此 blocker **不阻擋 Data API 保持 OFF 時部署 hotfix app／套 SQL**。備份／schema／SQL caller-role／媒體 switch-over／Data API owner 決策 gates 繼續適用。Auth account 建立不等於 app 授權；不能為通過驗收放寬 claim／RLS。
 
 正式 Auth、Google provider、R2 CORS、Vercel 環境與供應者配額由 owner 操作，本工作未修改。
 
 ## 相依套件部署注意（Hotfix 1.0 dependency batch）
 
-Next／eslint-config-next 從 16.1.6 升至 **16.5.3**，屬 minor upgrade。先建立 **Vercel Preview**，smoke-test 登入、旅程頁、行程／試算表預覽、相簿與 server API 權限，再由 owner 決定正式部署。本機 mock／隔離 build 不等同供應者環境驗證。
+Next／eslint-config-next 從 16.1.6 升至 **16.5.3**，屬 minor upgrade。建立 **Vercel Preview** 後依上方 A/B 計畫驗證登入、旅程頁、行程／試算表預覽、相簿與 server API 權限。選 A 可先在獨立 staging project 驗收；選 B 則先在 production Data API OFF 下部署 hotfix app／套 SQL，通過第 6 步決策後才做 Preview OAuth smoke。Owner 依證據決定恢復服務；本機 mock／隔離 build 不等同供應者環境驗證。
 
 SheetJS 使用固定官方 tarball `https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz`；Vercel 冷安裝必須能從 **cdn.sheetjs.com** 下載，其他套件使用 registry.npmjs.org。package-lock.json 的 SHA-512 integrity 固定內容（已核對與 Phase 1 lock 相同），請連同 package.json 提交／部署並保留 lock，不要改成浮動 latest URL 或退回有已知公告的 registry 0.18.5。
 
 本機隔離 build 僅在 throwaway snapshot 選用 webpack，因 Turbopack 拒絕 snapshot root 外的 node_modules symlink；repository `next.config.ts` 及 `build: next build` 不變，Vercel Preview 仍需驗證實際預設建置。
+
+### Google Cloud OAuth（Owner 2026-12-25 Dashboard 盤點）
+
+| 項目 | 狀態 |
+|---|---|
+| Project / Client | `trip-app` / `Trip-Record`（Web application）— DONE |
+| Audience / Publishing status | External / **Testing** |
+| Test users | **0 — RELEASE BLOCKER**：Testing 狀態下只有列入 Test users 的 Google 帳號能完成登入。Owner 需在 Google Auth Platform → Audience → Test users 加入自己與要使用 APP 的朋友帳號（上限 100）。基本 scopes 不需要發布或驗證；暫不發布。 |
+| Client ID 與 Supabase 一致、Callback 一致、JS origins | DONE |
+| Scopes（Data Access） | `openid`、`userinfo.email`、`userinfo.profile` — DONE |
+| Runtime scopes（程式碼核對） | `signInWithOAuth({ provider: 'google', options: { redirectTo: origin + '/', queryParams: { prompt: 'select_account' } } })`，未指定額外 `scopes`、無 `access_type=offline`；c3c6686、hotfix、Phase 1 三個版本一致 — 程式碼核對 DONE |
+| Localhost JS origin | 建議在 hotfix 驗收後移除（隔離開發不使用正式 OAuth client）。 |
+| Real OAuth login / claim | **NOT VERIFIED** |

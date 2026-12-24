@@ -6,6 +6,39 @@
 
 **Owner release decision：Data API 目前 DISABLED。維持停用並部署 app／套 SQL → owner 直接 SQL session 以 caller roles 驗證 → owner 重新啟用 Data API → browser／API／Realtime smoke。任何恢復 unrestricted grants 的 rollback 前必須先停用 Data API。** 本機 PASS 不代表准許正式環境重新啟用。
 
+## Google-only／session boundary acceptance（2026-12-25）
+
+**Dashboard inspection DONE（owner inspection，沒有改設定）**：signups ENABLED；manual linking／anonymous sign-ins DISABLED；Confirm email ENABLED；Google ENABLED，Email／Phone／其他 providers DISABLED。Google client id／secret／callback 已配置，skip nonce checks 與 allow users without email 均 DISABLED。Site URL／四個既有 Redirect URLs 與部署後清理時序見 [Auth checklist 與 Preview 選項 A/B](HOTFIX_1_0_DEPLOYMENT.md#supabase-auth-設定-checklist重新啟用-api-前的必要-gate)。
+
+**Real OAuth integration NOT VERIFIED — release blocker for “service restored”**。本機 mock／route fakes／PGlite 不能證明真 Google、URL hash session、JWT refresh 或正式 RLS。此 blocker 不阻擋 **Data API OFF** 期間部署 hotfix app／套 SQL；重新啟 API 與恢復服務仍受部署 gates 約束。Owner 尚須選 A（新的 synthetic staging project，需 cloud resource 決定）或 B（hotfix SQL 與 Data API 決策完成後，owner＋一位朋友使用 production）的 Preview acceptance plan。
+
+本輪程式：移除 Magic Link UI／`authApi.sendMagicLink`；Google-only 文案與預先指定 email 一致。`SIGNED_OUT`／user id 改變同步清除 query、member、signed-media、Realtime、memo 待存與帳號偏好；QueryClient 按 user id 隔離，避免遲到的 mutation callback／樂觀 rollback 回填下一帳號；舊 async generation 不得回填 URL 或在換帳號途中送 API request。相同 user 的 `TOKEN_REFRESHED` 保留內容與快取。已發出請求與已簽發 URL 的效力仍按伺服器權限／TTL，不宣稱登出撤銷 URL。
+
+| Checklist | 本機證據 |
+|---|---|
+| 登出／切換 A→B／token refresh／首次 Google unbound | [Playwright mock](../../tests/e2e/auth-session.spec.ts)，三種 viewport；檢查資料／圖片卸載、重新簽名、舊 bearer 不再發出、遲到媒體／mutation 回應隔離、同 user DOM／cache 保留 |
+| signed URL cache 與 late response | [MediaCache unit](../../features/photos/lib/mediaCache.test.ts)，session reset 後舊 load／refresh 空結果，B 使用自己的 URL |
+| token 取得途中換帳號 | [authFetch unit](../../lib/authFetch.test.ts)：拒絕發出舊 token，保留新 token 請求 |
+| localStorage／memo 待存 | [session boundary unit](../../features/auth/sessionBoundary.test.ts)、[autosave unit](../../features/memo/autosave.test.ts) |
+| 八個實際 API handlers 拒絕 unbound | [server route unit](../../lib/serverRoutes.test.ts)，實際 handler＋`requireMember`；匿名 401、verified Google 但無唯一 member 403，服務呼叫前拒絕；browser mock 另測模型 |
+| 跨群組隔離 | [既有 browser isolation](../../tests/e2e/isolation.spec.ts)、[serverAuth unit](../../lib/serverAuth.test.ts)、[PGlite RLS](../../tests/db/hotfix-rls.test.mjs) 保留 |
+| Verified Google＋預填 email 認領原 UUID 恰一次 | [既有 PGlite R3-3](../../tests/db/hotfix-rls.test.mjs)：`CLAIMED` → 同 email 第二 UID `MEMBER_BOUND` → 原 UID `ALREADY_BOUND`，原 member UUID 與 user_id 斷言；未驗證／非 Google 拒絕。仍需真實 OAuth／多連線驗證 |
+
+既有拖曳測試現在先等 mutation 完成訊號；如果 scroll 時 optimistic card 被替換，只重試重新定位／捲動，不重試寫入操作。原 payload／persisted row ID／時間斷言全部保留。
+
+本輪指定檢查（合成資料、無網路／cloud；先前 R6／R5／R4／R3 表格為歷史紀錄）：
+
+| Command | Result |
+|---|---|
+| `npm run typecheck` | PASS |
+| `npx eslint`（全部 22 個變更／新增 TS/TSX 檔案） | PASS |
+| `npm test` | PASS — 122 tests |
+| `npm run test:db` | PASS — 41 tests，含既有 claim／cross-group／media tests |
+| `npm run test:scripts` | PASS — 18 tests |
+| `LD_LIBRARY_PATH=/home/frank/.local/share/trip-record-pwlibs/root/usr/lib/x86_64-linux-gnu npm run test:e2e && npm run test:e2e:clean` | PASS — 128 passed／4 skipped；新增 18 Auth cases 全通過，既有 P0-B1／P2-4 mobile expected-failure 標記不變；cleanup 完成 |
+| `node scripts/dev/with-isolated-env.mjs -- npm run build` | PASS — 最終程式版本的隔離 webpack production build |
+
+
 ## R5-1 reference integrity
 
 Triggers 與 Storage read policies 同置於 media forward SQL；media rollback 先恢復原有 lockdown（若原先存在），再移除 policies、兩個 triggers 及 invoker functions。postcheck 列出 trigger 名稱／enabled state／function security/search_path。無 postgres role bypass。照片 Storage URL 判斷涵蓋任意 host 的 `/storage/`，因 legacy read helper 也認這些 alias，避免只擋 supabase.co 卻留下自訂 host 繞過。helper 亦認裸物件名，所以非空非 HTTP(S) 值同樣拒絕；新增 `legacy/b.jpg` 回歸先 RED（Missing expected rejection）再修正。R2 upload 的空 url／有前綴 storage_path 與 NULL url 均有正例。
@@ -32,7 +65,7 @@ R6-1 本輪指定檢查（2026-12-25，本機合成資料；下方 media／R4／
 |---:|---|---|
 | 1 回滾依賴順序 | `R3-1`：forward → Storage → rollback → forward 成功；同交易先依明確名稱移除 Storage policies，再 public policies／依賴函式／helpers；沒有 `DROP ... CASCADE`。原 ACL snapshot 包含 sequence。 | owner 先停用 Data API；核對實際依賴與備份。 |
 | 2 封面 | `R3-2` SQL：INSERT 需 path trip access；UPDATE/DELETE 需 admin 或 trip access + owner UID，原／新位置都受限；legacy 非 admin 拒絕。mock browser：新 trip 回傳 id 後才上傳 `covers/<trip UUID>/<random UUID>.<ext>`。 | Storage schema／舊 policies／bucket public flag 與實際 SDK owner 欄位需核對。owner 已將兩 buckets private；新讀取用 signed URLs，待 owner transaction gate 與實際 SDK owner 欄位驗證。 |
-| 3 Claim | `R3-3`：confirmed email-signup 無 Google identity 拒絕、未驗證 Google 拒絕、verified Google 成功、同 email 第二個 UID 拒絕、已綁定拒絕。email lower/trim，忽略 auth.users email／confirmed timestamp／metadata；原 admin binding RPC 保留。 | Auth provider／signup／email confirmations checklist 必驗。只有 Google 的產品建議停用 Email provider／email-password signup；勿誤關全域 Google 首次建帳。未測真實多連線競爭，SQL table lock 序列化。 |
+| 3 Claim | `R3-3`：confirmed email-signup 無 Google identity 拒絕、未驗證 Google 拒絕、verified Google 成功、同 email 第二個 UID 拒絕、已綁定拒絕。email lower/trim，忽略 auth.users email／confirmed timestamp／metadata；原 admin binding RPC 保留。 | Dashboard inspection DONE：Google-only／Email provider DISABLED／signups ENABLED。Real OAuth integration NOT VERIFIED；勿誤關全域 Google 首次建帳。未測真實多連線競爭，SQL table lock 序列化。 |
 | 4 Realtime DELETE | `R3-4`：postcheck 列出 publication table names／replica identity 並標示 trip_members／groups／group_members；forward 不改 publication。 | owner 已接受 DELETE primary keys／事件時間可能送給任何 authenticated subscriber；Phase 1 改 server-filtered broadcast。建議 owner 另審移除名冊三表，未執行。需 hostile subscriber smoke。 |
 | 5 Sequences | `R3-5`：舊 authenticated UPDATE／USAGE 撤銷；unbound `setval(legacy_sequence,…)` 拒絕。13 表欄位擁有或 default 參照的 sequence 取得 USAGE；不給 SELECT／UPDATE。postcheck 列出三種角色的 grants。 | dump 核對其他 object creators 的 defaults／sequence RPC；USAGE 本身仍可消耗序號。 |
 | 6 Photo delete | `R3-6` PGlite：boolean-only SECURITY DEFINER RPC 先檢查 caller 可存取 photo trip，再查所有 trips 的 original／thumbnail aliases，含混合副檔名大小寫與直接 thumbnail 引用；無權 caller 拒絕。route fakes：shared 保留物件仍刪 row、false 才刪 R2、RPC error／非 boolean fail closed。 | 非原子：reference check 後仍可能新增引用；R2／DB 部分失敗需重試／受控清理。真實 R2 未測。 |
@@ -40,7 +73,7 @@ R6-1 本輪指定檢查（2026-12-25，本機合成資料；下方 media／R4／
 | 7a Trip group（原 R3-7） | `R3-7` unit + browser：member 預設首個本人 group；create/edit 不提供 no-group；無 group 顯示說明並禁建。admin 保留 no-group。 | NULL-group 歷史旅程 admin-only，owner 確認相容性。 |
 | 8 Error honesty | `R3-8` unit + browser：roster error 可見、零列 trip UPDATE 顯示權限錯誤且保留表單；trips／itinerary／expenses／members／wish_places mutations 回傳 IDs 並檢查受影響 rows。 | retained restrictive policies 仍可拒絕合法操作；需真實 PostgREST smoke。NULL-owner wishes admin-only。 |
 | 9 Historical compatibility／Deployment／maintenance | `R3-9` unit + browser：404／503／network 顯示「服務維護中，請稍後再試」，與未授權／permission 分開，可 retry 恢復；保留缺 RPC PGRST202 的限定相容路徑。部署文件含 SET LOCAL caller role + 合成 JWT claims SQL gate 與停 API 優先 rollback。R6-1：RLS-visible legacy R2 key 通過安全檢查即可簽讀；符合 current key 格式者仍須通過 trip prefix 檢查。僅 image 副檔名推導 thumbnail，其餘 thumb 請求回原檔並標 `thumbFallback:true`；client 直接呈現回傳 URL，現有 retry／原圖 fallback 保留。core BEFORE trigger 取代 WITH CHECK 的 path 規則，legacy path 未變可改 day 等非媒體欄位；改 path／trip_id／is_storage 需重驗，media replacement 與 media-only rollback 均保留此保護。unit rejection cases 與兩項 `R6-1` PGlite tests 驗證。 | 停 API 時無正常 DB 功能；正式 owner SQL／enable／smoke 仍未執行。release 前依 DEPLOYMENT 的 reconcile gate 核對現有 dump／inventory 的 non-conforming 與 missing aggregates；約 543 rows／1078 objects 僅供背景核對，不代表已驗證相容或逐列一物件。 |
-| 10 Login text | `R3-10`：登入文字改管理員預先指定 email 流程，無 PIN 認領承諾；unit + browser 驗證。 | 需與實際 Auth providers 設定一致。 |
+| 10 Login text | `R3-10`：登入文字改管理員預先指定 email 流程，無 PIN 認領承諾；unit + browser 驗證。 | Owner 已確認 Google-only；本輪移除 Magic Link UI／API，真實 OAuth 仍未驗證。 |
 
 ## Review R4 disposition
 

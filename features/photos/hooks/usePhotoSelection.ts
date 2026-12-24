@@ -1,5 +1,6 @@
 'use client';
 import { useCallback, useSyncExternalStore } from 'react';
+import { onSessionReset } from '@/features/auth/sessionBoundary';
 import { localDate } from '../lib/album';
 
 const preferenceEvent = 'photo-selection-change';
@@ -9,6 +10,7 @@ function subscribe(callback: () => void) {
   return () => { window.removeEventListener('storage', callback); window.removeEventListener(preferenceEvent, callback); };
 }
 const memory = new Map<string, string>();
+onSessionReset(() => memory.clear());
 export function usePhotoPreference(key: string) {
   const snapshot = useCallback(() => {
     try { return memory.get(key) ?? localStorage.getItem(key); } catch { return memory.get(key) ?? null; }
