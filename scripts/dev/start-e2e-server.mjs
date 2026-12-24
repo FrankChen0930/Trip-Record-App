@@ -1,15 +1,18 @@
 // Test-only snapshot: Next must never discover this checkout's real .env files.
-import { cpSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
 const root = resolve('.');
+// A separate prefix avoids cross-checkout pruning by older harness versions.
+const stagePrefix = `trip-record-mock-${createHash('sha256').update(root).digest('hex').slice(0, 12)}-`;
 // Bounded disk use: Playwright may SIGKILL this process, so the exit cleanup below can be
 // skipped. Prune stale snapshots (each ~100 MB with .next cache) before creating a new one.
 for (const name of readdirSync(tmpdir())) {
-  if (name.startsWith('trip-record-e2e-')) rmSync(join(tmpdir(), name), { recursive: true, force: true });
+  if (name.startsWith(stagePrefix)) rmSync(join(tmpdir(), name), { recursive: true, force: true });
 }
-const stage = mkdtempSync(join(tmpdir(), 'trip-record-e2e-'));
+const stage = mkdtempSync(join(tmpdir(), stagePrefix));
 const allowed = ['app', 'components', 'features', 'lib', 'stores', 'public', 'scripts/dev/with-isolated-env.mjs', 'scripts/guard/test-database.mjs', 'package.json', 'tsconfig.json', 'next.config.ts', 'postcss.config.mjs', '.env.example'];
 for (const name of allowed) {
   if (name.includes('/') || readdirSync(root).includes(name)) {
@@ -17,6 +20,12 @@ for (const name of allowed) {
     cpSync(join(root, name), join(stage, name), { recursive: true, filter: source => !basename(source).startsWith('.env') || source === join(root, '.env.example') });
   }
 }
+// Next 16.5 sends React debug data over HMR WebSockets. This harness blocks all
+// WebSockets, so disable that dev-only channel to let Flight hydration finish.
+// Product config and browser network guards remain unchanged.
+const configPath = join(stage, 'next.config.ts');
+writeFileSync(configPath, readFileSync(configPath, 'utf8').replace('export default nextConfig;',
+  'export default { ...nextConfig, agentRules: false, experimental: { ...nextConfig.experimental, agentUpgrade: false, reactDebugChannel: false } };'));
 symlinkSync(join(root, 'node_modules'), join(stage, 'node_modules'), 'dir');
 mkdirSync(join(stage, 'test-harness'));
 // Next's internal test hook avoids server-side Google font downloads.

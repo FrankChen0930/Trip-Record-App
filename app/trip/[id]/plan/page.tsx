@@ -1,12 +1,13 @@
 'use client';
 
-import { useEffect, useState, useMemo } from 'react';
+import { useState, useSyncExternalStore, useMemo } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import Sidebar from '@/components/Sidebar';
 import { useToast } from '@/components/Toast';
 import { DndContext, useDraggable, useDroppable, DragEndEvent, DragOverlay, TouchSensor, MouseSensor, useSensor, useSensors } from '@dnd-kit/core';
 import type { ItineraryItem, BucketItem, TripAccommodation } from '@/lib/types';
 import { useTrip } from '@/features/trips/hooks/useTrip';
+import { QueryError } from '@/components/QueryError';
 import { usePlanData } from '@/features/plan/hooks/usePlanData';
 import {
   useAssignBucket, useInsertItinerary, useRemoveItinerary, useAddBucket, useSaveAccommodation,
@@ -149,6 +150,11 @@ function DroppableTimeCell({ dayNum, timeStr, items, onRemoveItem, onInsert, onE
   );
 }
 
+const subscribePreference = (callback: () => void) => {
+  window.addEventListener('storage', callback);
+  return () => window.removeEventListener('storage', callback);
+};
+
 // --- Daily Accommodation Block ---
 function AccommodationCell({ day, data, tripId }: { day: number, data?: TripAccommodation, tripId: string }) {
   const { toast } = useToast();
@@ -161,14 +167,15 @@ function AccommodationCell({ day, data, tripId }: { day: number, data?: TripAcco
   const [checkOut, setCheckOut] = useState(data?.check_out?.substring(0, 5) || '');
   const [note, setNote] = useState(data?.note || '');
 
-  useEffect(() => {
+  const startEditing = () => {
+    setIsEditing(true);
     setName(data?.name || '');
     setMapUrl(data?.map_url || '');
     setBookingUrl(data?.booking_url || '');
     setCheckIn(data?.check_in?.substring(0, 5) || '');
     setCheckOut(data?.check_out?.substring(0, 5) || '');
     setNote(data?.note || '');
-  }, [data]);
+  };
 
   const handleSave = async () => {
     if (!name) return;
@@ -185,7 +192,7 @@ function AccommodationCell({ day, data, tripId }: { day: number, data?: TripAcco
     <div className="border-b border-r border-[var(--color-border)] p-3 bg-indigo-50/30 flex flex-col min-h-[120px]">
        <div className="flex justify-between items-center mb-2">
          <span className="flex items-center gap-1 text-indigo-600 font-bold text-[11px] tracking-normal"><Bed className="w-3.5 h-3.5" /> 本日住宿</span>
-         {data?.id && !isEditing && <button onClick={() => setIsEditing(true)} className="text-[var(--color-ink-muted)] hover:text-indigo-600 p-1"><Edit2 className="w-3 h-3"/></button>}
+         {data?.id && !isEditing && <button onClick={startEditing} className="text-[var(--color-ink-muted)] hover:text-indigo-600 p-1"><Edit2 className="w-3 h-3"/></button>}
        </div>
        {isEditing || !data?.id ? (
          <div className="flex flex-col gap-1.5 focus-within:z-10 mt-1">
@@ -245,8 +252,10 @@ export default function PlanPage() {
   const { toast } = useToast();
 
   // 伺服器資料改由 feature hooks 提供
-  const { data: tripInfo } = useTrip(tripId);
-  const { data: planData } = usePlanData(tripId);
+  const tripQuery = useTrip(tripId);
+  const { data: tripInfo } = tripQuery;
+  const planQuery = usePlanData(tripId);
+  const { data: planData } = planQuery;
   const itinerary = planData?.itinerary ?? [];
   const accommodations = planData?.accommodations ?? [];
   // 下游有 useMemo 依賴（bucketPlaceIds/bucketTitles），需要穩定的參考
@@ -269,17 +278,14 @@ export default function PlanPage() {
   // Grid State
   const [startHour, setStartHour] = useState(7);
   const [endHour, setEndHour] = useState(21);
-  const [showDayZero, setShowDayZero] = useState(false);
-
-  useEffect(() => {
-    if (typeof localStorage !== 'undefined') {
-      const saved = localStorage.getItem(`trip_${tripId}_dayZero`);
-      if (saved === 'true') setShowDayZero(true);
-    }
-  }, [tripId]);
+  const storedDayZero = useSyncExternalStore(subscribePreference, () => {
+    try { return localStorage.getItem(`trip_${tripId}_dayZero`) === 'true'; } catch { return false; }
+  }, () => false);
+  const [dayZeroDraft, setShowDayZero] = useState<{ tripId: string | undefined; value: boolean } | null>(null);
+  const showDayZero = dayZeroDraft && dayZeroDraft.tripId === tripId ? dayZeroDraft.value : storedDayZero;
 
   const handleToggleDayZero = (checked: boolean) => {
-    setShowDayZero(checked);
+    setShowDayZero({ tripId, value: checked });
     if (typeof localStorage !== 'undefined') {
       localStorage.setItem(`trip_${tripId}_dayZero`, checked.toString());
     }
@@ -602,6 +608,9 @@ export default function PlanPage() {
       toast('新增失敗', 'error');
     }
   };
+
+  if (tripQuery.error || planQuery.error) return <QueryError message="規劃資料載入失敗，請重試" onRetry={() => { void tripQuery.refetch(); void planQuery.refetch(); }} />;
+  if (tripQuery.isLoading || planQuery.isLoading) return <p role="status" className="p-6">載入規劃資料中…</p>;
 
   return (
     // h-dvh：鎖定視窗高度，行程表/備選池只在自己面板內捲動，地圖不跟著跑

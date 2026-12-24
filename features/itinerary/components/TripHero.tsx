@@ -8,7 +8,6 @@ export default function TripHero({ trip, group }: {
     const progress = trip?.start_date ? tripProgress(trip.start_date, trip.end_date) : null;
     return <header className="detail-hero">
     {/* 保留 Phase 3 封面 morph 的目標類別。 */}
-    {/* eslint-disable-next-line @next/next/no-img-element */}
     <img src={trip?.cover_url || undefined} alt="" className="trip-detail-cover"/>
     <div className="detail-hero-shade"/>
     <div className="detail-hero-inner">

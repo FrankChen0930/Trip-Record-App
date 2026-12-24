@@ -9,24 +9,20 @@ interface LightboxProps {
   onClose: () => void;
 }
 
-export default function Lightbox({ images, currentIndex, isOpen, onClose }: LightboxProps) {
+export default function Lightbox(props: LightboxProps) {
+  return props.isOpen && props.images.length > 0 ? <OpenLightbox key={props.currentIndex} {...props} /> : null;
+}
+
+function OpenLightbox({ images, currentIndex, onClose }: LightboxProps) {
   const [index, setIndex] = useState(currentIndex);
   const [isAnimating, setIsAnimating] = useState(false);
 
   useEffect(() => {
-    setIndex(currentIndex);
-  }, [currentIndex]);
-
-  useEffect(() => {
-    if (isOpen) {
-      requestAnimationFrame(() => setIsAnimating(true));
-      document.body.style.overflow = 'hidden';
-    } else {
-      setIsAnimating(false);
-      document.body.style.overflow = '';
-    }
-    return () => { document.body.style.overflow = ''; };
-  }, [isOpen]);
+    const frame = requestAnimationFrame(() => setIsAnimating(true));
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => { cancelAnimationFrame(frame); document.body.style.overflow = previous; };
+  }, []);
 
   const goNext = useCallback(() => {
     setIndex(prev => (prev + 1) % images.length);
@@ -37,7 +33,6 @@ export default function Lightbox({ images, currentIndex, isOpen, onClose }: Ligh
   }, [images.length]);
 
   useEffect(() => {
-    if (!isOpen) return;
     const handleKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
       if (e.key === 'ArrowRight') goNext();
@@ -45,9 +40,8 @@ export default function Lightbox({ images, currentIndex, isOpen, onClose }: Ligh
     };
     window.addEventListener('keydown', handleKey);
     return () => window.removeEventListener('keydown', handleKey);
-  }, [isOpen, onClose, goNext, goPrev]);
+  }, [onClose, goNext, goPrev]);
 
-  if (!isOpen || images.length === 0) return null;
 
   return (
     <div className={`lightbox-overlay ${isAnimating ? 'lightbox-visible' : ''}`} onClick={onClose}>

@@ -54,3 +54,20 @@ test.describe('MOCK BACKEND — planning board', () => {
     await expect(card).toContainText((moved.body as { start_time: string }).start_time);
   });
 });
+
+for (const table of ['trip_itinerary', 'trip_accommodations', 'trip_bucket_list']) {
+  test(`plan ${table} query error shows retry instead of an empty board`, async ({ page }) => {
+    let failed = true;
+    await page.route(`**/rest/v1/${table}?**`, async route => {
+      if (failed) await route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ message: 'Synthetic query failure' }) });
+      else await route.fallback();
+    });
+    await page.goto(`/trip/${id(41)}/plan`);
+    await expect(page.getByRole('alert', { name: '載入錯誤' })).toContainText('規劃資料載入失敗');
+    await expect(page.getByTitle('手動新增', { exact: true })).toHaveCount(0);
+    failed = false;
+    await page.getByRole('button', { name: '重試', exact: true }).click();
+    await expect(page.getByText('Synthetic Korea restaurant', { exact: true })).toBeVisible();
+    await expect(page.getByRole('alert', { name: '載入錯誤' })).toHaveCount(0);
+  });
+}

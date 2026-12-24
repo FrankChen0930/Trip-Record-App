@@ -1,7 +1,6 @@
 'use client';
 
 /* 縮圖需原生 lazy、自然比例與一次原圖備援，保留原生 img。 */
-/* eslint-disable @next/next/no-img-element */
 
 import { useState, useSyncExternalStore } from 'react';
 import { Folder, Play, Trash2 } from 'lucide-react';

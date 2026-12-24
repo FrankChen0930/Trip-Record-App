@@ -54,7 +54,6 @@ export function AuthStatus({ onNavigate }: { onNavigate?: () => void }) {
     <div className="flex items-center gap-3 py-3 px-4 rounded-2xl bg-[var(--color-bg-page)]">
       {showAvatar ? (
         // 外部頭像沿用原生圖片，以支援各 Google 帳號的圖片網址。
-        // eslint-disable-next-line @next/next/no-img-element
         <img src={avatarUrl} alt="" referrerPolicy="no-referrer" width={24} height={24}
           className="w-6 h-6 rounded-full object-cover flex-shrink-0" onError={() => setFailedAvatar(avatarUrl)} />
       ) : (

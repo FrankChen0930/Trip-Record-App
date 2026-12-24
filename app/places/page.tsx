@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import dynamic from 'next/dynamic';
 import Sidebar from '@/components/Sidebar';
 import Modal from '@/components/Modal';
@@ -38,7 +38,19 @@ const STATUS_META: Record<WishDisplayStatus, { label: string; badge: string; mar
 type SourceFilter = 'all' | WishSourceType;
 type StatusFilter = 'all' | 'ok' | 'limited' | 'gone';
 
+const subscribeMounted = () => () => {};
 export default function PlacesPage() {
+  const mounted = useSyncExternalStore(subscribeMounted, () => true, () => false);
+  return <PlacesContent key={String(mounted)} shareQuery={mounted ? window.location.search : ''} />;
+}
+
+function PlacesContent({ shareQuery }: { shareQuery: string }) {
+  const sp = new URLSearchParams(shareQuery);
+  const sTitle = sp.get('shared_title') ?? '';
+  const sText = sp.get('shared_text') ?? '';
+  const sUrl = sp.get('shared_url') || sText.match(/https?:\/\/\S+/)?.[0] || '';
+  const cleanText = sText.replace(/https?:\/\/\S+/g, '').trim();
+  const hasShare = !!(sTitle || sText || sUrl);
   const { toast } = useToast();
   const { confirm } = useConfirm();
   const [isSidebarOpen, setSidebarOpen] = useState(false);
@@ -58,17 +70,17 @@ export default function PlacesPage() {
   const [focus, setFocus] = useState<{ lat: number; lng: number } | null>(null);
 
   // 新增/編輯 Modal（editing=null 且 open=true 代表新增）
-  const [isFormOpen, setFormOpen] = useState(false);
+  const [isFormOpen, setFormOpen] = useState(hasShare);
   const [editing, setEditing] = useState<WishPlace | null>(null);
-  const [fTitle, setFTitle] = useState('');
+  const [fTitle, setFTitle] = useState(sTitle || cleanText.slice(0, 60));
   const [fCoord, setFCoord] = useState<PlaceCoord | null>(null);
   const [fAddress, setFAddress] = useState<string | null>(null);
   const [fRating, setFRating] = useState<number | null>(null);
-  const [fSource, setFSource] = useState<WishSourceType>('instagram');
-  const [fSourceUrl, setFSourceUrl] = useState('');
+  const [fSource, setFSource] = useState<WishSourceType>(hasShare ? sUrl.includes('instagram.com') ? 'instagram' : /youtu\.?be/.test(sUrl) ? 'youtube' : 'other' : 'instagram');
+  const [fSourceUrl, setFSourceUrl] = useState(sUrl);
   const [fFoundBy, setFFoundBy] = useState('');
   const [fExpires, setFExpires] = useState('');
-  const [fNote, setFNote] = useState('');
+  const [fNote, setFNote] = useState(sTitle && cleanText ? cleanText : '');
 
   const openAdd = () => {
     setEditing(null);
@@ -80,26 +92,8 @@ export default function PlacesPage() {
   // 分享入口：IG/YT「分享」到本 App（Android share target / iOS 捷徑）帶著
   // ?shared_title=&shared_text=&shared_url= 開啟本頁 → 預填新增表單。
   useEffect(() => {
-    const sp = new URLSearchParams(window.location.search);
-    const sTitle = sp.get('shared_title') ?? '';
-    const sText = sp.get('shared_text') ?? '';
-    let sUrl = sp.get('shared_url') ?? '';
-    if (!sTitle && !sText && !sUrl) return;
-    if (!sUrl) {
-      const m = sText.match(/https?:\/\/\S+/);
-      if (m) sUrl = m[0];
-    }
-    const cleanText = sText.replace(/https?:\/\/\S+/g, '').trim();
-    setEditing(null);
-    setFTitle(sTitle || cleanText.slice(0, 60));
-    setFCoord(null); setFAddress(null); setFRating(null);
-    setFSource(sUrl.includes('instagram.com') ? 'instagram' : /youtu\.?be/.test(sUrl) ? 'youtube' : 'other');
-    setFSourceUrl(sUrl);
-    setFFoundBy(''); setFExpires('');
-    setFNote(sTitle && cleanText ? cleanText : '');
-    setFormOpen(true);
-    window.history.replaceState({}, '', '/places'); // 清掉網址參數，避免重整重複觸發
-  }, []);
+    if (hasShare) window.history.replaceState({}, '', '/places');
+  }, [hasShare]);
 
   const openEdit = (p: WishPlace) => {
     setEditing(p);
@@ -160,7 +154,9 @@ export default function PlacesPage() {
   }), [places, sourceFilter, statusFilter]);
 
   const mapPoints = useMemo<MapPoint[]>(
-    () => filtered
+    () => {
+      const memberName = (id: string | null) => members.find(m => m.id === id)?.nickname ?? null;
+      return filtered
       .filter((p) => p.lat != null && p.lng != null)
       .map((p) => {
         const st = wishStatus(p);
@@ -169,8 +165,8 @@ export default function PlacesPage() {
           color: STATUS_META[st]?.marker ?? '#1D9E75',
           sub: [SOURCE_META[p.source_type].label, memberName(p.found_by) ? `by ${memberName(p.found_by)}` : null].filter(Boolean).join('・'),
         };
-      }),
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- memberName 由 members 導出
+      });
+    },
     [filtered, members]
   );
 

@@ -620,6 +620,11 @@ body {
 }
 
 /* ===== Bottom Tabs (Mobile Only) ===== */
+:root { --bottom-tabs-height: 4rem; }
+@media (max-width: 768px) {
+  .photo-upload-bar { bottom: calc(var(--bottom-tabs-height) + env(safe-area-inset-bottom, 0px) + 1rem); }
+}
+
 .btm-tabs {
   display: none;
   position: fixed;
@@ -645,6 +650,7 @@ body {
   backdrop-filter: blur(20px);
   border-top: 1px solid var(--color-border-hairline);
   padding: 0.5rem 0 0.4rem;
+  min-height: var(--bottom-tabs-height);
   box-shadow: 0 -4px 24px var(--color-shadow);
 }
 

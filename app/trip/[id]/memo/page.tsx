@@ -6,6 +6,7 @@ import Sidebar from '@/components/Sidebar';
 import { useToast } from '@/components/Toast';
 import type { TripMemo } from '@/lib/types';
 import { useTrip } from '@/features/trips/hooks/useTrip';
+import { QueryError } from '@/components/QueryError';
 import { useMemoMembers } from '@/features/memo/hooks/useMemoMembers';
 import { useMemos } from '@/features/memo/hooks/useMemos';
 import { useAddMemo, useUpdateMemo, useDeleteMemo } from '@/features/memo/hooks/useMemoMutations';
@@ -127,8 +128,10 @@ export default function MemoPage() {
 
   // 伺服器資料改由 feature hooks 提供
   const { data: tripInfo } = useTrip(tripId);
-  const { data: members = [] } = useMemoMembers(tripId);
-  const { data: memos = [] } = useMemos(tripId);
+  const memberQuery = useMemoMembers(tripId);
+  const { data: members = [] } = memberQuery;
+  const memoQuery = useMemos(tripId);
+  const { data: memos = [] } = memoQuery;
   const addMemo = useAddMemo(tripId);
   const updateMemo = useUpdateMemo(tripId);
   const deleteMemo = useDeleteMemo(tripId);
@@ -166,6 +169,9 @@ export default function MemoPage() {
   const handleDeleteMemo = (id: string) => {
     deleteMemo.mutate(id);
   };
+
+  if (memberQuery.error || memoQuery.error) return <QueryError message="備忘錄資料載入失敗，請重試" onRetry={() => { void memberQuery.refetch(); void memoQuery.refetch(); }} />;
+  if (memberQuery.isLoading || memoQuery.isLoading) return <p role="status" className="p-6">載入備忘錄中…</p>;
 
   return (
     <div className="min-h-screen flex flex-col font-sans" style={{ background: 'transparent', color: 'var(--color-ink)' }}>

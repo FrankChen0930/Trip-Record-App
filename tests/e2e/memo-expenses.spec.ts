@@ -27,7 +27,11 @@ test.describe('MOCK BACKEND — memo, todo and expense', () => {
     await modal.getByRole('button', { name: '儲存', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Synthetic browser snack', exact: true })).toBeVisible();
     expect(mock.writes.find(w => w.table === 'trip_expenses' && w.method === 'POST')?.body).toEqual([expect.objectContaining({ trip_id: id(41), item_name: 'Synthetic browser snack', amount: 200, payer: 'FixtureBeta', participants: ['FixtureBeta', 'FixtureShared'], split_type: 'equal', split_details: null })]);
-    await page.getByRole('heading', { name: 'Synthetic browser snack', exact: true }).locator('xpath=ancestor::div[contains(@class,"group")]').getByTitle('編輯', { exact: true }).click();
+    const edit = page.getByRole('heading', { name: 'Synthetic browser snack', exact: true }).locator('xpath=ancestor::div[contains(@class,"group")]').getByTitle('編輯', { exact: true });
+    // Native nearest-edge autoscroll can leave the target under fixed BottomTabs.
+    // Center the control as a user would, then keep normal click actionability checks.
+    await edit.evaluate(element => element.scrollIntoView({ block: 'center', behavior: 'instant' }));
+    await edit.click();
     await modal.getByPlaceholder('0', { exact: true }).fill('240');
     await modal.getByRole('button', { name: '儲存', exact: true }).click();
     await expect.poll(() => mock.writes.some(w => w.table === 'trip_expenses' && w.method === 'PATCH' && (w.body as { amount: number }).amount === 240)).toBe(true);
@@ -46,7 +50,23 @@ test.describe('MOCK BACKEND — memo, todo and expense', () => {
   test('Known Issue P2-5 — personal memo tab should exist for circle member', async ({ page }) => {
     await page.goto(`/trip/${id(41)}/memo`);
     await expect(page.getByText('Synthetic shared memo', { exact: true })).toBeVisible();
-    test.fail(true, 'Known Issue P2-5: docs/testing/TESTING_GUIDE.md — legacy trip_members.trip_id query');
     await expect(page.getByRole('button', { name: 'FixtureBeta 的清單', exact: true })).toBeVisible();
   });
 });
+
+for (const table of ['group_members', 'trip_memos']) {
+  test(`memo ${table} query failure shows error and can retry`, async ({ page }) => {
+    let failed = true;
+    await page.route(`**/rest/v1/${table}?**`, async route => {
+      if (failed) await route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ message: 'Synthetic query failure' }) });
+      else await route.fallback();
+    });
+    await page.goto(`/trip/${id(41)}/memo`);
+    await expect(page.getByRole('alert', { name: '載入錯誤' })).toContainText('備忘錄資料載入失敗');
+    await expect(page.getByText('目前沒有文字備忘錄', { exact: true })).toHaveCount(0);
+    failed = false;
+    await page.getByRole('button', { name: '重試', exact: true }).click();
+    await expect(page.getByRole('button', { name: '🌟 共用筆記', exact: true })).toBeVisible();
+    await expect(page.getByRole('alert', { name: '載入錯誤' })).toHaveCount(0);
+  });
+}

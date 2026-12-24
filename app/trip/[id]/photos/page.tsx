@@ -182,7 +182,7 @@ export default function PhotoArchivePage() {
       </div>
 
       {/* 混合式存檔控制中心 */}
-      {!album && <div className="fixed bottom-8 left-1/2 -translate-x-1/2 z-[100] w-[calc(100%-3rem)] max-w-lg">
+      {!album && <div className="photo-upload-bar fixed bottom-8 left-1/2 -translate-x-1/2 z-[100] w-[calc(100%-3rem)] max-w-lg">
         <div className="glass-dark rounded-[2rem] p-4 shadow-[0_20px_60px_rgba(0,0,0,0.5)] flex flex-col gap-3">
           <div className="flex gap-2">
             <input

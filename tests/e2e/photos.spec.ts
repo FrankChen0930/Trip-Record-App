@@ -29,7 +29,6 @@ test.describe('MOCK BACKEND — photo index and isolated object storage', () => 
     await expect(tabs).toBeVisible();
     const barRect = await bar.boundingBox(), tabsRect = await tabs.boundingBox();
     expect(barRect).not.toBeNull(); expect(tabsRect).not.toBeNull();
-    test.fail(true, 'Known Issue P2-4: docs/testing/TESTING_GUIDE.md — upload bar bottom-8 overlaps BottomTabs');
     expect(barRect!.y + barRect!.height, 'Entire upload bar must sit above navigation').toBeLessThanOrEqual(tabsRect!.y);
   });
 });

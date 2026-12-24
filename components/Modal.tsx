@@ -9,21 +9,22 @@ interface ModalProps {
   title?: string;
 }
 
-export default function Modal({ isOpen, onClose, children, title }: ModalProps) {
+export default function Modal(props: ModalProps) {
+  return props.isOpen ? <OpenModal {...props} /> : null;
+}
+
+function OpenModal({ onClose, children, title }: ModalProps) {
   const [isAnimating, setIsAnimating] = useState(false);
 
   useEffect(() => {
-    if (isOpen) {
-      requestAnimationFrame(() => setIsAnimating(true));
-      document.body.style.overflow = 'hidden';
-    } else {
-      setIsAnimating(false);
-      document.body.style.overflow = '';
-    }
-    return () => { document.body.style.overflow = ''; };
-  }, [isOpen]);
-
-  if (!isOpen) return null;
+    const frame = requestAnimationFrame(() => setIsAnimating(true));
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      cancelAnimationFrame(frame);
+      document.body.style.overflow = previous;
+    };
+  }, []);
 
   const handleBackdropClick = () => {
     setIsAnimating(false);

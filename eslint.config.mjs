@@ -9,6 +9,8 @@ const eslintConfig = defineConfig([
   globalIgnores([
     // Default ignores of eslint-config-next:
     ".next/**",
+    ".claude/**", ".agents/**", ".claude-flow/**", ".swarm/**",
+    ".codex/**", "docs/superpowers/**", "scripts/setup-ruflo-plugins.sh",
     "out/**",
     "build/**",
     "next-env.d.ts",

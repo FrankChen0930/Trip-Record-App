@@ -60,11 +60,9 @@ export default function HomePage() {
   const { confirm } = useConfirm();
 
   // 當前用戶所屬的群組
-  const [myId, setMyId] = useState<string | null>(null);
-  const { isAdmin } = useCurrentMember(); // p9：admin 看全部旅程/群組
+  const { isAdmin, myId } = useCurrentMember(); // p9：admin 看全部旅程/群組
 
   useEffect(() => {
-    try { setMyId(localStorage.getItem('my_member_id')); } catch { /* 儲存受限時保持未驗證。 */ }
     const handleScroll = () => setShowBackToTop(window.scrollY > 400);
     window.addEventListener('scroll', handleScroll);
     return () => window.removeEventListener('scroll', handleScroll);
@@ -197,7 +195,7 @@ export default function HomePage() {
     <div className="min-h-screen relative font-sans" style={{ background: 'transparent', color: 'var(--color-ink)' }}>
       <Sidebar isOpen={isSidebarOpen} onClose={() => setSidebarOpen(false)} currentPage="itinerary" />
 
-      <div className="home-topbar"><button onClick={() => setSidebarOpen(true)} aria-label="開啟側欄" className="home-menu sidebar-hamburger">☰</button></div>
+      <div className="home-topbar"><button onClick={() => setSidebarOpen(true)} aria-label="開啟側欄" className="home-menu">☰</button></div>
       {!mounted || loading ? <main className="home-layout" aria-label="載入旅程" aria-busy="true"><div className="grid gap-8 lg:grid-cols-3"><TripCardSkeleton /><TripCardSkeleton /><TripCardSkeleton /></div></main>
         : theme === 'postcard' ? <HomePostcard {...layoutProps} />
         : theme === 'aurora' ? <HomeAurora {...layoutProps} />
@@ -251,7 +249,7 @@ export default function HomePage() {
                 <input type="file" accept="image/*" onChange={handleFileUpload} className="hidden" id="file-upload" />
                 <label htmlFor="file-upload" className="w-full bg-[var(--color-bg-page)] border-2 border-dashed border-[var(--color-border-strong)] p-6 rounded-xl flex flex-col items-center justify-center cursor-pointer hover:bg-[var(--color-primary-soft)] hover:border-[var(--color-primary)] transition-all">
                   {isUploading ? <span className="text-xs animate-pulse font-bold text-[var(--color-primary-strong)]">UPLOADING...</span> :
-                  coverUrl ? <img src={coverUrl} className="h-24 w-full object-cover rounded-2xl" /> :
+                  coverUrl ? <img alt="" src={coverUrl} className="h-24 w-full object-cover rounded-2xl" /> :
                   <div className="text-center"><span className="text-2xl block mb-2">📷</span><span className="text-xs text-[var(--color-ink-muted)] font-bold">點擊上傳封面照片</span></div>}
                 </label>
               </div>

@@ -55,3 +55,10 @@
 - **正式產品規格定案：** [`docs/spec/Trip_Record_Phase_1_2_Spec.md`](../spec/Trip_Record_Phase_1_2_Spec.md)（v1.0，使用者與 ChatGPT 確認）。規格優先於 Phase 0 報告中尚未確認的設計建議；上方 OPEN decisions 中已被規格回答的項目（群組與旅程權限、邀請制、未綁定成員、獨立同行名單、照片私人存取、收藏三種範圍、Owner 遵守一般權限、AI 低影響新增可直接執行、正式行程修改需確認）視為已決定。
 - **H2 雲端盤點暫停**：不再執行被 Auto Mode 擋下的指令，`scripts/ops/cloud-inventory.mjs` 保留供日後獨立審查。
 - **目前不授權**：讀取 `.env.local`、正式 DB 存取或 migration、修改正式 RLS／grants／Auth、操作正式 R2、修改 repo 可見性、push／merge／deploy、sudo 安裝、產生雲端費用。
+
+
+## 2026-12-24（Phase 1.1 project health）
+
+- 使用者明確授權本機 A01：lint、定向依賴安全修補、P2-4／P2-5／KI-N1／P2-7、mock 回歸與文件；單一 Codex implementation worker，不自動 commit／push／merge。
+- 選定官方 SheetJS CDN 的固定 0.20.3 tarball，保留 XLSX／XLS／CSV；替代方案、風險及可回復性見 [ADR-0006](../adr/ADR-0006-spreadsheet-parser.md)。
+- 正式服務、真實 dotenv、SQL／RLS、部署與其他工作包沒有因此取得授權。完成證據見 [Batch 1.1](../phases/phase-1/BATCH_1_1_HEALTH.md)。

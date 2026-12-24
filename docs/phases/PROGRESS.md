@@ -5,7 +5,7 @@
 | Phase | 狀態 | 交付／阻礙 | 證據 |
 |---|---|---|---|
 | 0 | In progress／Partial（含 Blocked） | Git recovery 已驗；隔離工具與離線／mock 基線已建；Docker local Supabase、雲端盤點與資料備份還原未完成 | 下方狀態、infrastructure／browser reports |
-| 1 | Not started | 安全、權限、登入、健康；待使用者與 ChatGPT 確認 | [候選 backlog](../roadmap/ROADMAP.md) |
+| 1 | In progress（1.1 已實作／驗證） | A01 健康批次：lint 0 errors、production/full audit 0、mock 修復 P2-4／P2-5／KI-N1／P2-7；Auth／RLS 等後續尚未實作 | [Batch 1.1](phase-1/BATCH_1_1_HEALTH.md) |
 | 2 | Not started | 資料模型與跨國基礎；詳細設計待確認 | Roadmap |
 | 3 | Not started | 共用 import service／JSON；詳細設計待確認 | Roadmap |
 | 4 | Not started | MCP／ChatGPT；hosting ADR 尚 Proposed | [ADR-0005](../adr/ADR-0005-remote-mcp.md) |
@@ -36,3 +36,7 @@ Mock expected failures：P0-1 ×6、P2-4 ×2、P2-5 ×3、KI-N1 ×2（舊標籤 
 Docker 安裝方式、PostgreSQL client、專用 backup credentials、使用者授權／執行雲端盤點、DB／R2／Storage 真實備份與隔離還原、verified dump、console 設定與 ChatGPT 帳號能力仍待處理。[OPEN decisions](../decisions/HUMAN_DECISION_LOG.md) 記錄人工事項；[Known issues](../KNOWN_ISSUES.md) 保存風險。不得把 Phase 0 標 Completed，除非對受阻項目補上實際證據或使用者明確接受縮限範圍。
 
 [Infrastructure report](../dev/PHASE0_REPORT.md) 是該 worker 當時範圍；[Browser report](../testing/BASELINE_RESULTS.md) 是 mock smoke。兩者的「未執行」不能取代 facts 後續已確認的 Git backup 或 isolated build；也不能把後者推廣為真實服務驗證。
+
+## Phase 1.1 更新（2026-12-24）
+
+使用者已核准 project health 工作包；原 Phase 0 表保留歷史。型別、unit 81、DB 8、scripts 17、隔離 build 已通過；lint 為 0 errors／6 圖片 warnings，production／full audit 皆 0。完整 E2E 最終結果與證據邊界見 [批次報告](phase-1/BATCH_1_1_HEALTH.md)。沒有正式操作或 Git 提交，Phase 1 其餘工作包不因本批完成而視為完成。

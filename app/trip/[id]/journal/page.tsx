@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, useMemo, useCallback, useRef } from 'react';
+import { useState, useMemo, useCallback, useRef, useSyncExternalStore } from 'react';
 import { useParams } from 'next/navigation';
 import Sidebar from '@/components/Sidebar';
 import BottomTabs from '@/components/BottomTabs';
@@ -13,29 +13,34 @@ export default function JournalPage() {
   const params = useParams();
   const tripId = Array.isArray(params.id) ? params.id[0] : params.id;
 
+  return <TripJournal key={tripId} tripId={tripId} />;
+}
+
+const subscribePreference = (callback: () => void) => {
+  window.addEventListener('storage', callback);
+  return () => window.removeEventListener('storage', callback);
+};
+
+function TripJournal({ tripId }: { tripId: string | undefined }) {
   // 伺服器資料改由 feature hooks（TanStack Query）提供
   const { data: tripInfo } = useTrip(tripId);
   const { data: journals = [] } = useJournals(tripId);
   const saveJournal = useSaveJournal(tripId);
 
   const [isSidebarOpen, setSidebarOpen] = useState(false);
-  const [activeDay, setActiveDay] = useState(1);
-  const [showDayZero, setShowDayZero] = useState(false);
-  const [content, setContent] = useState('');
-  const [lastSaved, setLastSaved] = useState<string | null>(null);
+  const showDayZero = useSyncExternalStore(subscribePreference, () => {
+    try { return localStorage.getItem(`trip_${tripId}_dayZero`) === 'true'; } catch { return false; }
+  }, () => false);
+  const [selectedDay, setActiveDay] = useState<number | null>(null);
+  const activeDay = selectedDay ?? (showDayZero ? 0 : 1);
+  const [draft, setDraft] = useState<{ day: number; text: string } | null>(null);
+  const [saved, setSaved] = useState<{ day: number; time: string } | null>(null);
+  const journal = journals.find(j => j.day === activeDay);
+  const content = draft?.day === activeDay ? draft.text : journal?.content || '';
+  const lastSaved = saved?.day === activeDay ? saved.time : journal?.updated_at ? new Date(journal.updated_at).toLocaleTimeString() : null;
   const debounceTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const { toast } = useToast();
   const saving = saveJournal.isPending;
-
-  useEffect(() => {
-    if (typeof localStorage !== 'undefined') {
-      const saved = localStorage.getItem(`trip_${tripId}_dayZero`);
-      if (saved === 'true') {
-        setShowDayZero(true);
-        if (activeDay === 1) setActiveDay(0);
-      }
-    }
-  }, [tripId]);
 
   const days = useMemo(() => {
     if (!tripInfo?.start_date || !tripInfo?.end_date) return [1];
@@ -53,27 +58,20 @@ export default function JournalPage() {
     return `${date.getMonth() + 1}/${date.getDate()} ${weekdays[date.getDay()]}`;
   };
 
-  // 切換天數時載入對應日記
-  useEffect(() => {
-    const journal = journals.find(j => j.day === activeDay);
-    setContent(journal?.content || '');
-    setLastSaved(journal?.updated_at ? new Date(journal.updated_at).toLocaleTimeString() : null);
-  }, [activeDay, journals]);
-
   // 自動儲存 (debounce 1.5 秒)。寫入與快取更新交給 useSaveJournal mutation。
   const autoSave = useCallback((text: string) => {
     if (!tripId) return;
     saveJournal.mutate(
       { day: activeDay, content: text },
       {
-        onSuccess: () => setLastSaved(new Date().toLocaleTimeString()),
+        onSuccess: () => setSaved({ day: activeDay, time: new Date().toLocaleTimeString() }),
         onError: () => toast('自動儲存失敗', 'error'),
       }
     );
   }, [tripId, activeDay, saveJournal, toast]);
 
   const handleContentChange = (text: string) => {
-    setContent(text);
+    setDraft({ day: activeDay, text });
     clearTimeout(debounceTimer.current);
     debounceTimer.current = setTimeout(() => autoSave(text), 1500);
   };

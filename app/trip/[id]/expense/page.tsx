@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, useMemo, useSyncExternalStore } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import { useParams } from 'next/navigation';
 import Sidebar from '@/components/Sidebar';
 import BottomTabs from '@/components/BottomTabs';
@@ -11,6 +11,8 @@ import { ExpenseSkeleton } from '@/components/Skeleton';
 import type { Expense } from '@/lib/types';
 import { Menu, DollarSign, Trash2, Edit2, Copy, Receipt } from 'lucide-react';
 import { useTrip } from '@/features/trips/hooks/useTrip';
+import { useCurrentMember } from '@/features/members/hooks/useCurrentMember';
+import { QueryError } from '@/components/QueryError';
 import { useTripMembers } from '@/features/members/hooks/useTripMembers';
 import { useExpenses } from '@/features/expenses/hooks/useExpenses';
 import { useSaveExpense, useDeleteExpense, useSettleDebt } from '@/features/expenses/hooks/useExpenseMutations';
@@ -31,8 +33,10 @@ export default function TripExpensePage() {
   // 伺服器資料改由 feature hooks 提供（useExpenses 內含 Realtime 訂閱）
   const { data: tripInfo } = useTrip(tripId);
   // p9：成員名單限定為旅程所屬身分組（代墊人/分攤對象不再列出全站成員）
-  const { data: members } = useTripMembers(tripId);
-  const { data: expenses = [], isLoading: loading } = useExpenses(tripId);
+  const memberQuery = useTripMembers(tripId);
+  const { data: members } = memberQuery;
+  const expensesQuery = useExpenses(tripId);
+  const { data: expenses = [], isLoading: loading } = expensesQuery;
   const saveExpense = useSaveExpense(tripId);
   const deleteExpense = useDeleteExpense(tripId);
   const settleDebt = useSettleDebt(tripId);
@@ -47,23 +51,15 @@ export default function TripExpensePage() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [item, setItem] = useState('');
   const [amount, setAmount] = useState('');
-  const [payer, setPayer] = useState('');
-  const [selectedFriends, setSelectedFriends] = useState<string[]>([]);
+  const [payerDraft, setPayer] = useState<string | null>(null);
+  const payer = payerDraft ?? members[0]?.nickname ?? '';
+  const [friendsDraft, setSelectedFriends] = useState<string[] | null>(null);
+  const selectedFriends = friendsDraft ?? members.map(m => m.nickname);
   const [splitType, setSplitType] = useState<'equal' | 'custom'>('equal');
   const [splitDetails, setSplitDetails] = useState<Record<string, string>>({});
-  const [selectedLedgerMember, setSelectedLedgerMember] = useState<string>('');
-
-  // 成員載入後初始化表單預設（代墊人、分攤對象、個人帳本預設為自己）；用 functional update 避免覆蓋使用者已改的值
-  useEffect(() => {
-    if (members.length === 0) return;
-    setPayer(prev => prev || members[0].nickname);
-    setSelectedFriends(prev => prev.length === 0 ? members.map(m => m.nickname) : prev);
-    const myId = typeof localStorage !== 'undefined' ? localStorage.getItem('my_member_id') : null;
-    if (myId) {
-      const me = members.find(m => m.id === myId);
-      if (me) setSelectedLedgerMember(prev => prev || me.nickname);
-    }
-  }, [members]);
+  const { myId } = useCurrentMember();
+  const [ledgerDraft, setSelectedLedgerMember] = useState<string | null>(null);
+  const selectedLedgerMember = ledgerDraft ?? members.find(m => m.id === myId)?.nickname ?? '';
 
   // 捲動視差
   useEffect(() => {
@@ -175,7 +171,7 @@ export default function TripExpensePage() {
   const totalExpenses = expenses.reduce((acc, e) => acc + (e.is_transfer ? 0 : (typeof e.amount === 'number' ? e.amount : parseFloat(String(e.amount)))), 0);
 
   // 支出分類 (簡單圓餅圖)
-  const categoryMap = useMemo(() => {
+  const categoryMap = (() => {
     const cat: Record<string, number> = {};
     expenses.forEach(e => {
       if (e.is_transfer) return;
@@ -183,13 +179,15 @@ export default function TripExpensePage() {
       cat[key] = (cat[key] || 0) + (typeof e.amount === 'number' ? e.amount : parseFloat(String(e.amount)));
     });
     return cat;
-  }, [expenses]);
+  })();
 
   const pieColors = ['var(--color-primary)', 'var(--color-accent2)', '#f59e0b', '#ef4444', '#8b5cf6', '#ec4899'];
 
   // 視覺參數
   const headerHeight = 280;
   const opacity = reducedMotion ? 1 : Math.max(0, 1 - scrollY / headerHeight);
+
+  if (memberQuery.error || expensesQuery.error) return <QueryError message="帳務資料載入失敗，請重試" onRetry={() => { void memberQuery.refetch(); void expensesQuery.refetch(); }} />;
 
   return (
     <div className="min-h-screen relative motion-reduce:[&_*]:transition-none" style={{ background: 'transparent', color: 'var(--color-ink)' }}>

@@ -1,12 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { planApi } from '../api';
-import type { ItineraryItem, TripAccommodation, BucketItem } from '@/lib/types';
-
-export interface PlanBundle {
-  itinerary: ItineraryItem[];
-  accommodations: TripAccommodation[];
-  bucketList: BucketItem[];
-}
+import { resolvePlanBundle, type PlanBundle } from '../data';
+export type { PlanBundle } from '../data';
 
 // 規劃看板一次取回：行程 + 住宿 + 備選池。
 export function usePlanData(tripId: string | undefined) {
@@ -19,11 +14,7 @@ export function usePlanData(tripId: string | undefined) {
         planApi.listAccommodations(tripId as string),
         planApi.listBucket(tripId as string),
       ]);
-      return {
-        itinerary: itRes.data ?? [],
-        accommodations: accRes.data ?? [],
-        bucketList: blRes.data ?? [],
-      };
+      return resolvePlanBundle(itRes, accRes, blRes);
     },
   });
 }

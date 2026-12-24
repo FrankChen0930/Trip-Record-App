@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { Search, Compass, Loader2, X } from 'lucide-react';
 import { useToast } from '@/components/Toast';
@@ -39,26 +39,28 @@ interface PlanMapPanelProps {
 
 export default function PlanMapPanel({ tripId, itinerary, bucketList, locateTarget, onClearLocate }: PlanMapPanelProps) {
   const { toast } = useToast();
-  const [searchText, setSearchText] = useState('');
-  const [searchReq, setSearchReq] = useState<PlaceSearchRequest | null>(null);
+  const [searchText, setSearchText] = useState(locateTarget?.title ?? '');
+  const [searchReq, setSearchReq] = useState<PlaceSearchRequest | null>(() => locateTarget ? { query: locateTarget.title } : null);
   const [nearbyReq, setNearbyReq] = useState<NearbyRequest | null>(null);
   const [kind, setKind] = useState<NearbyKind>('attraction');
   const [focus, setFocus] = useState<{ lat: number; lng: number } | null>(null);
-  const mapCenter = useRef<{ lat: number; lng: number } | null>(null);
+  const [mapCenter, setMapCenter] = useState<{ lat: number; lng: number } | null>(null);
+  const [previousTarget, setPreviousTarget] = useState(locateTarget);
+  // Adjust only on a target transition, before children render. This preserves
+  // the one-shot search and its current map-center bias without an effect reset.
+  if (previousTarget !== locateTarget) {
+    setPreviousTarget(locateTarget);
+    if (locateTarget) {
+      setSearchText(locateTarget.title);
+      setNearbyReq(null);
+      setSearchReq({ query: locateTarget.title, ...(mapCenter ?? {}) });
+    }
+  }
 
   const { data: searchResults = [], isFetching: searching } = usePlaceSearch(searchReq);
   const { data: nearbyResults = [], isFetching: exploring } = useNearby(nearbyReq);
   const addBucketPlace = useAddBucketPlace(tripId);
   const updateBucketPlace = useUpdateBucketPlace(tripId);
-
-  // 進入補定位模式：自動以項目名稱搜尋
-  useEffect(() => {
-    if (locateTarget) {
-      setSearchText(locateTarget.title);
-      setNearbyReq(null);
-      setSearchReq({ query: locateTarget.title, ...(mapCenter.current ?? {}) });
-    }
-  }, [locateTarget]);
 
   const itineraryPoints = useMemo<MapPoint[]>(
     () =>
@@ -133,21 +135,9 @@ export default function PlanMapPanel({ tripId, itinerary, bucketList, locateTarg
     action: { label: actionLabel, onClick: () => handlePick(p), done: !locateTarget && addedPlaceIds.has(p.placeId) },
   });
 
-  const searchPoints = useMemo(
-    () => searchResults.map((p, i) => toPoint(p, i, SEARCH_COLOR)),
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- handlePick 依賴的 mutation 每 render 變、不適合入 deps
-    [searchResults, addedPlaceIds, locateTarget]
-  );
-  const nearbyPoints = useMemo(
-    () => nearbyResults.map((p, i) => toPoint(p, i, NEARBY_COLOR)),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [nearbyResults, addedPlaceIds, locateTarget]
-  );
-
-  const allPoints = useMemo(
-    () => [...itineraryPoints, ...bucketPoints, ...searchPoints, ...nearbyPoints],
-    [itineraryPoints, bucketPoints, searchPoints, nearbyPoints]
-  );
+  const searchPoints = searchResults.map((p, i) => toPoint(p, i, SEARCH_COLOR));
+  const nearbyPoints = nearbyResults.map((p, i) => toPoint(p, i, NEARBY_COLOR));
+  const allPoints = [...itineraryPoints, ...bucketPoints, ...searchPoints, ...nearbyPoints];
 
   // 有搜尋/探索結果時 fit 到結果；否則 fit 行程＋備選點
   const fitKey = searchPoints.length > 0 || nearbyPoints.length > 0
@@ -159,13 +149,13 @@ export default function PlanMapPanel({ tripId, itinerary, bucketList, locateTarg
     const q = searchText.trim();
     if (!q) return;
     setNearbyReq(null);
-    setSearchReq({ query: q, ...(mapCenter.current ?? {}) });
+    setSearchReq({ query: q, ...(mapCenter ?? {}) });
   };
 
   const explore = (k: NearbyKind) => {
     setKind(k);
     const fallback = [...itineraryPoints, ...bucketPoints][0];
-    const c = mapCenter.current ?? (fallback ? { lat: fallback.lat, lng: fallback.lng } : null);
+    const c = mapCenter ?? (fallback ? { lat: fallback.lat, lng: fallback.lng } : null);
     if (!c) { toast('請先移動地圖到想探索的區域', 'warning'); return; }
     setSearchReq(null);
     setNearbyReq({ lat: c.lat, lng: c.lng, kind: k });
@@ -189,7 +179,7 @@ export default function PlanMapPanel({ tripId, itinerary, bucketList, locateTarg
         points={allPoints}
         fitKey={fitKey}
         focus={focus}
-        onViewChange={(c) => { mapCenter.current = c; }}
+        onViewChange={setMapCenter}
         className="w-full h-full"
       />
 

@@ -34,6 +34,7 @@ export function ConfirmProvider({ children }: { children: React.ReactNode }) {
 
   const confirm = useCallback((options: ConfirmOptions): Promise<boolean> => {
     return new Promise((resolve) => {
+      setIsAnimating(false);
       setState({ isOpen: true, options, resolve });
     });
   }, []);
@@ -45,8 +46,6 @@ export function ConfirmProvider({ children }: { children: React.ReactNode }) {
       animTimer.current = setTimeout(() => {
         setIsAnimating(true);
       }, 30);
-    } else {
-      setIsAnimating(false);
     }
     return () => clearTimeout(animTimer.current);
   }, [state.isOpen]);

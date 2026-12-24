@@ -1,12 +1,13 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import Sidebar from '@/components/Sidebar';
 import BottomTabs from '@/components/BottomTabs';
 import Modal from '@/components/Modal';
 import { useToast } from '@/components/Toast';
 import { useConfirm } from '@/components/ConfirmDialog';
 import { MemberSkeleton } from '@/components/Skeleton';
+import { useCurrentMember } from '@/features/members/hooks/useCurrentMember';
 import { useMembers } from '@/features/members/hooks/useMembers';
 import { useVisibleMembers } from '@/features/members/hooks/useVisibleMembers';
 import { useAddMember, useDeleteMember } from '@/features/members/hooks/useMemberMutations';
@@ -24,7 +25,9 @@ export default function MembersPage() {
   const [isSidebarOpen, setSidebarOpen] = useState(false);
   const [isAddModalOpen, setAddModalOpen] = useState(false);
 
-  const [myId, setMyId] = useState<string | null>(null);
+  const { myId: storedId } = useCurrentMember();
+  const [identityOverride, setMyId] = useState<string | null | undefined>();
+  const myId = identityOverride === undefined ? storedId : identityOverride;
   const [pinInput, setPinInput] = useState('');
 
   const [newRealName, setNewRealName] = useState('');
@@ -36,9 +39,6 @@ export default function MembersPage() {
   const { confirm } = useConfirm();
 
   // PIN + localStorage 登入維持原狀（屬本機 UI 狀態），P2 導入 Auth 時再統一改寫。
-  useEffect(() => {
-    setMyId(localStorage.getItem('my_member_id'));
-  }, []);
 
   const handleLogin = () => {
     const user = members.find(m => m.pin === pinInput);

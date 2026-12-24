@@ -1,4 +1,4 @@
-# Phase 0 testing guide
+# Testing guide — Phase 0 baseline / Phase 1.1 health
 
 All browser smoke results are **MOCK BACKEND**, not real service verification.
 No production Supabase, Google, R2, OAuth, OSM or OSRM connection is authorized.
@@ -12,8 +12,9 @@ No product code, database policies or deployments are changed by this harness.
 | MOCK BACKEND browser | `npm run test:e2e` | UI behavior and request payloads against deterministic seed responses | Actual persistence, transactions, RLS, OAuth, realtime, CORS, costs or service availability |
 | Local Supabase data integration | `npm run test:e2e:local` | Feature `api.ts` reads against separately seeded local stack, when available | Production or end-to-end auth/storage verification |
 
-Dependencies and Chromium headless shell are already installed. Do not run npm
-install for this task. Chromium needs `LD_LIBRARY_PATH` set to
+Dependencies and Chromium headless shell are already installed. The harness
+uses that installation; controlled Phase 1.1 dependency upgrades are recorded in
+[Batch 1.1](../phases/phase-1/BATCH_1_1_HEALTH.md). Chromium needs `LD_LIBRARY_PATH` set to
 `/home/frank/.local/share/trip-record-pwlibs/root/usr/lib/x86_64-linux-gnu`;
 `playwright.config.ts` sets it for browser launches. The iPhone 14 profile uses
 **Chromium emulation**, not WebKit. Pixel 7 is Chromium emulation too. Emulated
@@ -29,14 +30,14 @@ existing installation. Next runs **only through `with-isolated-env.mjs`**, with 
 catalogued secrets blank/overridden and Supabase fixed to `127.0.0.1:54321`.
 The wrapper itself remains unchanged. An ephemeral loopback port is selected for
 Next, and an existing server is never reused. Temporary server files are removed
-on normal shutdown; abrupt process termination may leave `/tmp/trip-record-e2e-*`.
+on normal shutdown; abrupt process termination may leave `/tmp/trip-record-mock-<checkout-hash>-*`.
 
 Next's test font response hook supplies a local-only font-face; server fetches
 outside localhost/127.0.0.1 fail closed. This avoids Google font downloads without
 changing product files. Google typography is not verified; without installed CJK
 fonts this headless environment can render Chinese glyphs as boxes. Every browser page request goes through `page.route('**/*')`
 and a context-wide guard; any hostname besides exactly `localhost`/`127.0.0.1` is
-aborted. WebSockets are closed, service workers blocked, Google/Places proxy
+aborted. WebSockets are closed (the snapshot disables Next 16.5's dev-only React debug channel so Flight hydration can complete), service workers blocked, Google/Places proxy
 handlers intercepted. Unknown loopback Supabase paths are aborted rather than
 passed to any running local stack. Original/thumbnail media use synthetic PNGs;
 R2 presign and PUT use an isolated loopback object mock. No real image is uploaded.
@@ -61,24 +62,16 @@ Mobile projects repeat key pages and CRUD; mouse drag is desktop-only and mobile
 touch dragging remains unverified. Map tiles/routes and external links are not
 visual or connectivity checks. Synthetic expense amounts carry no currency claim.
 
-Tests use explicit expected failures for the following audit issues. Their
-assertions express the desired behavior; the suite must report an unexpected pass
-if a later product change fixes the issue. Setup/render assertions precede the
-expected-failure marker so unrelated setup failures remain ordinary failures.
+After Phase 1.1, expected failures remain only for **P0-1**: a circle-A
+member must not access circle-B by direct URL/API. The six assertions still
+model the audit's RLS-off behavior; they do not inspect a production policy.
 
-- **Known Issue P0-1**: UI trip filter is not authorization. Circle Alpha must not
-  access Circle Beta by direct URL/API. Mock models the audit's RLS-off behavior;
-  expected failures do not discover or verify any production policy.
-- **Known Issue P2-4**: entire mobile photo upload bar must sit above BottomTabs.
-  The bounding-box assertion tests non-overlap, independent of which layer has
-  higher z-index. Both controls must remain usable.
-- **Known Issue P0-B1** (new browser baseline finding): mobile home hides its
-  sidebar button at widths <=768px and BottomTabs has no theme entry. Functional
-  mobile theme switching is tested via the existing members-page menu; a separate
-  expected failure retains the home navigation expectation.
-- **Known Issue P2-5**: circle member's personal memo tab should exist. The old
-  `trip_members.trip_id` query produces the inferred schema's missing-column
-  error; mock must not invent that column to hide the defect.
+P2-4 (mobile upload/navigation non-overlap), P2-5 (personal memo tabs), and KI-N1
+(formerly P0-B1, mobile home sidebar/theme access) are now ordinary assertions.
+Error/retry coverage injects synthetic failures for each of plan's three queries,
+and memo group-members/memo queries. XLSX and legacy BIFF XLS previews are tested
+alongside CSV, without writing before confirmation. A locate-search regression
+checks initialization and manual edits against a synthetic Places response.
 
 Audit references: [sections 7, 11, 12](../../../audit-2026-12-24/TRIP_RECORD_PROJECT_AUDIT.md).
 The audit lives beside this repository; see the original task's absolute path if
@@ -105,5 +98,7 @@ video or HTML report is generated. In this Playwright version, failures matching
 retained but no trace or screenshot is retained. JSON results are in ignored
 `test-results/mock-results.json` or `test-results/local-results.json`. Separate
 mock/local artifact subdirectories preserve the two layer reports.
-Use `npm run test:e2e:clean` to remove only fixed allowlisted artifact directories.
+Use `npm run test:e2e:clean` to remove only fixed allowlisted artifact directories
+and this checkout's hashed temporary snapshots. Other worktree snapshots are not
+removed.
 The tracked `BASELINE_RESULTS.md` records actual runs and limitations.

@@ -148,3 +148,54 @@ Created:
 - `tests/e2e/fixtures/itinerary.csv`, `tests/e2e/fixtures/photo.png` (synthetic).
 - `tests/e2e-local/data-layer.spec.ts`.
 - `docs/testing/TESTING_GUIDE.md`, `docs/testing/BASELINE_RESULTS.md`.
+
+## 2026-12-24 — Phase 1.1 project health
+
+Branch `feat/korea-upgrade-phase-1`，基準 HEAD `6b55011`，所有修改留本機未提交。
+本節新增結果，以上 Phase 0 原始基準保留。**MOCK BACKEND，非正式服務或真機驗證。**
+
+Next／eslint-config-next **16.1.6 → 16.5.3**；SheetJS **0.18.5 → 官方 CDN 0.20.3**；
+ESLint **9.39.4 → 9.39.5**；React／React DOM 維持 **19.2.3**。
+Node 24.19.0、Playwright 1.66.1、Chromium；單一 worker、zero retries。
+
+| command | Exit | 實際結果 | Phase 0 比較 |
+|---|---:|---|---|
+| `npm run typecheck` | 0 | 零診斷 | 保持 PASS |
+| `npx eslint .` | 0 | 0 errors／6 no-img-element warnings；0 eslint-disable | 產品 33 errors／8 warnings → 0／6；忽略 tooling |
+| `npm test` | 0 | 81 pass／0 fail／0 skip | 73 → 81 |
+| `npm run test:db` | 0 | 8 pass／0 fail／0 skip | 保持 8；in-memory inferred schema |
+| `npm run test:scripts` | 0 | 17 pass／0 fail／0 skip | 保持 17 |
+| `LD_LIBRARY_PATH=/home/frank/.local/share/trip-record-pwlibs/root/usr/lib/x86_64-linux-gnu npm run test:e2e` | 0 | 90：80 pass／6 expected／4 skip／0 unexpected | Phase 0 66：49 pass／13 expected／4 skip |
+| `npm run test:e2e:clean` | 0 | 最終統計後已清理 | 僅本 checkout artifacts／hashed snapshot |
+| `node scripts/dev/with-isolated-env.mjs -- npm run build` | 0 | Turbopack compile、TypeScript、15/15 prerender 通過 | 保持 PASS；離線字型／dotenv-free allowlist snapshot |
+| `npm audit --omit=dev` | 0 | found 0 vulnerabilities | 9 → 0 |
+| `npm audit` | 0 | found 0 vulnerabilities | 25 → 0 |
+
+最終 run：UTC 2026-12-24T15:42:13.262Z 開始，374.204 秒，30 unique／90 project cases。
+Playwright console 的 86 passed 包含六個 expected failures；按 expectedStatus／最後 status 分類如下：
+
+| 專案 | Pass | 非預期失敗 | 預期失敗 | Skip |
+|---|---:|---:|---:|---:|
+| desktop-chromium | 26 | 0 | 2 | 2 |
+| mobile-pixel | 27 | 0 | 2 | 1 |
+| mobile-iphone | 27 | 0 | 2 | 1 |
+| **Total** | **80** | **0** | **6** | **4** |
+
+
+P2-4（手機照片列非重疊）、P2-5（個人成員 memo tab）、KI-N1／舊 P0-B1
+（手機首頁側欄可開啟並切換主題）已改正常斷言。P0-1 的六個 expected failures 保留。
+新增 plan 三來源 query error→retry、memo group-members／memo query error→retry、
+XLSX／BIFF XLS 預覽，以及定位搜尋初始化／人工修改回歸。新增單元測試 8 項
+（plan response 錯誤 4、試算表格式 4），沒有移除既有測試。
+
+測試副本關閉 Next 16.5 的 React debug WebSocket channel，讓封鎖 WS 的原有 harness
+仍可 hydration；外部網路 guards 保持。暫存前綴改為 checkout hash，清理不影響其他 worktree。
+build 使用既有 node_modules 的本機複本與靜態三 URL 字型 mock，沒有透過 Google 下載字型，
+也沒有在含真實 dotenv 的原 checkout 執行 Next build。產品字型與 next.config 未修改。
+
+逐筆公告、override 相容性、45 檔變更清單、回復與限制見
+[Batch 1.1 health](../phases/phase-1/BATCH_1_1_HEALTH.md)；解析器決策見
+[ADR-0006](../adr/ADR-0006-spreadsheet-parser.md)。Docker／local Supabase、真機／WebKit、
+正式 Auth／RLS／Realtime／CORS／備份還原仍未驗。Artifacts 在最後統計後依 allowlist 清理。
+
+穩定性限制 KI-N7：Pixel 支出新增／編輯案例有一次逾時；置中後的本輪案例仍耗 44.5s（原 timeout 45s），不宣稱已根治。全部斷言、正常 click 與 zero retries 保留。
