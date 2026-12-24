@@ -1,3 +1,4 @@
+import { queryError } from '@/lib/queryError';
 import { useQuery } from '@tanstack/react-query';
 import { wishlistApi } from '../api';
 import type { WishPlace } from '@/lib/types';
@@ -8,8 +9,8 @@ export function useWishPlaces() {
   return useQuery({
     queryKey: WISHLIST_KEY,
     queryFn: async () => {
-      const { data, error } = await wishlistApi.list();
-      if (error) throw error;
+      const { data, error, status } = await wishlistApi.list();
+      if (error) throw queryError(error, status);
       return (data ?? []) as WishPlace[];
     },
   });

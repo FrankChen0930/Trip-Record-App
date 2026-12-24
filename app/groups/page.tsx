@@ -1,4 +1,5 @@
 'use client';
+import QueryError from '@/components/QueryError';
 
 import { useState } from 'react';
 import Sidebar from '@/components/Sidebar';
@@ -14,9 +15,9 @@ import { useSaveGroup, useDeleteGroup, useToggleGroupMember } from '@/features/g
 
 export default function GroupsPage() {
   // 伺服器資料改由 feature hooks 提供
-  const { data: allGroups = [], isLoading: groupsLoading } = useGroups();
-  const { data: members = [], isLoading: membersLoading } = useMembers();
-  const { data: groupMembers = [], isLoading: gmLoading } = useGroupMembers();
+  const { data: allGroups = [], isLoading: groupsLoading, error: groupsError } = useGroups();
+  const { data: members = [], isLoading: membersLoading, error: membersError } = useMembers();
+  const { data: groupMembers = [], isLoading: gmLoading, error: gmError } = useGroupMembers();
   const loading = groupsLoading || membersLoading || gmLoading;
   // p9：admin 看得到／管得動全部身分組；一般成員只看得到自己所屬的組（唯讀）
   const { me, isAdmin } = useCurrentMember();
@@ -117,7 +118,7 @@ export default function GroupsPage() {
           </div>
         </div>
 
-        {loading ? (
+        {(groupsError || membersError || gmError) ? <QueryError error={groupsError || membersError || gmError} message="群組或成員名冊載入失敗，請重新整理後再試。" /> : loading ? (
           <div className="text-center py-16" style={{ color: 'var(--color-ink-muted)' }}>載入中...</div>
         ) : groups.length === 0 ? (
           <div className="empty-state">

@@ -1,3 +1,4 @@
+import { requireMutationRows } from '@/lib/mutationResult';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { membersApi } from '../api';
 import { groupsApi } from '@/features/groups/api';
@@ -6,13 +7,13 @@ import { groupsApi } from '@/features/groups/api';
 export function useAddMember() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async (payload: { real_name: string; nickname: string; pin: string; groupIds?: string[] }) => {
+    mutationFn: async (payload: { real_name: string; nickname: string; groupIds?: string[] }) => {
       const { groupIds, ...member } = payload;
       const { data, error } = await membersApi.create(member);
-      if (error) throw error;
+      requireMutationRows({ data, error });
+      if (!data) throw new Error('建立成員失敗，請確認權限。');
       for (const groupId of groupIds ?? []) {
-        const { error: gmErr } = await groupsApi.addMember(groupId, data.id);
-        if (gmErr) throw gmErr;
+        requireMutationRows(await groupsApi.addMember(groupId, data.id));
       }
     },
     onSuccess: () => {
@@ -27,8 +28,8 @@ export function useDeleteMember() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (id: string) => {
-      const { error } = await membersApi.remove(id);
-      if (error) throw error;
+      const result = await membersApi.remove(id);
+      requireMutationRows(result);
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['members'] }),
   });

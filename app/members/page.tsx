@@ -1,4 +1,5 @@
 'use client';
+import QueryError from '@/components/QueryError';
 
 import { useState } from 'react';
 import Sidebar from '@/components/Sidebar';
@@ -7,17 +8,17 @@ import Modal from '@/components/Modal';
 import { useToast } from '@/components/Toast';
 import { useConfirm } from '@/components/ConfirmDialog';
 import { MemberSkeleton } from '@/components/Skeleton';
-import { useCurrentMember } from '@/features/members/hooks/useCurrentMember';
 import { useMembers } from '@/features/members/hooks/useMembers';
+import { useCurrentMember } from '@/features/members/hooks/useCurrentMember';
 import { useVisibleMembers } from '@/features/members/hooks/useVisibleMembers';
 import { useAddMember, useDeleteMember } from '@/features/members/hooks/useMemberMutations';
 import { useGroups } from '@/features/groups/hooks/useGroups';
 
 export default function MembersPage() {
   // 伺服器資料改由 feature hooks（TanStack Query）提供
-  // 全名冊只給 PIN 登入比對用；列表顯示一律走 useVisibleMembers（p9 身分組可見性）
-  const { data: members = [], isLoading: loading } = useMembers();
-  const { visible: visibleMembers, isAdmin } = useVisibleMembers();
+  // 名冊遵守 session 成員所屬群組範圍。
+  const { isLoading: loading } = useMembers();
+  const { visible: visibleMembers, isAdmin, error: rosterError, isLoading: rosterLoading } = useVisibleMembers();
   const { data: groups = [] } = useGroups();
   const addMember = useAddMember();
   const deleteMember = useDeleteMember();
@@ -25,40 +26,22 @@ export default function MembersPage() {
   const [isSidebarOpen, setSidebarOpen] = useState(false);
   const [isAddModalOpen, setAddModalOpen] = useState(false);
 
-  const { myId: storedId } = useCurrentMember();
-  const [identityOverride, setMyId] = useState<string | null | undefined>();
-  const myId = identityOverride === undefined ? storedId : identityOverride;
-  const [pinInput, setPinInput] = useState('');
+  const { myId, me: currentUser } = useCurrentMember();
 
   const [newRealName, setNewRealName] = useState('');
   const [newNickname, setNewNickname] = useState('');
-  const [newPin, setNewPin] = useState('');
   const [newGroupIds, setNewGroupIds] = useState<string[]>([]);
 
   const { toast } = useToast();
   const { confirm } = useConfirm();
 
-  // PIN + localStorage 登入維持原狀（屬本機 UI 狀態），P2 導入 Auth 時再統一改寫。
-
-  const handleLogin = () => {
-    const user = members.find(m => m.pin === pinInput);
-    if (user) {
-      localStorage.setItem('my_member_id', user.id);
-      setMyId(user.id);
-      setPinInput('');
-      toast(`歡迎回來，${user.nickname}！`, 'success');
-    } else {
-      toast('驗證失敗：PIN 碼不正確', 'error');
-    }
-  };
-
   const handleAddMember = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newRealName || !newNickname || !newPin) { toast('請填寫完整資訊', 'warning'); return; }
+    if (!newRealName || !newNickname) { toast('請填寫完整資訊', 'warning'); return; }
     try {
-      await addMember.mutateAsync({ real_name: newRealName, nickname: newNickname, pin: newPin, groupIds: newGroupIds });
+      await addMember.mutateAsync({ real_name: newRealName, nickname: newNickname, groupIds: newGroupIds });
       setAddModalOpen(false);
-      setNewRealName(''); setNewNickname(''); setNewPin(''); setNewGroupIds([]);
+      setNewRealName(''); setNewNickname(''); setNewGroupIds([]);
       toast('新成員已加入團隊！', 'success');
     } catch (error) {
       toast('新增失敗：' + (error instanceof Error ? error.message : '未知錯誤'), 'error');
@@ -80,10 +63,10 @@ export default function MembersPage() {
     }
   };
 
-  const currentUser = members.find(m => m.id === myId);
 
   return (
     <div className="min-h-screen relative font-sans" style={{ background: 'transparent', color: 'var(--color-ink)' }}>
+      {rosterError ? <QueryError error={rosterError} message="成員名冊載入失敗，請重新整理後再試。" /> : rosterLoading ? <p role="status">載入成員名冊中…</p> : null}
       <Sidebar isOpen={isSidebarOpen} onClose={() => setSidebarOpen(false)} currentPage="members" />
 
       {/* 頂部導航 */}
@@ -95,41 +78,25 @@ export default function MembersPage() {
       <div className="max-w-xl mx-auto p-6 space-y-8">
 
         {/* 身分登入區 */}
-        {!myId ? (
-          <div className="hero-gradient text-white p-8 rounded-[2rem] relative overflow-hidden">
-            <div className="relative z-10">
-              <h2 className="text-sm font-bold mb-2 tracking-normal text-white">身分驗證</h2>
-              <p className="text-xs text-white mb-6">請輸入你的 4 位數 PIN 碼以同步個人資料</p>
-              <input
-                type="password" placeholder="• • • •" value={pinInput} onChange={e => setPinInput(e.target.value)}
-                className="w-full bg-white/10 border border-white/10 p-4 mb-6 text-center text-3xl tracking-[1em] outline-none rounded-2xl backdrop-blur-sm text-white placeholder:text-white/20 focus:border-white/30 transition-all"
-                maxLength={4}
-              />
-              <button onClick={handleLogin} className="w-full bg-surface text-[var(--color-primary-strong)] py-4 rounded-xl font-bold hover:bg-surface/90 transition-all active:scale-[0.98]">確認身分</button>
-            </div>
-          </div>
-        ) : (
           <div className="flex justify-between items-end bg-surface p-6 rounded-xl shadow-sm border border-[var(--color-border-hairline)]">
             <div>
               <p className="text-xs text-[var(--color-primary-strong)] font-bold uppercase tracking-widest mb-1">✓ Authenticated</p>
               <h2 className="text-2xl font-black">{currentUser?.nickname}</h2>
               <p className="text-xs text-[var(--color-ink-muted)] mt-0.5">{currentUser?.real_name}</p>
             </div>
-            <button onClick={() => { localStorage.removeItem('my_member_id'); setMyId(null); toast('已登出', 'info'); }} className="text-xs text-[var(--color-ink-muted)] hover:text-[var(--color-ink)] underline transition-colors">切換身分</button>
           </div>
-        )}
 
         {/* 成員列表 */}
         <div className="relative">
           <div className="absolute left-2 top-0 bottom-0 w-[1px] bg-[var(--color-border)] z-0" />
 
-          {loading ? <MemberSkeleton /> : (
+          {rosterError ? null : loading || rosterLoading ? <MemberSkeleton /> : (
             <div className="space-y-6">
               {visibleMembers.length === 0 ? (
                 <div className="empty-state">
                   <div className="empty-state-icon">👤</div>
                   <h3 className="text-lg font-bold mb-2" style={{ color: 'var(--color-ink-muted)' }}>{myId ? '你的身分組還沒有其他成員' : '請先驗證身分'}</h3>
-                  <p className="text-sm" style={{ color: 'var(--color-ink-muted)', opacity: 0.7 }}>{myId ? '名冊只會顯示與你同身分組的夥伴' : '輸入上方 PIN 碼後即可查看名冊'}</p>
+                  <p className="text-sm" style={{ color: 'var(--color-ink-muted)', opacity: 0.7 }}>{myId ? '名冊只會顯示與你同身分組的夥伴' : '請使用已授權的 Google 帳號登入'}</p>
                 </div>
               ) : visibleMembers.map((m) => (
                 <div key={m.id} className="relative pl-10 group">
@@ -184,10 +151,6 @@ export default function MembersPage() {
             <div>
               <label className="text-xs font-bold text-[var(--color-ink-muted)] block mb-2">顯示暱稱</label>
               <input value={newNickname} onChange={e => setNewNickname(e.target.value)} className="w-full border-none bg-[var(--color-bg-page)] p-4 rounded-xl outline-none focus:ring-2 focus:ring-[var(--color-primary)] transition-all" placeholder="輸入暱稱" />
-            </div>
-            <div>
-              <label className="text-xs font-bold text-[var(--color-ink-muted)] block mb-2">身分 PIN 碼 (4位數)</label>
-              <input value={newPin} onChange={e => setNewPin(e.target.value)} maxLength={4} className="w-full border-none bg-[var(--color-bg-page)] p-4 rounded-xl text-center tracking-[1em] font-bold outline-none focus:ring-2 focus:ring-[var(--color-primary)] transition-all" placeholder="0000" />
             </div>
             {groups.length > 0 && (
               <div>

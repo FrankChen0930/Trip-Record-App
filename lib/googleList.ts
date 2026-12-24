@@ -7,6 +7,30 @@ const ALLOWED_HOSTS = new Set([
   'maps.app.goo.gl', 'goo.gl', 'www.google.com', 'google.com', 'maps.google.com',
 ]);
 
+function googleListUrl(input: string): URL {
+  const url = new URL(input);
+  if (url.protocol !== 'https:' || url.username || url.password || url.port || !ALLOWED_HOSTS.has(url.hostname))
+    throw new Error('INVALID_GOOGLE_LIST_URL');
+  return url;
+}
+
+// Validate each redirect before sending any request. Never forward credentials.
+export async function fetchGoogleListUrl(input: string, fetcher: typeof fetch = fetch) {
+  let url = googleListUrl(input);
+  for (let hop = 0; hop <= 5; hop++) {
+    const response = await fetcher(url.href, {
+      headers: { 'User-Agent': UA, 'Accept-Language': 'zh-TW,zh;q=0.9' },
+      redirect: 'manual', signal: AbortSignal.timeout(10_000),
+    });
+    if (![301,302,303,307,308].includes(response.status)) return { response, url: url.href };
+    const location = response.headers.get('location');
+    await response.body?.cancel();
+    if (!location || hop === 5) throw new Error('GOOGLE_LIST_REDIRECT_LIMIT');
+    url = googleListUrl(new URL(location, url).href);
+  }
+  throw new Error('GOOGLE_LIST_REDIRECT_LIMIT');
+}
+
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36';
 
 export interface GoogleListPlace {
@@ -33,30 +57,16 @@ const asStr = (v: unknown): string | null => (typeof v === 'string' && v ? v : n
 const asNum = (v: unknown): number | null => (typeof v === 'number' ? v : null);
 
 export async function fetchGoogleMapsList(shareUrl: string): Promise<GoogleListResult> {
-  let parsed: URL;
-  try {
-    parsed = new URL(shareUrl);
-  } catch {
-    throw new Error('這不是有效的網址');
-  }
-  if (!ALLOWED_HOSTS.has(parsed.hostname)) {
-    throw new Error('請貼 Google Maps 的清單分享連結（maps.app.goo.gl/…）');
-  }
-
-  // 跟隨短連結重導向，從最終網址取清單 token
-  const res = await fetch(parsed.toString(), {
-    headers: { 'User-Agent': UA, 'Accept-Language': 'zh-TW,zh;q=0.9' },
-    redirect: 'follow',
-  });
-  const token = extractToken(res.url) ?? extractToken(shareUrl);
+  const { response: res, url: resolvedUrl } = await fetchGoogleListUrl(shareUrl);
+  if (!res.ok) throw new Error('GOOGLE_LIST_FETCH_FAILED');
+  const token = extractToken(resolvedUrl) ?? extractToken(shareUrl);
   if (!token) {
     throw new Error('連結裡找不到清單——請確認分享的是「已儲存的清單」而不是單一地點');
   }
 
   const pb = `!1m4!1s${token}!2e1!3m1!1e1!2e2!3e2!4i500`.replace(/!/g, '%21');
-  const listRes = await fetch(
-    `https://www.google.com/maps/preview/entitylist/getlist?authuser=0&hl=zh-TW&gl=tw&pb=${pb}`,
-    { headers: { 'User-Agent': UA, 'Accept-Language': 'zh-TW,zh;q=0.9' } }
+  const { response: listRes } = await fetchGoogleListUrl(
+    `https://www.google.com/maps/preview/entitylist/getlist?authuser=0&hl=zh-TW&gl=tw&pb=${pb}`
   );
   if (!listRes.ok) throw new Error(`Google 回應 ${listRes.status}，稍後再試`);
   const raw = await listRes.text();

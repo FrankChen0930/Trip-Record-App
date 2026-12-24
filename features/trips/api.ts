@@ -24,19 +24,20 @@ export const tripsApi = {
       .not('lat', 'is', null).order('id').range(from, to),
 
   create: (payload: TripPayload) =>
-    supabase.from('trips').insert([payload]).select().single(),
+    supabase.from('trips').insert([payload]).select('id').single(),
 
   update: (id: string, payload: TripPayload) =>
-    supabase.from('trips').update(payload).eq('id', id),
+    supabase.from('trips').update(payload).eq('id', id).select('id'),
 
   remove: (id: string) =>
-    supabase.from('trips').delete().eq('id', id),
+    supabase.from('trips').delete().eq('id', id).select('id'),
 
   // 上傳封面到 Supabase Storage，回傳公開網址
-  uploadCover: async (file: File): Promise<string> => {
-    const ext = file.name.split('.').pop();
-    const fileName = `${Math.random().toString(36).substring(2)}.${ext}`;
-    const filePath = `covers/${fileName}`;
+  uploadCover: async (file: File, tripId: string): Promise<string> => {
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(tripId)) throw new Error('旅程資料無效');
+    const ext = file.name.split('.').pop()?.toLowerCase();
+    if (!ext || !/^(jpg|jpeg|png|gif|webp)$/.test(ext)) throw new Error('不支援的封面格式');
+    const filePath = `covers/${tripId}/${crypto.randomUUID()}.${ext}`;
     const { error } = await supabase.storage.from('trip-covers').upload(filePath, file);
     if (error) throw error;
     const { data } = supabase.storage.from('trip-covers').getPublicUrl(filePath);

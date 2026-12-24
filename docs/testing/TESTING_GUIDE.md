@@ -37,7 +37,7 @@ outside localhost/127.0.0.1 fail closed. This avoids Google font downloads witho
 changing product files. Google typography is not verified; without installed CJK
 fonts this headless environment can render Chinese glyphs as boxes. Every browser page request goes through `page.route('**/*')`
 and a context-wide guard; any hostname besides exactly `localhost`/`127.0.0.1` is
-aborted. WebSockets are closed (the snapshot disables Next 16.5's dev-only React debug channel so Flight hydration can complete), service workers blocked, Google/Places proxy
+aborted. External WebSockets are closed; only same-origin Next HMR is allowed (the snapshot disables Next 16.5's dev-only React debug channel so Flight hydration can complete), service workers blocked, Google/Places proxy
 handlers intercepted. Unknown loopback Supabase paths are aborted rather than
 passed to any running local stack. Original/thumbnail media use synthetic PNGs;
 R2 presign and PUT use an isolated loopback object mock. No real image is uploaded.
@@ -62,9 +62,11 @@ Mobile projects repeat key pages and CRUD; mouse drag is desktop-only and mobile
 touch dragging remains unverified. Map tiles/routes and external links are not
 visual or connectivity checks. Synthetic expense amounts carry no currency claim.
 
-After Phase 1.1, expected failures remain only for **P0-1**: a circle-A
-member must not access circle-B by direct URL/API. The six assertions still
-model the audit's RLS-off behavior; they do not inspect a production policy.
+Phase 1 now contains `hotfix-1.0-rc1`; see [hotfix acceptance](../hotfix/HOTFIX_1_0_ACCEPTANCE.md).
+P0-1 direct cross-group URL/API checks are ordinary passing assertions against the
+synthetic authenticated session and RLS model. Signed-out API reads return 401,
+and authenticated cross-group reads return no rows. This does not verify production
+RLS or OAuth. No expected-failure markers remain for the resolved audit issues.
 
 P2-4 (mobile upload/navigation non-overlap), P2-5 (personal memo tabs), and KI-N1
 (formerly P0-B1, mobile home sidebar/theme access) are now ordinary assertions.

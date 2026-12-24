@@ -4,19 +4,51 @@ import { seed, id, type Row } from './seed';
 export { expect, id };
 export const png = readFileSync('tests/e2e/fixtures/photo.png');
 export type Write = { table: string; method: string; body: unknown; query: string };
-export const test = base.extend<{ mock: { writes: Write[]; blocked: string[]; tables: Record<string, Row[]> }; member: number | null }>({
+export const test = base.extend<{ mock: { writes: Write[]; blocked: string[]; tables: Record<string, Row[]> }; member: number | null; rpcAvailable: boolean }>({
   member: [22, { option: true }],
-  mock: [async ({ page, context, member }, use) => {
+  rpcAvailable: [true, { option: true }],
+  mock: [async ({ page, context, member, rpcAvailable, baseURL }, use) => {
     const tables = seed(), writes: Write[] = [], blocked: string[] = [];
     let next = 1000;
-    await context.addInitScript(memberId => { if (memberId) localStorage.setItem('my_member_id', memberId); else localStorage.removeItem('my_member_id'); }, member ? id(member) : null);
-    await context.routeWebSocket('**/*', ws => ws.close());
+    // Synthetic auth session, no PIN/local identity. 99 represents signed-in unbound.
+    const userId = member === null ? null : id(member === 20 ? 1 : member === 21 ? 2 : member);
+    for (const m of tables.trip_members) if (m.id === id(22) || m.id === id(23)) m.user_id = m.id;
+    const user = { id: userId, email: 'session@example.test', aud: 'authenticated', role: 'authenticated', user_metadata: {}, app_metadata: { provider: 'google' } };
+    const token = `mock-session-${member}`;
+    const session = { access_token: token, refresh_token: 'synthetic-refresh', token_type: 'bearer', expires_at: Math.floor(Date.now()/1000)+3600, expires_in: 3600, user };
+    await context.addInitScript(({ session, signedIn }) => {
+      localStorage.removeItem('my_member_id');
+      if (signedIn) localStorage.setItem('sb-127-auth-token', JSON.stringify(session));
+      else localStorage.removeItem('sb-127-auth-token');
+    }, { session, signedIn: member !== null });
+    const me = tables.trip_members.find(m => m.user_id === userId);
+    const myGroups = tables.group_members.filter(g => g.member_id === me?.id).map(g => g.group_id);
+    const canTrip = (tripId: unknown) => !!me && tables.trips.some(t => t.id === tripId && (me.role === 'admin' || myGroups.includes(t.group_id)));
+    const canRead = (table: string, row: Row): boolean => {
+      if (!me) return false;
+      if (table === 'trips') return canTrip(row.id);
+      if (table === 'trip_members') return me.role === 'admin' || row.id === me.id || tables.group_members.some(g => g.member_id === row.id && myGroups.includes(g.group_id));
+      if (table === 'groups' || table === 'group_members') return me.role === 'admin' || myGroups.includes(table === 'groups' ? row.id : row.group_id);
+      if (table === 'wish_places') return me.role === 'admin' || row.found_by === me.id;
+      if (table === 'trip_member_ticket_status') return canTrip(tables.trip_itinerary.find(i => i.id === row.itinerary_id)?.trip_id);
+      return canTrip(row.trip_id);
+    };
+    // Next 16.5 uses loopback HMR for its React debug channel; closing it stalls hydration.
+    await context.routeWebSocket('**/*', ws => {
+      const url = new URL(ws.url());
+      if (url.origin.replace(/^ws/, 'http') === new URL(baseURL!).origin && ['/_next/webpack-hmr', '/_next/hmr'].includes(url.pathname)) ws.connectToServer();
+      else ws.close();
+    });
+    const canWrite = (table: string, row: Row) => table === 'trips'
+      ? !!me && (me.role === 'admin' || myGroups.includes(row.group_id)) : canRead(table,row);
     // Context guard covers popups; explicit page guard covers every page request.
     const handler: Parameters<typeof page.route>[1] = async route => {
       const req = route.request(), url = new URL(req.url());
       if (!['127.0.0.1', 'localhost'].includes(url.hostname)) { blocked.push(req.url()); await route.abort('blockedbyclient'); return; }
       const json = (data: unknown, status = 200, headers = {}) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(data), headers });
+      if (url.pathname.startsWith('/api/') && (req.headers().authorization !== `Bearer ${token}` || !me)) { await json({ error: 'MEMBER_REQUIRED' }, 403); return; }
       if (url.pathname === '/api/photos/presign') {
+        if (!canTrip(req.postDataJSON().tripId)) { await json({ error: 'TRIP_FORBIDDEN' }, 403); return; }
         writes.push({ table: 'presign', method: req.method(), body: req.postDataJSON(), query: '' });
         const key = `trips/${id(41)}/day1/mock.webp`;
         await json({ key, uploadUrl: 'http://127.0.0.1:54321/mock-put/main', thumbUploadUrl: 'http://127.0.0.1:54321/mock-put/thumb', contentType: 'image/webp' }); return;
@@ -26,13 +58,29 @@ export const test = base.extend<{ mock: { writes: Write[]; blocked: string[]; ta
       if (url.pathname.startsWith('/api/places/')) { await json({ results: [], weekdayDescriptions: [] }); return; }
       if (url.pathname.startsWith('/mock-put/')) { writes.push({ table: 'object', method: req.method(), body: { bytes: req.postDataBuffer()?.length, contentType: req.headers()['content-type'] }, query: '' }); await route.fulfill({ status: 200 }); return; }
       if (url.pathname.startsWith('/mock-media/')) { await route.fulfill({ contentType: 'image/png', body: png }); return; }
-      if (url.pathname.startsWith('/auth/v1/')) { await json({ user: null, session: null }); return; }
-      if (url.pathname.startsWith('/storage/v1/')) { await json({ Key: 'mock-cover' }); return; }
+      if (url.pathname.startsWith('/auth/v1/')) { await json(userId ? user : { user: null, session: null }); return; }
+      if (url.pathname.startsWith('/storage/v1/')) {
+        if (['POST', 'PUT', 'DELETE'].includes(req.method())) {
+          const match = url.pathname.match(/\/trip-covers\/covers\/([0-9a-f-]{36})\//);
+          if (!match || !canTrip(match[1])) { await json({ message: 'RLS_DENIED' }, 403); return; }
+          writes.push({ table: 'cover-storage', method: req.method(), body: { bytes: req.postDataBuffer()?.length }, query: url.pathname });
+        }
+        await json({ Key: 'mock-cover' }); return;
+      }
       if (url.pathname.startsWith('/realtime/')) { await route.abort(); return; }
+      if (url.pathname.startsWith('/rest/v1/rpc/')) {
+        if (!rpcAvailable) { await json({code:'PGRST202'},404); return; }
+        if (url.pathname.endsWith('/app_claim_member_by_verified_email')) { await json(me ? 'ALREADY_BOUND' : 'EMAIL_MISMATCH'); return; }
+        if (url.pathname.endsWith('/app_list_members')) {
+          await json(tables.trip_members.filter(m=>canRead('trip_members',m)).map(m=>({id:m.id,nickname:m.nickname,real_name:m.real_name,role:m.role,user_id:m.user_id,created_at:m.created_at,email:me?.role==='admin'||m.id===me?.id?m.email:null}))); return;
+        }
+        await json({code:'PGRST202'},404); return;
+      }
       if (url.pathname.startsWith('/rest/v1/')) {
+        if (req.headers().authorization !== `Bearer ${token}`) { await json({error:'AUTH_REQUIRED'},401); return; }
         const table = url.pathname.split('/').at(-1)!;
         if (!tables[table]) { await json({ message: `Unknown mock table ${table}` }, 400); return; }
-        let rows = tables[table].filter(row => [...url.searchParams].every(([key, filter]) => {
+        let rows = tables[table].filter(row => canRead(table,row)).filter(row => [...url.searchParams].every(([key, filter]) => {
           if (['select', 'order', 'limit', 'offset', 'on_conflict', 'columns'].includes(key)) return true;
           if (filter.startsWith('eq.')) return String(row[key]) === filter.slice(3);
           if (filter.startsWith('in.(')) return filter.slice(4, -1).split(',').map(s => s.replaceAll('"', '')).includes(String(row[key]));
@@ -46,6 +94,9 @@ export const test = base.extend<{ mock: { writes: Write[]; blocked: string[]; ta
         if (['POST', 'PATCH', 'DELETE'].includes(method)) {
           const body = req.postData() ? req.postDataJSON() : null;
           writes.push({ table, method, body, query: url.search });
+          const proposed = Array.isArray(body) ? body : [body];
+          if (method !== 'DELETE' && (['groups','group_members','trip_members'].includes(table) ? me?.role !== 'admin' :
+            (method === 'POST' ? proposed.some(r=>!canWrite(table,r)) : rows.some(r=>!canWrite(table,{...r,...body}))))) { await json({error:'RLS_DENIED'},403); return; }
           if (method === 'POST') { rows = (Array.isArray(body) ? body : [body]).map(row => ({ id: id(next++), created_at: '2026-12-24T00:00:00Z', ...row })); tables[table].push(...rows); }
           if (method === 'PATCH') rows.forEach(row => Object.assign(row, body));
           if (method === 'DELETE') tables[table] = tables[table].filter(row => !rows.includes(row));

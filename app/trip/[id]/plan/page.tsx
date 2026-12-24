@@ -1,4 +1,6 @@
 'use client';
+import { authFetch } from '@/lib/authFetch';
+
 
 import { useState, useSyncExternalStore, useMemo } from 'react';
 import { useParams, useRouter } from 'next/navigation';
@@ -344,7 +346,7 @@ export default function PlanPage() {
     if (!glistUrl.trim()) { toast('請先貼上清單分享連結', 'warning'); return; }
     setGlistLoading(true);
     try {
-      const res = await fetch('/api/places/import-list', {
+      const res = await authFetch('/api/places/import-list', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ url: glistUrl.trim() }),
       });
@@ -573,7 +575,9 @@ export default function PlanPage() {
   };
 
   const handleRemoveItinerary = (id: string) => {
-    removeItinerary.mutate(id);
+    removeItinerary.mutate(id, {
+      onError: (error) => toast('刪除失敗：' + (error instanceof Error ? error.message : '未知錯誤'), 'error'),
+    });
   };
 
   const handleAddBucketItem = async (e: React.FormEvent) => {
@@ -609,7 +613,7 @@ export default function PlanPage() {
     }
   };
 
-  if (tripQuery.error || planQuery.error) return <QueryError message="規劃資料載入失敗，請重試" onRetry={() => { void tripQuery.refetch(); void planQuery.refetch(); }} />;
+  if (tripQuery.error || planQuery.error) return <QueryError error={tripQuery.error || planQuery.error} message="規劃資料載入失敗，請重試" onRetry={() => { void tripQuery.refetch(); void planQuery.refetch(); }} />;
   if (tripQuery.isLoading || planQuery.isLoading) return <p role="status" className="p-6">載入規劃資料中…</p>;
 
   return (

@@ -1,3 +1,4 @@
+import { requireMutationRows } from '@/lib/mutationResult';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { planApi } from '../api';
 import type { BucketItem, ItineraryItem } from '@/lib/types';
@@ -19,14 +20,14 @@ export function useAssignBucket(tripId: string | undefined, defaultTransport = '
         lat: vars.bucketItem.lat ?? null, lng: vars.bucketItem.lng ?? null,
         place_id: vars.bucketItem.place_id ?? null,
       });
-      if (insErr) throw insErr;
+      requireMutationRows({ data: inserted, error: insErr });
       try {
-        const { error } = await planApi.removeBucket(vars.bucketItem.id);
-        if (error) throw error;
+        const result = await planApi.removeBucket(vars.bucketItem.id);
+        requireMutationRows(result);
       } catch (error) {
         try {
-          const { error: rollbackError } = await planApi.removeItinerary(inserted!.id);
-          if (rollbackError) throw rollbackError;
+          const result = await planApi.removeItinerary(inserted!.id);
+          requireMutationRows(result);
         } catch (rollbackError) {
           console.warn('指派行程補償刪除失敗', rollbackError);
         }
@@ -64,11 +65,11 @@ export function useInsertItinerary(tripId: string | undefined, defaultTransport 
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (vars: { day: number; time: string; title: string }) => {
-      const { error } = await planApi.insertItinerary({
+      const result = await planApi.insertItinerary({
         trip_id: tripId, day: vars.day, start_time: vars.time, location: vars.title,
         item_type: 'activity', transport_type: defaultTransport,
       });
-      if (error) throw error;
+      requireMutationRows(result);
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: planKey(tripId) }),
   });
@@ -79,11 +80,11 @@ export function useSetDefaultTransport(tripId: string | undefined) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (vars: { transport: string; applyToExisting: boolean }) => {
-      const { error } = await planApi.setTripDefaultTransport(tripId, vars.transport);
-      if (error) throw error;
+      const result = await planApi.setTripDefaultTransport(tripId, vars.transport);
+      requireMutationRows(result);
       if (vars.applyToExisting) {
-        const { error: e2 } = await planApi.updateAllItineraryTransport(tripId, vars.transport);
-        if (e2) throw e2;
+        const { error } = await planApi.updateAllItineraryTransport(tripId, vars.transport);
+        if (error) throw new Error(error.message);
       }
     },
     onSuccess: () => {
@@ -99,8 +100,8 @@ export function useMoveItinerary(tripId: string | undefined) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (vars: { id: string; day: number; time: string }) => {
-      const { error } = await planApi.updateItinerary(vars.id, { day: vars.day, start_time: vars.time });
-      if (error) throw error;
+      const result = await planApi.updateItinerary(vars.id, { day: vars.day, start_time: vars.time });
+      requireMutationRows(result);
     },
     onMutate: async (vars) => {
       await queryClient.cancelQueries({ queryKey: planKey(tripId) });
@@ -135,14 +136,14 @@ export function useUnassignItinerary(tripId: string | undefined) {
         note: item.note ?? null, link,
         lat: item.lat ?? null, lng: item.lng ?? null, place_id: item.place_id ?? null,
       });
-      if (insErr) throw insErr;
+      requireMutationRows({ data: inserted, error: insErr });
       try {
-        const { error } = await planApi.removeItinerary(item.id);
-        if (error) throw error;
+        const result = await planApi.removeItinerary(item.id);
+        requireMutationRows(result);
       } catch (error) {
         try {
-          const { error: rollbackError } = await planApi.removeBucket(inserted!.id);
-          if (rollbackError) throw rollbackError;
+          const result = await planApi.removeBucket(inserted!.id);
+          requireMutationRows(result);
         } catch (rollbackError) {
           console.warn('退回備選補償刪除失敗', rollbackError);
         }
@@ -181,8 +182,8 @@ export function useUpdateItineraryItem(tripId: string | undefined) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (vars: { id: string; data: Record<string, unknown> }) => {
-      const { error } = await planApi.updateItinerary(vars.id, vars.data);
-      if (error) throw error;
+      const result = await planApi.updateItinerary(vars.id, vars.data);
+      requireMutationRows(result);
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: planKey(tripId) }),
   });
@@ -193,8 +194,8 @@ export function useUpdateBucketItem(tripId: string | undefined) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (vars: { id: string; data: Record<string, unknown> }) => {
-      const { error } = await planApi.updateBucket(vars.id, vars.data);
-      if (error) throw error;
+      const result = await planApi.updateBucket(vars.id, vars.data);
+      requireMutationRows(result);
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: planKey(tripId) }),
   });
@@ -204,8 +205,8 @@ export function useRemoveBucketItem(tripId: string | undefined) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (id: string) => {
-      const { error } = await planApi.removeBucket(id);
-      if (error) throw error;
+      const result = await planApi.removeBucket(id);
+      requireMutationRows(result);
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: planKey(tripId) }),
   });
@@ -215,8 +216,8 @@ export function useRemoveItinerary(tripId: string | undefined) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (id: string) => {
-      const { error } = await planApi.removeItinerary(id);
-      if (error) throw error;
+      const result = await planApi.removeItinerary(id);
+      requireMutationRows(result);
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: planKey(tripId) }),
   });
@@ -226,8 +227,8 @@ export function useAddBucket(tripId: string | undefined) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (row: Parameters<typeof planApi.addBucket>[0]) => {
-      const { error } = await planApi.addBucket(row);
-      if (error) throw error;
+      const result = await planApi.addBucket(row);
+      requireMutationRows(result);
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: planKey(tripId) }),
   });
@@ -246,8 +247,8 @@ export function useAddBucketPlace(tripId: string | undefined) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (vars: { category: string; title: string } & BucketPlaceInput) => {
-      const { error } = await planApi.addBucket({ trip_id: tripId, ...vars });
-      if (error) throw error;
+      const result = await planApi.addBucket({ trip_id: tripId, ...vars });
+      requireMutationRows(result);
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: planKey(tripId) }),
   });
@@ -259,8 +260,8 @@ export function useUpdateBucketPlace(tripId: string | undefined) {
   return useMutation({
     mutationFn: async (vars: { id: string } & BucketPlaceInput) => {
       const { id, ...data } = vars;
-      const { error } = await planApi.updateBucket(id, data);
-      if (error) throw error;
+      const result = await planApi.updateBucket(id, data);
+      requireMutationRows(result);
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: planKey(tripId) }),
   });
@@ -275,11 +276,11 @@ export function useSaveAccommodation(tripId: string | undefined) {
         check_in: vars.checkIn || null, check_out: vars.checkOut || null, note: vars.note || null,
       };
       if (vars.id) {
-        const { error } = await planApi.updateAccommodation(vars.id, fields);
-        if (error) throw error;
+        const result = await planApi.updateAccommodation(vars.id, fields);
+        requireMutationRows(result);
       } else {
-        const { error } = await planApi.insertAccommodation({ trip_id: tripId, day: vars.day, ...fields });
-        if (error) throw error;
+        const result = await planApi.insertAccommodation({ trip_id: tripId, day: vars.day, ...fields });
+        requireMutationRows(result);
       }
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: planKey(tripId) }),

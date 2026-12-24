@@ -1,4 +1,5 @@
 'use client';
+import QueryError from '@/components/QueryError';
 
 import { useState } from 'react';
 import { useParams } from 'next/navigation';
@@ -6,7 +7,6 @@ import Sidebar from '@/components/Sidebar';
 import { useToast } from '@/components/Toast';
 import type { TripMemo } from '@/lib/types';
 import { useTrip } from '@/features/trips/hooks/useTrip';
-import { QueryError } from '@/components/QueryError';
 import { useMemoMembers } from '@/features/memo/hooks/useMemoMembers';
 import { useMemos } from '@/features/memo/hooks/useMemos';
 import { useAddMemo, useUpdateMemo, useDeleteMemo } from '@/features/memo/hooks/useMemoMutations';
@@ -170,7 +170,7 @@ export default function MemoPage() {
     deleteMemo.mutate(id);
   };
 
-  if (memberQuery.error || memoQuery.error) return <QueryError message="備忘錄資料載入失敗，請重試" onRetry={() => { void memberQuery.refetch(); void memoQuery.refetch(); }} />;
+  if (memberQuery.error || memoQuery.error) return <QueryError error={memberQuery.error || memoQuery.error} message="備忘錄資料載入失敗，請重試" onRetry={() => { void memberQuery.refetch(); void memoQuery.refetch(); }} />;
   if (memberQuery.isLoading || memoQuery.isLoading) return <p role="status" className="p-6">載入備忘錄中…</p>;
 
   return (

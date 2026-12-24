@@ -33,3 +33,5 @@ Phase 0 狀態以 [Phase 0 完成報告](phases/phase-0/PHASE_0_COMPLETION_REPOR
 [舊架構藍圖](../REDESIGN_ARCHITECTURE.md)、[舊 Auth runbook](../P2_AUTH_RLS_RUNBOOK.md) 與 STATUS 下方保留歷史。舊 P0–P6 編號和本輪 Phase 0–6 不相同；舊 runbook 不是可直接執行的操作手冊，尤其不得照原樣執行 p2b。
 
 公開文件只記錄變數名稱、合成案例、技術事實與決策；不得加入真實成員資料、金鑰、token、資料 dump 或備份內容。
+
+2026-12-25：Phase 1 已整合 `hotfix-1.0-rc1`（本機 merge，待協調者 review／commit）；安全修補與部署限制見 [docs/hotfix/](hotfix/HOTFIX_1_0_ACCEPTANCE.md)。未操作 production／SQL／RLS。

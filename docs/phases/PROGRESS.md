@@ -40,3 +40,5 @@ Docker 安裝方式、PostgreSQL client、專用 backup credentials、使用者�
 ## Phase 1.1 更新（2026-12-24）
 
 使用者已核准 project health 工作包；原 Phase 0 表保留歷史。型別、unit 81、DB 8、scripts 17、隔離 build 已通過；lint 為 0 errors／6 圖片 warnings，production／full audit 皆 0。完整 E2E 最終結果與證據邊界見 [批次報告](phase-1/BATCH_1_1_HEALTH.md)。沒有正式操作或 Git 提交，Phase 1 其餘工作包不因本批完成而視為完成。
+
+2026-12-25：Phase 1 已整合 `hotfix-1.0-rc1`（本機 merge，待協調者 review／commit）；安全修補與部署限制見 [docs/hotfix/](../hotfix/HOTFIX_1_0_ACCEPTANCE.md)。未操作 production／SQL／RLS。

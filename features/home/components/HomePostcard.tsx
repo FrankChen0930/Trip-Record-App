@@ -12,7 +12,7 @@ export function HomePostcard(props: HomeLayoutProps) {
     {props.trips.length === 0 && props.emptyState}
     <section className="home-postcard-grid" aria-label="旅程明信片">
       {props.trips.map(trip => <TripCard key={trip.id} {...props} trip={trip} layout="postcard" />)}
-      <button type="button" className="home-new-postcard" onClick={props.onCreate}><span aria-hidden="true">＋</span>寫一張新的明信片</button>
+      <button type="button" className="home-new-postcard" onClick={props.onCreate} disabled={!props.canCreateTrip}><span aria-hidden="true">＋</span>寫一張新的明信片</button>
     </section>
   </main>;
 }

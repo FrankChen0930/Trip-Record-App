@@ -1,3 +1,4 @@
+import { authFetch } from '@/lib/authFetch';
 // 前端呼叫自家 Places 代理（app/api/places/*），不直接碰 Google、也拿不到金鑰。
 
 export interface PlaceResult {
@@ -14,7 +15,7 @@ export interface PlaceResult {
 export type NearbyKind = 'attraction' | 'food' | 'cafe';
 
 async function postJson<T>(url: string, body: unknown): Promise<T> {
-  const res = await fetch(url, {
+  const res = await authFetch(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),

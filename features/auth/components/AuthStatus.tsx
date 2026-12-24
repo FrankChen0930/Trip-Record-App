@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useState } from 'react';
 import { LogIn, LogOut, UserCircle } from 'lucide-react';
 import { useToast } from '@/components/Toast';
-import { useMembers } from '@/features/members/hooks/useMembers';
+import { useCurrentMember } from '@/features/members/hooks/useCurrentMember';
 import { useSession } from '../hooks/useSession';
 import { authApi } from '../api';
 
@@ -12,7 +12,7 @@ import { authApi } from '../api';
 // 已登入顯示綁定成員的暱稱（尚未綁定則顯示 email）與登出鈕。
 export function AuthStatus({ onNavigate }: { onNavigate?: () => void }) {
   const { session, loading } = useSession();
-  const { data: members = [] } = useMembers();
+  const { me } = useCurrentMember();
   const { toast } = useToast();
   const [failedAvatar, setFailedAvatar] = useState<string | null>(null);
 
@@ -34,7 +34,6 @@ export function AuthStatus({ onNavigate }: { onNavigate?: () => void }) {
     );
   }
 
-  const me = members.find((m) => m.user_id === session.user.id);
   const displayName = me?.nickname ?? session.user.email ?? '已登入';
   const avatarUrl = session.user.user_metadata?.avatar_url;
   const showAvatar = typeof avatarUrl === 'string' && /^https?:\/\//i.test(avatarUrl) && avatarUrl !== failedAvatar;

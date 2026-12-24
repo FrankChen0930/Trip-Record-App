@@ -1,3 +1,5 @@
+import { useToast } from '@/components/Toast';
+import { requireMutationRows } from '@/lib/mutationResult';
 import { useEffect, useRef } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { wishlistApi, fetchBusinessStatus } from '../api';
@@ -8,8 +10,8 @@ export function useAddWishPlace() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (row: Record<string, unknown>) => {
-      const { error } = await wishlistApi.add(row);
-      if (error) throw error;
+      const result = await wishlistApi.add(row);
+      requireMutationRows(result);
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: WISHLIST_KEY }),
   });
@@ -19,8 +21,8 @@ export function useUpdateWishPlace() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (vars: { id: string; data: Record<string, unknown> }) => {
-      const { error } = await wishlistApi.update(vars.id, vars.data);
-      if (error) throw error;
+      const result = await wishlistApi.update(vars.id, vars.data);
+      requireMutationRows(result);
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: WISHLIST_KEY }),
   });
@@ -30,8 +32,8 @@ export function useRemoveWishPlace() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (id: string) => {
-      const { error } = await wishlistApi.remove(id);
-      if (error) throw error;
+      const result = await wishlistApi.remove(id);
+      requireMutationRows(result);
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: WISHLIST_KEY }),
   });
@@ -44,11 +46,11 @@ export function useCheckWishStatus() {
     mutationFn: async (p: WishPlace) => {
       if (!p.place_id) throw new Error('此項目尚未定位，無法檢查');
       const status = await fetchBusinessStatus(p.place_id);
-      const { error } = await wishlistApi.update(p.id, {
+      const result = await wishlistApi.update(p.id, {
         business_status: status,
         status_checked_at: new Date().toISOString(),
       });
-      if (error) throw error;
+      requireMutationRows(result);
       return status;
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: WISHLIST_KEY }),
@@ -61,6 +63,7 @@ const STALE_BATCH = 5;
 // 進頁面時自動補檢查：挑「超過 30 天沒檢查」的前 5 筆（有 place_id 者），逐筆更新。
 // 每次 mount 只跑一輪，額度花費極低（Details 只取 businessStatus）。
 export function useStaleStatusCheck(places: WishPlace[] | undefined) {
+  const { toast } = useToast();
   const queryClient = useQueryClient();
   const ran = useRef(false);
 
@@ -74,18 +77,23 @@ export function useStaleStatusCheck(places: WishPlace[] | undefined) {
     ran.current = true;
 
     (async () => {
+      let reportedFailure = false;
       for (const p of stale) {
         try {
           const status = await fetchBusinessStatus(p.place_id as string);
-          await wishlistApi.update(p.id, {
+          const result = await wishlistApi.update(p.id, {
             business_status: status,
             status_checked_at: new Date().toISOString(),
           });
-        } catch {
-          // 單筆失敗不擋其他筆
+          requireMutationRows(result);
+        } catch (error) {
+          if (!reportedFailure) {
+            toast('地點狀態更新失敗：' + (error instanceof Error ? error.message : '請確認權限後重試。'), 'error');
+            reportedFailure = true;
+          }
         }
       }
       queryClient.invalidateQueries({ queryKey: WISHLIST_KEY });
     })();
-  }, [places, queryClient]);
+  }, [places, queryClient, toast]);
 }

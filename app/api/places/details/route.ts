@@ -1,3 +1,4 @@
+import { requireMember, authErrorResponse } from '@/lib/serverAuth';
 import { checkOrigin } from '@/lib/apiGuard';
 import { NextRequest, NextResponse } from 'next/server';
 import { placeBusinessStatus } from '@/lib/places';
@@ -8,6 +9,7 @@ export async function POST(req: NextRequest) {
   const denied = checkOrigin(req);
   if (denied) return denied;
   try {
+    await requireMember(req);
     const { placeId } = await req.json();
     if (typeof placeId !== 'string' || !placeId.trim() || placeId.length > 300) {
       return NextResponse.json({ error: 'placeId 格式錯誤' }, { status: 400 });
@@ -15,7 +17,6 @@ export async function POST(req: NextRequest) {
     const businessStatus = await placeBusinessStatus(placeId.trim());
     return NextResponse.json({ businessStatus });
   } catch (e) {
-    const message = e instanceof Error ? e.message : String(e);
-    return NextResponse.json({ error: message }, { status: 500 });
+    return authErrorResponse(e);
   }
 }

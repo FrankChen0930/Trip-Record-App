@@ -1,4 +1,6 @@
 'use client';
+import QueryError from '@/components/QueryError';
+import { useCurrentMember } from '@/features/members/hooks/useCurrentMember';
 
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { useParams } from 'next/navigation';
@@ -11,8 +13,6 @@ import { ExpenseSkeleton } from '@/components/Skeleton';
 import type { Expense } from '@/lib/types';
 import { Menu, DollarSign, Trash2, Edit2, Copy, Receipt } from 'lucide-react';
 import { useTrip } from '@/features/trips/hooks/useTrip';
-import { useCurrentMember } from '@/features/members/hooks/useCurrentMember';
-import { QueryError } from '@/components/QueryError';
 import { useTripMembers } from '@/features/members/hooks/useTripMembers';
 import { useExpenses } from '@/features/expenses/hooks/useExpenses';
 import { useSaveExpense, useDeleteExpense, useSettleDebt } from '@/features/expenses/hooks/useExpenseMutations';
@@ -34,7 +34,7 @@ export default function TripExpensePage() {
   const { data: tripInfo } = useTrip(tripId);
   // p9：成員名單限定為旅程所屬身分組（代墊人/分攤對象不再列出全站成員）
   const memberQuery = useTripMembers(tripId);
-  const { data: members } = memberQuery;
+  const { data: members, error: rosterError, isLoading: rosterLoading } = memberQuery;
   const expensesQuery = useExpenses(tripId);
   const { data: expenses = [], isLoading: loading } = expensesQuery;
   const saveExpense = useSaveExpense(tripId);
@@ -187,7 +187,9 @@ export default function TripExpensePage() {
   const headerHeight = 280;
   const opacity = reducedMotion ? 1 : Math.max(0, 1 - scrollY / headerHeight);
 
-  if (memberQuery.error || expensesQuery.error) return <QueryError message="帳務資料載入失敗，請重試" onRetry={() => { void memberQuery.refetch(); void expensesQuery.refetch(); }} />;
+  if (rosterError || expensesQuery.error) return <QueryError error={rosterError || expensesQuery.error} message={rosterError ? "成員名冊載入失敗，請重新整理後再試。" : "帳務資料載入失敗，請重試"} onRetry={() => { void memberQuery.refetch(); void expensesQuery.refetch(); }} />;
+
+  if (rosterLoading) return <p role="status" className="p-4">載入成員名冊中…</p>;
 
   return (
     <div className="min-h-screen relative motion-reduce:[&_*]:transition-none" style={{ background: 'transparent', color: 'var(--color-ink)' }}>

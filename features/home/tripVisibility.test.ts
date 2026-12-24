@@ -12,9 +12,9 @@ test('未驗證身分不可透過公開旅程或群組篩選看資料', () => {
   assert.deepEqual(homeAvailableGroups(groups, viewer), []);
 });
 
-test('一般成員僅看公開與同組，群組篩選不擴大可見範圍', () => {
+test('一般成員僅看同組，無群組限管理員，群組篩選不擴大可見範圍', () => {
   const viewer = { isAdmin: false, myId: 'me', myGroupIds: ['mine'] };
-  assert.deepEqual(filterHomeTrips(trips, viewer, null).map(trip => trip.id), ['0', '1']);
+  assert.deepEqual(filterHomeTrips(trips, viewer, null).map(trip => trip.id), ['1']);
   assert.deepEqual(filterHomeTrips(trips, viewer, 'mine').map(trip => trip.id), ['1']);
   assert.deepEqual(filterHomeTrips(trips, viewer, 'other'), []);
   assert.deepEqual(homeAvailableGroups(groups, viewer).map(group => group.id), ['mine']);

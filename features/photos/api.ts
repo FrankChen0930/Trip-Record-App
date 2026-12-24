@@ -1,3 +1,4 @@
+import { authFetch } from '@/lib/authFetch';
 import { thumbKeyFor, isVideoPath } from './lib/keys';
 export { thumbKeyFor, isVideoPath } from './lib/keys';
 import { supabase } from '@/lib/supabase/client';
@@ -34,11 +35,11 @@ export const photosApi = {
     supabase.from('trip_photos').delete().eq('id', id),
 
   // 跟後端要 presigned PUT URL
-  presign: async (tripId: string, day: number, ext: string, withThumb = false) => {
-    const res = await fetch('/api/photos/presign', {
+  presign: async (tripId: string, day: number, ext: string, size: number, type: string, thumbSize?: number) => {
+    const res = await authFetch('/api/photos/presign', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ tripId, day, ext, withThumb }),
+      body: JSON.stringify({ tripId, day, ext, size, type, withThumb: !!thumbSize, thumbSize }),
     });
     const json = await res.json();
     if (!res.ok) throw new Error(json.error ?? `presign 失敗（${res.status}）`);
@@ -54,11 +55,11 @@ export const photosApi = {
     if (!res.ok) throw new Error(`R2 上傳失敗（${res.status}）`);
   },
 
-  deleteObject: async (key: string) => {
-    const res = await fetch('/api/photos/object', {
+  deleteObject: async (photoId: string) => {
+    const res = await authFetch('/api/photos/object', {
       method: 'DELETE',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ key }),
+      body: JSON.stringify({ photoId }),
     });
     if (!res.ok) {
       const json = await res.json().catch(() => ({}));

@@ -1,4 +1,6 @@
 'use client';
+import QueryError from '@/components/QueryError';
+import { useCurrentMember } from '@/features/members/hooks/useCurrentMember';
 
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import dynamic from 'next/dynamic';
@@ -55,9 +57,11 @@ function PlacesContent({ shareQuery }: { shareQuery: string }) {
   const { confirm } = useConfirm();
   const [isSidebarOpen, setSidebarOpen] = useState(false);
 
-  const { data: places = [], isLoading } = useWishPlaces();
+  const { data: places = [], isLoading, error: placesError } = useWishPlaces();
   // p9：發現者名單只列自己看得到的成員（同身分組）
-  const { visible: members } = useVisibleMembers();
+  const { visible, error: rosterError, isLoading: rosterLoading } = useVisibleMembers();
+  const { myId, isAdmin } = useCurrentMember();
+  const members = isAdmin ? visible : visible.filter(m => m.id === myId);
   useStaleStatusCheck(places);
 
   const addWish = useAddWishPlace();
@@ -113,7 +117,7 @@ function PlacesContent({ shareQuery }: { shareQuery: string }) {
       lat: fCoord?.lat ?? null, lng: fCoord?.lng ?? null, place_id: fCoord?.placeId ?? null,
       address: fCoord ? fAddress : null, rating: fCoord ? fRating : null,
       source_type: fSource, source_url: fSourceUrl.trim() || null,
-      found_by: fFoundBy || null, expires_at: fExpires || null, note: fNote.trim() || null,
+      found_by: isAdmin ? fFoundBy || null : myId, expires_at: fExpires || null, note: fNote.trim() || null,
     };
     try {
       if (editing) await updateWish.mutateAsync({ id: editing.id, data: row });
@@ -192,6 +196,8 @@ function PlacesContent({ shareQuery }: { shareQuery: string }) {
       </div>
 
       <div className="max-w-5xl mx-auto px-4 pb-24">
+        {rosterError ? <QueryError error={rosterError} message="成員名冊載入失敗，請重新整理後再試。" /> : rosterLoading ? <p role="status">載入成員名冊中…</p> : null}
+        <p className="text-xs mt-4">未指定發現者的歷史地點僅管理員可見。</p>
         {/* 地圖 */}
         {mapPoints.length > 0 && (
           <div className="relative isolate mt-4 rounded-xl overflow-hidden border border-[var(--color-border-hairline)] shadow-[0_8px_30px_var(--color-shadow)] h-[300px] bg-surface">
@@ -217,7 +223,7 @@ function PlacesContent({ shareQuery }: { shareQuery: string }) {
         </div>
 
         {/* 卡片牆 */}
-        {isLoading ? (
+        {placesError ? <QueryError error={placesError} message="探索清單載入失敗，請重新整理後再試。" /> : isLoading ? (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 mt-4">
             {[...Array(6)].map((_, i) => <div key={i} className="h-40 rounded-xl bg-surface/60 animate-pulse" />)}
           </div>
