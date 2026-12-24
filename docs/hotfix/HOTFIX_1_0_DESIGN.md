@@ -1,5 +1,22 @@
 # Hotfix 1.0 — emergency security fix
 
+## CHANGELOG — rc1 → rc7
+
+以下由本機 tag／commit history 核對，全部為候選版本，非正式部署紀錄；操作入口為 [B5 owner runbook](HOTFIX_1_0_RUNBOOK.md)。規格 §0.1／§2.1／§11.1 的窄權限、實際 schema 驗證與證據界線不變。
+
+| Tag／commit | 本版變更 |
+|---|---|
+| rc1 / `0c4ffa9` | R3後修R4：trips INSERT RETURNING、自訂Google verified精確檢查、default-referenced sequence、photo prefix、合法batch零列；既有13表RLS／claim／API bearer基線保留 |
+| rc2 / `5521e00` | 納入 `df25f88` private signed media、Storage restrictive guards／owner lockdown switchover、reference integrity triggers；TypeScript noEmit 支援 node-testable imports |
+| rc3 / `b26a77d` | 歷史安全R2 key可簽讀、thumbnail fallback；unchanged legacy path可編非媒體欄，新增／改media identity仍受prefix約束 |
+| rc4 / `e6f65e1` | owner-reported exact 7 legacy＋lockdown baseline、drift preflight、optional exact-name legacy cleanup及專用rollback |
+| rc5 / `e4f265e` | Google-only（移除Magic Link）、session/cache隔離、Auth Dashboard checklist與Preview A/B；真OAuth仍未驗 |
+| rc6 / `262b617` | 8 routes×7 caller classes API matrix／Places輸入檢查；app Realtime OFF、visible20s／focus refetch、optional publication SQL；retained publication仍需owner risk acceptance |
+| rc7 / `9b5789c` | R5 session-generation guard中止換帳號後await continuations、memo／photos／expenses／itinerary／trips／wishlist／journal／import；同user401一次retry＋deduplicated refresh；清除舊登入文案 |
+
+B5 本輪只補文件：不改 app／SQL，不套正式服務。rc7 正式欄位、OAuth、Realtime retained publication接受與真手機 gates 仍見 acceptance，未升格為已驗證。
+
+
 **R5-1 fixed locally**：media forward SQL 加入 `BEFORE INSERT OR UPDATE` reference integrity triggers，非 admin 新封面只允許 NULL 或 `covers/<NEW.id>/<uuid>.(jpg|jpeg|png|webp|gif)`；UPDATE 可保留原 legacy 值。照片不可新增／改指向 Storage URL／非空裸物件 path（含 `trip-photos/`），外部 HTTP(S) URL 與 R4-4 storage_path 限制保留。`tests/db/hotfix-rls.test.mjs` 的 `R5-1 reference integrity preserves legacy values, binds new covers and rejects Storage photo retargeting` 與 `tests/db/storage-media.test.mjs` 的 `R5-1 references cannot grant known cross-group Storage objects` 提供回歸證據；原跨組重現已先確認 RED。正式 owner caller-role／hostile-reference gate 仍必須通過，lockdown 不因本機測試解除。
 
 狀態：本機實作／驗證；**未套用正式環境、未部署**。分支 `hotfix/1.0-security`；沿用 production c3c6686 + Phase 0，沒有導入 Phase 1–2 的資料模型或 UI 重構。相依套件另批已將 manifest／lockfile 同步至 Next 16.5.3；驗證紀錄見 acceptance。

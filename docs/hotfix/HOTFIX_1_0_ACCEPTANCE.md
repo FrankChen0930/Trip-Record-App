@@ -1,5 +1,37 @@
 # Hotfix 1.0 acceptance — media privacy batch (2026-12-25)
 
+## Current release-blocker table — B5 / rc7（2026-12-25）
+
+候選 `hotfix-1.0-rc7`／`9b5789cd2704a35e0b26ea99aac6dc071989c33f`；完整 owner 操作順序見 [HOTFIX_1_0_RUNBOOK.md](HOTFIX_1_0_RUNBOOK.md)。下列是現況；後面的歷史測試表不代表本輪重跑或正式已部署。Data API 維持 OFF；本輪只改文件、無正式操作。
+
+| 項目 | Current truth | 解除條件／負責人 |
+|---|---|---|
+| R3 review | RESOLVED LOCALLY（R3-1～R3-10） | 本機實作／證據已在 rc7；仍需 owner 正式 caller gates，不是待修 code blocker |
+| R4 review | RESOLVED LOCALLY（R4-1～R4-5） | RETURNING、Google verified、sequence default、photo prefix、batch zero-row 已修；正式相容另列 |
+| R5 reviews | RESOLVED LOCALLY（media reference integrity＋Independent R5 session continuation） | reference triggers、session-generation cancellation、same-user 401 retry、文案修正已在 rc7；真實驗收另列 |
+| 真實 schema columns | **BLOCKER / UNVERIFIED** | owner 逐欄核8張 fingerprint-DIFF表、FK/defaults、photo uploader、Storage owner欄；缺依賴 STOP，sanitized metadata 給 coordinator；參 runbook §1 |
+| 真 OAuth／claim／refresh | **BLOCKER / NOT VERIFIED** | Dashboard inspection DONE；owner 選 Preview A/B，完成 Google 回站、原UUID claim、重登／refresh／API／media；不能以 mock 判服務恢復（§4–6） |
+| Realtime retained publication | **BLOCKER if kept / PENDING OWNER RISK ACCEPTANCE** | app channels OFF 不消除 hostile subscriber DELETE exposure；owner 選004移除並驗 delivery，或明文簽 residual／範圍／期限（§3.5） |
+| Mobile real-device | **BLOCKER / NOT VERIFIED** | 真手機完整 smoke＋繁中三主題／BottomTabs／OAuth返回／media；Chromium emulation不算（§6） |
+| 正式操作 go/no-go gates | **NOT EXECUTED** | fresh encrypted DB＋Storage/R2 backup、reconcile、SQL postcheck/caller/storage fence、rc7 Production build、owner＋朋友在線／計畫全綠後才短暫enable（§0–5）；不是新增程式缺陷 |
+
+R3/R4/R5 resolved 不表示 hotfix 可無條件上線；Data API OFF 時可部署 app／準備 SQL，**未核實欄位不可套 SQL**，未過全套 gates 不可開 API，真 OAuth／手機未驗不宣稱 service restored。B5 無 e2e／build；本輪離線 DB 結果單獨記錄如下，不重用歷史 PASS。
+
+
+### B5 exact checks（docs-only，2026-12-25）
+
+| Exact command／檢查 | Result |
+|---|---|
+| `npm run test:db` | **exit 0；46 passed、0 failed、0 skipped**，13.800s；本輪只執行一次，PGlite synthetic in-memory；既有 tests/db 實際執行本手冊引用的12份 SQL（preflight/postcheck、4組forward/rollback、Storage preflight/relock），不是正式schema或WAL delivery證據 |
+| `ls -l`（runbook引用的12份 `supabase/hotfix/*.sql` 精確路徑、文件連結、sibling spec/SCHEMA/reconcile.sh） | exit 0；全存在，程式化reference檢查 missing=[]；runbook §0–8 共9節 |
+| `git diff --check` | exit 0；tracked文件無whitespace errors |
+| `git diff --no-index --check /dev/null docs/hotfix/HOTFIX_1_0_RUNBOOK.md` | exit 0；新文件無whitespace errors |
+| typecheck／ESLint／unit／scripts | 本輪未執行：只改Markdown、無app／test／SQL異動；不重用rc7歷史結果冒充本輪結果 |
+| e2e／build | 依B5任務明確禁止，未執行 |
+
+只改runbook、acceptance、design三份文件，changes未commit；無credentials／dotenv讀取、無網路／正式服務存取。新SQL範例為owner操作計畫；本輪DB測試驗既有SQL檔，不代表已執行正式caller checks。
+
+
 **R5-1 fixed locally**：media forward SQL 加入 `BEFORE INSERT OR UPDATE` reference integrity triggers，非 admin 新封面只允許 NULL 或 `covers/<NEW.id>/<uuid>.(jpg|jpeg|png|webp|gif)`；UPDATE 可保留原 legacy 值。照片不可新增／改指向 Storage URL／非空裸物件 path（含 `trip-photos/`），外部 HTTP(S) URL 與 R4-4 storage_path 限制保留。`tests/db/hotfix-rls.test.mjs` 的 `R5-1 reference integrity preserves legacy values, binds new covers and rejects Storage photo retargeting` 與 `tests/db/storage-media.test.mjs` 的 `R5-1 references cannot grant known cross-group Storage objects` 提供回歸證據；原跨組重現已先確認 RED。正式 owner caller-role／hostile-reference gate 仍必須通過，lockdown 不因本機測試解除。
 
 本次只在 `hotfix/1.0-security` 本機修正及驗證。未讀取真實 `.env*`、未連線正式／cloud 服務、未部署／套正式 SQL、未 commit。PGlite、API fakes 與 Playwright mock 均使用合成資料；瀏覽器服務僅 localhost。先前 dependency batch 不變，本次未重新執行網路 audit。
