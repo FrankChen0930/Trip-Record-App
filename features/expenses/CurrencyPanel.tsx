@@ -1,4 +1,5 @@
 'use client';
+import { isSessionChangedError } from '@/features/auth/sessionBoundary';
 import { useState } from 'react';
 import type { Expense, Member } from '@/lib/types';
 import { currencyExponents, fromDecimal, money, sumByCurrency } from '@/lib/domain/money';
@@ -70,7 +71,7 @@ export default function CurrencyPanel({ tripId, expenses, members, baseCurrency,
           if (!myId || !/^\d+(?:\.\d{1,8})?$/.test(rate) || Number(rate) <= 0 || Number(rate) >= 1e10) throw new Error('匯率必須為正數，最多八位小數');
           await settings.saveRate.mutateAsync({ trip_id: tripId, currency: rateCurrency, rate_to_base: rate, source: 'manual', recorded_by: myId, recorded_at: new Date().toISOString() });
           toast('匯率已儲存', 'success');
-        } catch (error) { toast((error as Error).message, 'error'); }
+        } catch (error) { if (isSessionChangedError(error)) return; toast((error as Error).message, 'error'); }
       }}>
         <label>匯率幣別<select aria-label="匯率幣別" className={field} value={rateCurrency} onChange={e => setRateCurrency(e.target.value as Currency)}>{Object.keys(currencyExponents).filter(c => c !== base).map(c => <option key={c}>{c}</option>)}</select></label>
         <label>手動匯率<input aria-label="手動匯率" className={field} inputMode="decimal" value={rate} onChange={e => setRate(e.target.value)} required /></label>
@@ -92,7 +93,7 @@ export default function CurrencyPanel({ tripId, expenses, members, baseCurrency,
           if (BigInt(value.amountMinor) < BigInt(0) || (category === 'custom' && !customLabel.trim())) throw new Error('請填寫有效預算與自訂分類');
           await settings.saveBudget.mutateAsync({ trip_id: tripId, category, custom_label: category === 'custom' ? customLabel.trim() : '', scope: scopeMember ? 'person' : 'trip', member_id: scopeMember, currency: budgetCurrency, amount_minor: value.amountMinor });
           toast('預算已儲存', 'success');
-        } catch (error) { toast((error as Error).message, 'error'); }
+        } catch (error) { if (isSessionChangedError(error)) return; toast((error as Error).message, 'error'); }
       }}>
         <label>預算分類<select aria-label="預算分類" className={field} value={category} onChange={e => setCategory(e.target.value as BudgetCategory)}>{Object.entries(categoryLabels).map(([c, label]) => <option key={c} value={c}>{label}</option>)}</select></label>
         {category === 'custom' && <label>自訂分類名稱<input className={field} value={customLabel} onChange={e => setCustomLabel(e.target.value)} required /></label>}

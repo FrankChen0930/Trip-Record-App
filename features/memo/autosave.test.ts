@@ -79,3 +79,13 @@ test('重抓前 flush 所有備忘錄，刪除別筆後仍能讀回最新草稿'
   await pending;
   assert.deepEqual([...db], [['a', '最新草稿']]);
 });
+
+test('disposing account queue drops pending writes, including already scheduled microtasks', async () => {
+  const writes: unknown[] = [];
+  const queue = createAutosaveQueue(async (id, updates: { content: string }) => { writes.push([id, updates]); });
+  const pending = queue.enqueue('a', { content: 'user A draft' });
+  const immediate = queue.enqueue('b', { content: 'user A immediate' }, true);
+  queue.dispose();
+  await Promise.all([pending, immediate, queue.flush(), queue.enqueue('c', { content: 'stale component' }, true)]);
+  assert.deepEqual(writes, []);
+});

@@ -16,6 +16,12 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'query 格式錯誤' }, { status: 400 });
     }
 
+    if ((lat !== undefined || lng !== undefined) &&
+        (typeof lat !== 'number' || !Number.isFinite(lat) || Math.abs(lat) > 90 ||
+         typeof lng !== 'number' || !Number.isFinite(lng) || Math.abs(lng) > 180)) {
+      return NextResponse.json({ error: 'lat/lng 格式錯誤' }, { status: 400 });
+    }
+
     const body: Record<string, unknown> = {
       textQuery: query.trim(),
       maxResultCount: 8,

@@ -1,7 +1,9 @@
+import { captureSessionOperation, isSessionChangedError } from '@/features/auth/sessionBoundary';
 import { useToast } from '@/components/Toast';
 import { requireMutationRows } from '@/lib/mutationResult';
 import { useEffect, useRef } from 'react';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useQueryClient } from '@tanstack/react-query';
+import { useSessionMutation as useMutation } from '@/features/auth/useSessionMutation';
 import { wishlistApi, fetchBusinessStatus } from '../api';
 import { WISHLIST_KEY } from './useWishPlaces';
 import type { WishPlace } from '@/lib/types';
@@ -10,7 +12,8 @@ export function useAddWishPlace() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (row: Record<string, unknown>) => {
-      const result = await wishlistApi.add(row);
+      const operation = captureSessionOperation();
+      const result = await operation.run(() => wishlistApi.add(row));
       requireMutationRows(result);
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: WISHLIST_KEY }),
@@ -21,7 +24,8 @@ export function useUpdateWishPlace() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (vars: { id: string; data: Record<string, unknown> }) => {
-      const result = await wishlistApi.update(vars.id, vars.data);
+      const operation = captureSessionOperation();
+      const result = await operation.run(() => wishlistApi.update(vars.id, vars.data));
       requireMutationRows(result);
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: WISHLIST_KEY }),
@@ -32,7 +36,8 @@ export function useRemoveWishPlace() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (id: string) => {
-      const result = await wishlistApi.remove(id);
+      const operation = captureSessionOperation();
+      const result = await operation.run(() => wishlistApi.remove(id));
       requireMutationRows(result);
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: WISHLIST_KEY }),
@@ -44,12 +49,13 @@ export function useCheckWishStatus() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (p: WishPlace) => {
+      const operation = captureSessionOperation();
       if (!p.place_id) throw new Error('此項目尚未定位，無法檢查');
-      const status = await fetchBusinessStatus(p.place_id);
-      const result = await wishlistApi.update(p.id, {
+      const status = await operation.run(() => fetchBusinessStatus(p.place_id!));
+      const result = await operation.run(() => wishlistApi.update(p.id, {
         business_status: status,
         status_checked_at: new Date().toISOString(),
-      });
+      }));
       requireMutationRows(result);
       return status;
     },
@@ -77,16 +83,18 @@ export function useStaleStatusCheck(places: WishPlace[] | undefined) {
     ran.current = true;
 
     (async () => {
+      const operation = captureSessionOperation();
       let reportedFailure = false;
       for (const p of stale) {
         try {
-          const status = await fetchBusinessStatus(p.place_id as string);
-          const result = await wishlistApi.update(p.id, {
+          const status = await operation.run(() => fetchBusinessStatus(p.place_id as string));
+          const result = await operation.run(() => wishlistApi.update(p.id, {
             business_status: status,
             status_checked_at: new Date().toISOString(),
-          });
+          }));
           requireMutationRows(result);
         } catch (error) {
+          if (isSessionChangedError(error)) return;
           if (!reportedFailure) {
             toast('地點狀態更新失敗：' + (error instanceof Error ? error.message : '請確認權限後重試。'), 'error');
             reportedFailure = true;

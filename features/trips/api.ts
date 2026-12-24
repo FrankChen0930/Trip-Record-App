@@ -1,3 +1,4 @@
+import { captureSessionOperation } from '@/features/auth/sessionBoundary';
 import { supabase } from '@/lib/supabase/client';
 
 export interface TripPayload {
@@ -34,11 +35,12 @@ export const tripsApi = {
 
   // 上傳封面到 Supabase Storage，回傳物件路徑
   uploadCover: async (file: File, tripId: string): Promise<string> => {
+    const operation = captureSessionOperation();
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(tripId)) throw new Error('旅程資料無效');
     const ext = file.name.split('.').pop()?.toLowerCase();
     if (!ext || !/^(jpg|jpeg|png|gif|webp)$/.test(ext)) throw new Error('不支援的封面格式');
     const filePath = `covers/${tripId}/${crypto.randomUUID()}.${ext}`;
-    const { error } = await supabase.storage.from('trip-covers').upload(filePath, file);
+    const { error } = await operation.run(() => supabase.storage.from('trip-covers').upload(filePath, file));
     if (error) throw error;
     return filePath;
   },

@@ -11,7 +11,7 @@ test('未啟用 Google provider 時提供後台設定提示', () => {
 test('取消、過期、限流與網路錯誤提供繁中提示', () => {
   assert.equal(authErrorMessage({ code: 'access_denied' }), '登入已取消，請再試一次');
   assert.equal(authErrorMessage(new Error('Email rate limit exceeded')), '登入請求過於頻繁，請稍後再試');
-  assert.equal(authErrorMessage({ code: 'otp_expired' }), '登入連結已失效，請重新登入');
+  assert.equal(authErrorMessage({ code: 'otp_expired' }), '登入驗證已失效，請重新登入');
   assert.equal(authErrorMessage(new TypeError('Failed to fetch')), '網路連線失敗，請檢查連線後重試');
 });
 

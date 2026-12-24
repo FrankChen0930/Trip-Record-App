@@ -1,5 +1,7 @@
+import { captureSessionOperation } from '@/features/auth/sessionBoundary';
 import { requireMutationRows } from '@/lib/mutationResult';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useQueryClient } from '@tanstack/react-query';
+import { useSessionMutation as useMutation } from '@/features/auth/useSessionMutation';
 import { expensesApi, type ExpenseInput } from '../api';
 
 function useInvalidateExpenses(tripId: string | undefined) {
@@ -12,9 +14,10 @@ export function useSaveExpense(tripId: string | undefined) {
   const invalidate = useInvalidateExpenses(tripId);
   return useMutation({
     mutationFn: async (vars: { id: string | null; payload: ExpenseInput }) => {
+      const operation = captureSessionOperation();
       const result = vars.id
-        ? await expensesApi.update(vars.id, vars.payload)
-        : await expensesApi.create(vars.payload);
+        ? await operation.run(() => expensesApi.update(vars.id!, vars.payload))
+        : await operation.run(() => expensesApi.create(vars.payload));
       requireMutationRows(result);
     },
     onSuccess: () => invalidate(),
@@ -25,7 +28,8 @@ export function useDeleteExpense(tripId: string | undefined) {
   const invalidate = useInvalidateExpenses(tripId);
   return useMutation({
     mutationFn: async (id: string) => {
-      const result = await expensesApi.remove(id);
+      const operation = captureSessionOperation();
+      const result = await operation.run(() => expensesApi.remove(id));
       requireMutationRows(result);
     },
     onSuccess: () => invalidate(),
@@ -36,7 +40,8 @@ export function useSettleDebt(tripId: string | undefined) {
   const invalidate = useInvalidateExpenses(tripId);
   return useMutation({
     mutationFn: async (vars: { debtor: string; creditor: string; amount: number; currency?: ExpenseInput['currency'] }) => {
-      const result = await expensesApi.insertTransfer(tripId, vars.debtor, vars.creditor, vars.amount, vars.currency);
+      const operation = captureSessionOperation();
+      const result = await operation.run(() => expensesApi.insertTransfer(tripId, vars.debtor, vars.creditor, vars.amount, vars.currency));
       requireMutationRows(result);
     },
     onSuccess: () => invalidate(),

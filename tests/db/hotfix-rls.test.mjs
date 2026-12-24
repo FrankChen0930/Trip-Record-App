@@ -292,6 +292,7 @@ test('R3-4 postcheck inventories publication replica identity and flags membersh
   const report=results.find(r=>r.rows?.some(row=>'recommend_owner_removal' in row));
   assert.ok(report,'publication inventory must be present');
   assert.deepEqual(report.rows.filter(r=>r.recommend_owner_removal).map(r=>r.tablename).sort(),['group_members','groups','trip_members']);
+  assert.deepEqual(report.rows.filter(r=>r.hotfix_realtime_removal_target).map(r=>r.tablename).sort(),['group_members','groups','trip_itinerary','trip_members']);
   assert.ok(report.rows.every(r=>r.replica_identity==='d'));
   for(const field of ['table_name','column_name','sequence_name','function_name']) {
     const reports=results.filter(r=>r.rows?.some(row=>field in row));

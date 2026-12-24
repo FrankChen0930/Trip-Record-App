@@ -1,3 +1,4 @@
+import { captureSessionOperation } from '../auth/sessionBoundary.ts';
 /** RPC errors are symbolic. Never show database details, tokens or email in UI/errors. */
 export const RPC_MESSAGES = {
   AUTH_REQUIRED: '請先登入。',
@@ -51,7 +52,8 @@ export async function membershipRpc<T>(client: MembershipRpcClient, name: string
 /** Lazy load avoids creating a client or loading environment values during pure tests. */
 export const defaultMembershipClient: MembershipRpcClient = {
   async rpc(name, args) {
-    const { supabase } = await import('../../lib/supabase/client');
-    return supabase.rpc(name, args);
+    const operation = captureSessionOperation();
+    const { supabase } = await operation.run(() => import('../../lib/supabase/client'));
+    return operation.run(() => supabase.rpc(name, args));
   },
 };

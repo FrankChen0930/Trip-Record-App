@@ -1,4 +1,6 @@
 'use client';
+
+import { confirmInSession, isSessionChangedError } from '@/features/auth/sessionBoundary';
 import QueryError from '@/components/QueryError';
 import { ManagementEntry } from '@/features/management/Entry';
 import { membershipEnabled } from '@/features/management/hooks';
@@ -47,21 +49,23 @@ export default function MembersPage() {
       setNewRealName(''); setNewNickname(''); setNewGroupIds([]);
       toast('新成員已加入團隊！', 'success');
     } catch (error) {
+      if (isSessionChangedError(error)) return;
       toast('新增失敗：' + (error instanceof Error ? error.message : '未知錯誤'), 'error');
     }
   };
 
   const handleDelete = async (id: string, name: string) => {
-    const ok = await confirm({
+    const ok = await confirmInSession(() => confirm({
       message: `確定要刪除「${name}」的成員紀錄嗎？`,
       confirmText: '刪除',
       danger: true
-    });
+    }));
     if (!ok) return;
     try {
       await deleteMember.mutateAsync(id);
       toast(`${name} 已從名冊移除`, 'info');
     } catch (error) {
+      if (isSessionChangedError(error)) return;
       toast('刪除失敗：' + (error instanceof Error ? error.message : '未知錯誤'), 'error');
     }
   };

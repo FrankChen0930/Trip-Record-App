@@ -11,15 +11,6 @@ export const authApi = {
       },
     }),
 
-  // 寄送 Magic Link 登入信
-  sendMagicLink: (email: string) =>
-    supabase.auth.signInWithOtp({
-      email,
-      options: {
-        emailRedirectTo: typeof window !== 'undefined' ? window.location.origin : undefined,
-      },
-    }),
-
   signOut: () => supabase.auth.signOut(),
 
   claimVerifiedEmail: () => supabase.rpc('app_claim_member_by_verified_email'),

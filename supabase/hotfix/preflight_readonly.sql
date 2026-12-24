@@ -41,4 +41,22 @@ from pg_catalog.pg_class seq
  where seq.relkind='S' and tn.nspname='public'
  and t.relname=any(array['groups','trips','trip_members','group_members','trip_itinerary','trip_accommodations','trip_photos','trip_member_ticket_status','trip_expenses','trip_bucket_list','trip_memos','trip_journals','wish_places'])
 order by sequence_schema,sequence_name,table_name,column_name,dependency_kind;
+-- Realtime inventory only: no data payloads, no publication changes.
+select pubname,puballtables,pubinsert,pubupdate,pubdelete,pubtruncate
+from pg_catalog.pg_publication where pubname='supabase_realtime';
+select pt.pubname,pt.schemaname,pt.tablename,c.relreplident as replica_identity
+from pg_catalog.pg_publication_tables pt
+join pg_catalog.pg_namespace n on n.nspname=pt.schemaname
+join pg_catalog.pg_class c on c.relnamespace=n.oid and c.relname=pt.tablename
+where pt.pubname='supabase_realtime' order by pt.schemaname,pt.tablename;
+-- Includes unpublished public tables; d=default, f=full, i=index, n=nothing.
+select c.relname as table_name,c.relreplident as replica_identity,
+ exists(select 1 from pg_catalog.pg_publication_tables pt where pt.pubname='supabase_realtime'
+ and pt.schemaname=n.nspname and pt.tablename=c.relname) as published
+from pg_catalog.pg_class c join pg_catalog.pg_namespace n on n.oid=c.relnamespace
+where n.nspname='public' and c.relkind in ('r','p') order by c.relname;
+select p.pubname,n.nspname as published_schema
+from pg_catalog.pg_publication_namespace pn
+join pg_catalog.pg_publication p on p.oid=pn.pnpubid
+join pg_catalog.pg_namespace n on n.oid=pn.pnnspid where p.pubname='supabase_realtime';
 commit;

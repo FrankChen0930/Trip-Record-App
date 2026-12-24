@@ -1,7 +1,9 @@
 'use client';
+import { captureSessionOperation } from '@/features/auth/sessionBoundary';
+import { useSessionMutation as useMutation } from '@/features/auth/useSessionMutation';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Button, Card, Badge } from '@/components/ui';
 import { membershipsApi, type CurrentMembership } from '@/features/memberships/api';
@@ -27,9 +29,10 @@ export default function Management() {
 function Roster({ me, groupsOnly }: { me: CurrentMembership; groupsOnly: boolean }) {
   const client = useQueryClient();
   const roster = useQuery({ queryKey: ['phase1', me.id, 'roster'], queryFn: async () => {
-    const members = await managementApi.members();
-    const groups = await managementApi.groups();
-    const relations = await managementApi.relations();
+    const operation = captureSessionOperation();
+    const members = await operation.run(() => managementApi.members());
+    const groups = await operation.run(() => managementApi.groups());
+    const relations = await operation.run(() => managementApi.relations());
     return { members, groups: groups.filter(g => canManageGroup(me, g.id)), relations };
   }, retry: false });
   const [action, setAction] = useState<{ message: string; run: () => Promise<unknown> } | null>(null);
@@ -45,7 +48,7 @@ function Roster({ me, groupsOnly }: { me: CurrentMembership; groupsOnly: boolean
   if (roster.isError) return <Failure retry={roster.refetch} />;
   const { members, groups, relations } = roster.data;
   const allowed = members.filter(m => m.id === me.id || relations.some(r => r.member_id === m.id && groups.some(g => g.id === r.group_id)));
-  function ask(message: string, run: () => Promise<unknown>) { mutation.reset(); setAction({ message, run }); }
+  function ask(message: string, run: () => Promise<unknown>) { const operation = captureSessionOperation(); mutation.reset(); setAction({ message, run: () => operation.run(run) }); }
   function memberCard(member: RosterMember, relation?: GroupRelation) {
     const own = member.id === me.id;
     const status = own ? me.status : member.user_id ? null : 'unbound';

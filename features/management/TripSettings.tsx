@@ -1,6 +1,8 @@
 'use client';
+import { captureSessionOperation } from '@/features/auth/sessionBoundary';
+import { useSessionMutation as useMutation } from '@/features/auth/useSessionMutation';
 import { useState } from 'react';
-import { useQuery, useQueryClient, useMutation } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { membershipsApi } from '@/features/memberships/api';
 import type { Visibility } from '@/lib/authz/types';
 import { Button, Card } from '@/components/ui';
@@ -25,13 +27,14 @@ function TripControls({ tripId, memberId }: { tripId: string; memberId: string }
   const [action, setAction] = useState<{ message: string; run: () => Promise<unknown> } | null>(null);
   const [notice, setNotice] = useState('');
   const query = useQuery({ queryKey: ['phase1', memberId, 'trip-settings', tripId], queryFn: async () => {
-    const participants = await membershipsApi.participants(tripId);
-    const trip = (await managementApi.trips()).find(t => t.id === tripId);
+    const operation = captureSessionOperation();
+    const participants = await operation.run(() => membershipsApi.participants(tripId));
+    const trip = (await operation.run(() => managementApi.trips())).find(t => t.id === tripId);
     if (!trip) throw new Error('旅程不存在或沒有權限。');
-    return { trip, participants, members: await managementApi.members(), relations: await managementApi.relations() };
+    return { trip, participants, members: await operation.run(() => managementApi.members()), relations: await operation.run(() => managementApi.relations()) };
   }, retry: false });
   const mutation = useMutation({ mutationFn: async () => action?.run(), onSuccess: async () => { setAction(null); setSelected(''); setNotice('已更新。'); await client.invalidateQueries({ queryKey: ['phase1'] }); } });
-  function ask(message: string, run: () => Promise<unknown>) { mutation.reset(); setAction({ message, run }); }
+  function ask(message: string, run: () => Promise<unknown>) { const operation = captureSessionOperation(); mutation.reset(); setAction({ message, run: () => operation.run(run) }); }
   if (query.isPending) return <Loading />;
   if (query.isError) return <Failure retry={query.refetch} />;
   const { trip, participants, members, relations } = query.data;

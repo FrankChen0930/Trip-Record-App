@@ -2,6 +2,7 @@
 
 /* 縮圖需原生 lazy、自然比例與一次原圖備援，保留原生 img。 */
 
+import { onSessionReset } from '@/features/auth/sessionBoundary';
 import { useState, useSyncExternalStore } from 'react';
 import { Folder, Play, Trash2 } from 'lucide-react';
 import type { Photo } from '@/lib/types';
@@ -10,6 +11,7 @@ import type { useMediaUrls } from '../hooks/useMediaUrls';
 import { aspectRatio, assignColumns } from '../lib/masonry';
 
 const ratios = new Map<string, number>();
+onSessionReset(() => ratios.clear());
 const mediaKey = (photo: Photo) => `${photo.id}:${photo.storage_path ?? photo.url}`;
 function subscribe(callback: () => void) {
   const queries = [window.matchMedia('(min-width: 768px)'), window.matchMedia('(min-width: 1024px)')];

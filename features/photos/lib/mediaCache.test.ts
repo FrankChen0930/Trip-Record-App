@@ -29,3 +29,24 @@ test('media hook concurrent identical loads share one request; a new cache does 
   await Promise.all([cache.load(['a']),cache.load(['a'])]);assert.equal(calls,1);
   const other=new MediaCache(async()=>({}),()=>0);assert.deepEqual(await other.load(['a']),{});
 });
+
+test('identity reset clears cached URLs and discards in-flight results and refresh retries', async () => {
+  const { resetSessionState } = await import('../../auth/sessionBoundary.ts');
+  let finish!: (value: Record<string, { url: string; expiresAt: number }>) => void;
+  let calls = 0;
+  const cache = new MediaCache(async () => {
+    calls++;
+    return new Promise(resolve => { finish = resolve; });
+  }, () => 0);
+  const pending = cache.load(['a']);
+  resetSessionState();
+  finish({ a: { url: 'signed:user-a', expiresAt: 900000 } });
+  assert.deepEqual(await pending, {});
+  assert.deepEqual(await cache.load(['a']), {});
+  assert.deepEqual(await cache.refreshOnce('a'), {});
+  assert.equal(calls, 1);
+  const b = new MediaCache(async () => ({ a: { url: 'signed:user-b', expiresAt: 900000 } }), () => 0);
+  assert.equal((await b.load(['a'])).a.url, 'signed:user-b');
+  resetSessionState();
+  assert.deepEqual(await b.load(['a']), {});
+});

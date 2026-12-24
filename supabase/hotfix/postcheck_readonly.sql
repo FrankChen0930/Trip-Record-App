@@ -58,9 +58,11 @@ select has_column_privilege('authenticated','public.trip_members','pin','SELECT'
  has_column_privilege('authenticated','public.trip_members','role','UPDATE') as role_write;
 select count(*) as unexpected_executable_definers from pg_catalog.pg_proc p join pg_catalog.pg_namespace n on n.oid=p.pronamespace
 where n.nspname='public' and p.prosecdef and not exists(select 1 from unnest(array['public.app_current_member_id()','public.app_is_active_member()','public.app_is_admin()','public.app_member_group_ids()','public.app_can_access_trip(uuid)','public.app_can_read_member(uuid)','public.app_list_members()','public.app_claim_member_by_verified_email()','public.app_admin_update_member(uuid,text,text,uuid)','public.app_photo_object_shared(uuid)','public.app_storage_media_allowed(text,text,text,uuid,uuid)']) as a(signature) where p.oid=to_regprocedure(a.signature)) and has_function_privilege('authenticated',p.oid,'EXECUTE');
--- Inventory only. Hotfix never alters publications. Sensitive roster tables should be removed by owner.
+-- Inventory only. Optional 00400 owner draft removes 13 app tables; verify its result separately.
 select pt.pubname,pt.schemaname,pt.tablename,c.relreplident as replica_identity,
- pt.tablename in ('trip_members','groups','group_members') as recommend_owner_removal
+ -- Preserve the existing roster warning field; C removal targets are a separate contract.
+ pt.tablename in ('trip_members','groups','group_members') as recommend_owner_removal,
+ pt.tablename in ('trip_members','groups','group_members','trips','trip_itinerary','trip_accommodations','trip_photos','trip_member_ticket_status','trip_expenses','trip_bucket_list','trip_memos','trip_journals','wish_places') as hotfix_realtime_removal_target
 from pg_catalog.pg_publication_tables pt join pg_catalog.pg_namespace n on n.nspname=pt.schemaname
 join pg_catalog.pg_class c on c.relnamespace=n.oid and c.relname=pt.tablename
 where pt.pubname='supabase_realtime' order by pt.schemaname,pt.tablename;

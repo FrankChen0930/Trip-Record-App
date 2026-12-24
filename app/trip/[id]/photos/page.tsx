@@ -1,5 +1,7 @@
 'use client';
 
+import { confirmInSession } from '@/features/auth/sessionBoundary';
+
 import { useState, useMemo, useRef } from 'react';
 import { useParams } from 'next/navigation';
 import Sidebar from '@/components/Sidebar';
@@ -112,7 +114,7 @@ export default function PhotoArchivePage() {
   };
 
   const handleDelete = async (photo: Photo) => {
-    const ok = await confirm({ message: '確定要永久刪除這張影像紀錄嗎？', confirmText: '刪除', danger: true });
+    const ok = await confirmInSession(() => confirm({ message: '確定要永久刪除這張影像紀錄嗎？', confirmText: '刪除', danger: true }));
     if (!ok) return;
     deletePhoto.mutate(photo, {
       onSuccess: () => toast('照片已刪除', 'info'),

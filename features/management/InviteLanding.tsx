@@ -1,4 +1,5 @@
 'use client';
+import { captureSessionOperation, isSessionChangedError } from '@/features/auth/sessionBoundary';
 import { useId, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSession } from '@/features/auth/hooks/useSession';
@@ -18,22 +19,24 @@ export default function InviteLanding({ token }: { token: string }) {
   const preview = useQuery({ queryKey: ['phase1', session?.user.id, 'invite-preview', instance], queryFn: () => invitationsApi.preview(token), enabled: membershipEnabled && !!session, retry: false, gcTime: 0 });
   const own = useQuery({ queryKey: ['phase1', session?.user.id, 'own-applications'], queryFn: invitationsApi.myApplications, enabled: !!session && !!result && 'applicationId' in result, refetchInterval: 15000, retry: false });
   async function login() {
+    const operation = captureSessionOperation();
     setError('');
     // Keep the bearer invitation only in this tab. OAuth receives a clean return URL.
     const popup = window.open('about:blank', 'trip-record-google-login', 'popup,width=500,height=700');
     if (!popup) { setError('請允許彈出視窗後，再按 Google 登入。'); return; }
     try {
-      const { data, error } = await supabase.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: window.location.origin + '/login', skipBrowserRedirect: true, queryParams: { prompt: 'select_account' } } });
+      const { data, error } = await operation.run(() => supabase.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: window.location.origin + '/login', skipBrowserRedirect: true, queryParams: { prompt: 'select_account' } } }));
       if (error || !data.url) throw new Error('登入失敗');
       popup.opener = null;
       popup.location.href = data.url;
-    } catch { popup.close(); setError('無法開啟 Google 登入，請稍後重試。'); }
+    } catch (e) { popup.close(); if (isSessionChangedError(e)) return; setError('無法開啟 Google 登入，請稍後重試。'); }
   }
   async function accept() {
+    const operation = captureSessionOperation();
     setBusy(true); setError('');
-    try { setResult(await invitationsApi.accept(token)); await client.invalidateQueries({ queryKey: ['phase1'] }); }
-    catch (e) { setError(e instanceof Error ? e.message : '接受失敗，請重試。'); }
-    finally { setBusy(false); }
+    try { setResult(await operation.run(() => invitationsApi.accept(token))); await operation.run(() => client.invalidateQueries({ queryKey: ['phase1'] })); }
+    catch (e) { if (isSessionChangedError(e)) return; setError(e instanceof Error ? e.message : '接受失敗，請重試。'); }
+    finally { if (!operation.signal.aborted) setBusy(false); }
   }
   let status = result && 'applicationId' in result ? own.data?.find(a => a.id === result.applicationId)?.status ?? result.status : result?.status;
   if (status === 'approved') status = 'joined';

@@ -1,4 +1,6 @@
 'use client';
+
+import { confirmInSession, isSessionChangedError } from '@/features/auth/sessionBoundary';
 import QueryError from '@/components/QueryError';
 import { ManagementEntry } from '@/features/management/Entry';
 import { membershipEnabled } from '@/features/management/hooks';
@@ -58,17 +60,19 @@ export default function GroupsPage() {
       toast(editingGroup ? '群組已更新' : '群組已建立', 'success');
       closeModal();
     } catch (error) {
+      if (isSessionChangedError(error)) return;
       toast('失敗：' + (error instanceof Error ? error.message : '未知錯誤'), 'error');
     }
   };
 
   const handleDeleteGroup = async (id: string, name: string) => {
-    const ok = await confirm({ message: `確定要刪除「${name}」群組嗎？`, confirmText: '刪除', danger: true });
+    const ok = await confirmInSession(() => confirm({ message: `確定要刪除「${name}」群組嗎？`, confirmText: '刪除', danger: true }));
     if (!ok) return;
     try {
       await deleteGroup.mutateAsync(id);
       toast('群組已刪除', 'info');
     } catch (error) {
+      if (isSessionChangedError(error)) return;
       toast('刪除失敗：' + (error instanceof Error ? error.message : '未知錯誤'), 'error');
     }
   };
@@ -92,6 +96,7 @@ export default function GroupsPage() {
     try {
       await toggleGroupMember.mutateAsync({ existingId: existing?.id ?? null, groupId, memberId });
     } catch (error) {
+      if (isSessionChangedError(error)) return;
       toast('更新失敗：' + (error instanceof Error ? error.message : '未知錯誤'), 'error');
     }
   };

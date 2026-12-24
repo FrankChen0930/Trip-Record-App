@@ -4,9 +4,9 @@
 
 **OWNER DECISION 2026-12-25：Data API 目前 DISABLED。維持停用 → 部署 app 與套 SQL → owner SQL connection 以 caller roles 驗證 → owner 重新啟用 → 真實 browser／API／Realtime smoke。任何恢復舊 unrestricted grants 的 rollback 都必須先停用 Data API。**
 
-**本文件是待 owner 執行的計畫；本工作未連線正式服務、未跑正式 SQL、未部署。DB 備份與隔離復原已 PASS；真實欄位 catalog 核對仍 OPEN，不可宣稱可直接上線。** SQL 在 `supabase/hotfix/`，刻意不進 migrations，正常 reset 套 inferred baseline + owner-confirmed Storage state addendum（private／lockdown）；不套 hotfix replacement policies。PGlite 額外套 hotfix。production 不重跑 owner 已套用的 state addendum。
+**本文件是待 owner 執行的計畫；本工作未連線正式服務、未跑正式 SQL、未部署。未取得 schema dump、可還原備份前，不可宣稱可直接上線。** SQL 在 `supabase/hotfix/`，刻意不進 migrations，正常 reset 套 inferred baseline + owner-confirmed Storage state addendum（private／lockdown）；不套 hotfix replacement policies。PGlite 額外套 hotfix。production 不重跑 owner 已套用的 state addendum。
 
-## 0 — 備份／隔離復原 PASS；真實欄位 catalog 假設核對 OPEN
+## 0 — 備份、schema dump、假設核對（必要阻擋點）
 
 使用 PG 17 相容 pg_dump、owner 授權的安全連線與 private PGSERVICE／互動密碼，輸出到 repo 外的加密備份目錄。不得把密碼放命令列、公開文件、Git 或測試紀錄。操作方自行選定私有 BACKUP_DIR；以下僅示範操作形式，不會由 agent 執行：
 
@@ -20,9 +20,10 @@ pg_restore --list "$BACKUP_DIR/pre-hotfix.dump"
 
 ### R6-1 — release 前 owner historical photo reconcile（必要）
 
-使用新 PRIMARY、已 checksum 驗證的 DB dump 與 owner 指定的 R2 inventory，**不重新連線／抓取 production**。R2 為 2026-12-24T17:18Z、DB 為 18:38Z，reconcile 必須記錄約 80 分鐘 snapshot skew，並依此審視小幅差異。工具已在本 checkout 的 `scripts/backup/reconcile.sh`；Owner 從 repository root 執行以下操作形式（私有路徑由 owner 指定，不由本輪 worker 執行，也不讀真實 `.env*`）：
+使用既有成功且已 checksum 驗證的 DB dump 與同一備份批次的 R2 inventory，**不重新連線／抓取 production**。本 hotfix checkout 尚未包含 `scripts/backup/reconcile.sh`；現有工具位於 sibling `../my-trip-app/scripts/backup/`。Owner 在該 backup-tool checkout 執行以下操作形式（私有路徑由 owner 指定，不由本輪 worker 執行，也不讀真實 `.env*`）：
 
 ```sh
+cd ../my-trip-app
 bash scripts/backup/reconcile.sh --config "$CONFIG" --dump-dir "$DB_SET" \
   --kind r2 --manifest "$RUN/r2-inventory.json" --target "$RUN" \
   --report reconcile-r2.json
@@ -57,7 +58,7 @@ SQL 上線前可由 owner SQL Editor 對指定 id 做參數化 UPDATE email；�
 
 Vercel env gate：owner 在受控 console 確認 `R2_ACCOUNT_ID`、`R2_ACCESS_KEY_ID`、`R2_SECRET_ACCESS_KEY` 存在，`R2_BUCKET` 指向 trip-photos，server credentials 至少具 GetObject（另保留既有 PutObject／DeleteObject），GET/PUT CORS 對 app 正確。不得列出 secret 值。`NEXT_PUBLIC_R2_PUBLIC_URL` optional／unused，不再 productionRequired；不重開 r2.dev／custom domain。
 
-先在隔離 staging schema／Vercel preview 驗證同一 build 的 OAuth、RPC／RLS、兩種群組、NULL group admin、合法 CRUD、歷史資料、8 個 API bearer、封面與 Realtime。production 不供自動測試連線。完成下方 Auth 設定 checklist；正式環境 Data API 維持 DISABLED，暫停共編，owner 再部署相同 build。
+依下方 Preview OAuth acceptance plan 由 owner 選 A（獨立 staging project）或 B（SQL／Data API 決策完成後使用 production）。獨立 schema 不能隔離 Supabase Auth。production 不供自動測試連線；Dashboard inspection 已完成，Real OAuth integration 尚未驗證，但不阻擋正式 Data API 維持 DISABLED 時先部署 app／套 SQL。暫停共編，owner 部署候選 build。
 
 app 仍先於 SQL，避免舊 build 的無 bearer server client／名冊 `select('*')` 與新 ACL 不相容。**停用 Data API 時，Auth 的 Google 登入可能成功，但 app 無法查詢成員／旅程，server authorization 也無法正常運作。這是維護狀態，不能拿此時的瀏覽器結果當功能驗收。** 缺少 RPC 的 PGRST202 才有安全 fallback；API-disabled／404／503／網路錯誤顯示「服務維護中，請稍後再試」，不會被視為缺少 RPC；其他授權錯誤另顯示。
 
@@ -94,20 +95,20 @@ rollback;
 
 每個 caller（未綁定、組 A、組 B、admin）分開 BEGIN／ROLLBACK，檢查 13 表可見範圍、直接他組 trip ID、NULL-group admin-only、同組合法 CRUD、跨組 INSERT／UPDATE 搬移拒絕、敏感欄位拒絕；寫入僅用合成測試列並 rollback。另以 `set local role anon` 及 `set local request.jwt.claims = '{"role":"anon"}'` 的獨立交易確認 table／RPC 權限拒絕，預期錯誤後立即 ROLLBACK。SQL claims 模擬只驗 DB predicate，不能證明真 JWT／PostgREST／OAuth。
 
-postcheck 另盤點 `supabase_realtime` publication 與 `relreplident`。本 hotfix **不修改 publication**；`trip_members`、`groups`、`group_members` 若已發布會被明確標示，建議 owner 另審移除（本次沒有執行）。不能把一般 SELECT RLS 當成 DELETE 事件授權：owner 接受本 hotfix 殘留 DELETE PK／發生時間 metadata 暴露，仍需在下一步實測。Phase 1 改由伺服器授權並過濾的 broadcast。
+B4 supersedes舊Realtime accepted residual：詳見 [Realtime風險與草稿](REALTIME_RISK.md)。`preflight_readonly.sql`／postcheck盤點 publication tables、scope、relreplident；正式狀態UNKNOWN。App單一flag停用所有channels，行程／票券／住宿及費用改可見20s refetch＋focus always。Owner可在API OFF、core SQL完成後審查 optional `20261225000400_realtime_publication.sql`：私有snapshot、移除13 app tables、保留非目標表，FOR ALL TABLES／schema publications／OID drift拒絕，未套用。若選擇執行，postcheck確認13表均移除，再跑hostile subscriber smoke（含既存session／重新訂閱）；若保留任何敏感publication，狀態必須 **PENDING OWNER RISK ACCEPTANCE**，不能把app OFF或Data API OFF當成停止Realtime服務的證據。官方DELETE語意 **UNVERIFIED-from-docs**（offline SDK沒有server保證，禁止連外）。Phase 1再做authorized Broadcast；不直接開回flag。
 
 ## 6 — Owner 重新啟用 Data API，再逐人真實 smoke
 
-只有備份／schema／Auth checklist、SQL postcheck 與 caller-role gate 全通過後，才由 owner 手動重新啟用 Data API。記錄啟用時間，讓已停在授權錯誤畫面的 session 重試或重新載入。以下要走真實 browser、PostgREST／RPC、server API、Storage／R2 與 Realtime；本機 mock 或 SQL role test 不取代此步。任何失敗先保持／恢復 Data API 停用並排查。
+只有備份／schema、Auth Dashboard inspection 與精確 Redirect URL 準備、SQL postcheck 與 caller-role gate 通過後，才由 owner 決定是否為受控驗收手動重新啟用 Data API。這個啟用決策不代表 service restored；Real OAuth integration 仍是 NOT VERIFIED，必須在這個驗收窗口完成下方真實測試，通過後才能宣稱恢復服務。記錄啟用時間，讓已停在授權錯誤畫面的 session 重試或重新載入。以下要走真實 browser、PostgREST／RPC、server API、Storage／R2 與 Realtime；本機 mock 或 SQL role test 不取代此步。任何失敗先保持／恢復 Data API 停用並排查。
 
 | 操作者／路徑 | 人工 smoke 必驗 |
 |---|---|
-| 無痕匿名 | 所有 app route 顯示登入；直接 REST/RPC／7 API 拒絕，不能以偽造 Origin 開權。 |
+| 無痕匿名 | 所有 app route 顯示登入；直接 REST/RPC／8 API 拒絕，不能以偽造 Origin 開權。 |
 | 新的非受邀 Google 帳號 | 顯示尚未授權；13 表無可見資料；places quota 路由 403；PIN／localStorage 無法認領。 |
 | 原兩個綁定帳號 | 不需重新認領；各自群組清單、直接 URL、同組 CRUD、票券／費用／memo／journal／photo 全測。 |
 | 三個待綁定朋友，各自實測 | Google identity email_verified=true、identity email 正好匹配一列才自動 claim；舊 member id 不變、歷史費用／票券仍在、正確群組可見、他組不可見。沒有預填 email 者應拒絕。 |
 | admin | NULL-group 歷史旅程、名冊、群組關聯、email 準備／RPC 可用；PIN 不能讀。 |
-| 兩個同組 session + 他組 session | 行程／票券／費用 Realtime 同組 INSERT/UPDATE 正常、他組 row payload 隔離；另用未綁定／他組 hostile subscription（不用 UI filter）記錄 DELETE 的 PK／時間暴露及 replica identity，不承諾 DELETE 零 metadata。 |
+| 兩個同組 session + 他組 session | C版確認無app channel，行程／票券／費用在可見20s或focus更新，hidden不poll。若00400已套，unbound／cross-group hostile subscribers對13表（含DELETE、既存session／重連）均無事件；若未套則仍PENDING OWNER RISK ACCEPTANCE，另記實際payload／replica identity。 |
 | 媒體 | 合法影像／縮圖／影片簽名與 PUT；錯 trip/key／大小／MIME 拒絕；刪除有 row、跨組／無 row 拒絕；`app_photo_object_shared(uuid)` 全域 original／thumbnail alias 檢查判為共享時只刪 DB row、保留物件；R2 錯誤可見、可重試；封面新 trip path 上傳／owner 更新刪除／跨組拒絕／legacy 非 admin 拒絕。album／縮圖／影片／封面 signed GET 可載入，沒有 r2.dev requests；他組／anon／unbound 無法取得新簽名；既有 signed URL 最多 15 分鐘有效。 |
 | 換帳號／登出 | 保護頁卸載、query cache 清除、channels 關閉，不能看到上一帳號清單。 |
 
@@ -118,45 +119,79 @@ postcheck 另盤點 `supabase_realtime` publication 與 `relreplident`。本 hot
 政策／權限錯誤先在 staging 重現並修復最小範圍。若主要操作中斷且短時間無法修復，由 owner 決定回滾或維護停機。Rollback 會恢復舊 unrestricted grants；API 不得在這些 grants 下開放。
 
 1. **先由 owner 停用 Data API，確認已停用，再進行任何恢復 unrestricted grants 的操作。** 暫停寫入／共編，確認備份與第一次 forward 的私有 ACL snapshot 尚在，保留事故時間／aggregate 證據。
-2. 先執行 media rollback `20261225000200_storage_media_policies.rollback.sql` 恢復原 lockdown 並移除媒體 helper 依賴，再以 postgres 執行 `20261225000100_hotfix_rls.rollback.sql` 完整交易。rollback 在同一交易中**先明確 DROP 本次命名的 Storage policies**，再移除本次 public policies／關閉 RLS，之後才能移除依賴 helpers 並依 snapshot 還原 ACL。不得先 DROP helper，也不得用 `DROP FUNCTION ... CASCADE` 解依賴。未知依賴應使交易失敗，維持 API 停用並人工審查。保持 Storage private／R2 public 關閉；需要立即鎖回可先執行 storage_media_relock.sql。其他 bucket 設定依原 dump 另行處理。
+2. 若已套 optional00400，API OFF下先審查其 `.rollback.sql`，在core rollback前恢復首次snapshot的publication membership；此操作重新引入DELETE風險，PENDING OWNER RISK ACCEPTANCE。再執行 media rollback `20261225000200_storage_media_policies.rollback.sql` 恢復原 lockdown 並移除媒體 helper 依賴，再以 postgres 執行 `20261225000100_hotfix_rls.rollback.sql` 完整交易。rollback 在同一交易中**先明確 DROP 本次命名的 Storage policies**，再移除本次 public policies／關閉 RLS，之後才能移除依賴 helpers 並依 snapshot 還原 ACL。不得先 DROP helper，也不得用 `DROP FUNCTION ... CASCADE` 解依賴。未知依賴應使交易失敗，維持 API 停用並人工審查。保持 Storage private／R2 public 關閉；需要立即鎖回可先執行 storage_media_relock.sql。其他 bucket 設定依原 dump 另行處理。
 3. App 可留新版；API 停用時仍為維護狀態，不承諾正常 app 功能。若回退 build，只使用 owner 審查版本。沒有 snapshot 不猜 grants，依受控備份／dump 還原。
 4. Aggregate 核對歷史資料。回滾不撤銷已完成的 claim，固定 member id／歷史引用保留。snapshot 清理後不可重跑 rollback；先修正、重跑測試、產生新備份，再重新套 forward。
 5. **完成新一輪 SQL caller-role gate 後才能重新啟用 API**，再跑真實 smoke；不能因 rollback SQL 成功便重開服務。
 
 ## Supabase Auth 設定 checklist（重新啟用 API 前的必要 gate）
 
-Owner 在 Dashboard 私下檢查並記錄通過／未通過，不記錄 secret 或實際 email：
+以下 **DONE（dashboard inspection）** 是 owner 於 2026-12-25 查看 production Supabase Auth 的回報；本工作沒有連線或修改 Dashboard，也不是登入成功的證據。
 
-- Google provider 已啟用；只保留真正需要的 providers。核對 site URL、preview／production 精確 redirect allowlist，移除廣泛 redirect。
-- 明確決定 email/password 是否有產品需求。**目前 Google-only，建議停用 email/password signup／不需要的 Email provider 登入方式**，避免多出未受審查的註冊途徑。不要把「停用 email/password signup」和全域「Allow new users to sign up」混為一談；全域 signup 關閉也會阻止新朋友首次 Google OAuth 建帳，除非先有受控預建帳號流程。
-- 若仍需要 email/password，啟用並真實驗證 Confirm Email、禁止未經 mailbox 驗證的 auto-confirm，核對 signup 與 email-change confirmations／secure email change；核對帳號連結與 Google identity 的影響。任何 email/password 帳號僅憑 confirmed timestamp 仍不得 claim。
-- 在 staging 驗證可信 `auth.identities` 的 Google `(identity_data->>'email_verified')::boolean IS TRUE`、Google identity email 與預設 member email lower/trim 完整匹配；缺 provider、false／缺值、email 缺漏或歧義均拒絕；認領完全忽略 `auth.users.email`／confirmed timestamp／user metadata。不可用 user-editable `raw_user_meta_data.email_verified` 替代。
-- 允許建立 Auth account 不等於 app 授權；陌生 Google 帳號必須保持 unbound。若無法核對上述 provider／verification 保證，維持 API 停用並改由 owner 受控綁定，不放寬 claim／RLS。
+| 檢查 | 狀態／owner 回報 |
+|---|---|
+| 產品決定 | DONE — Google-only |
+| Allow new users to sign up | DONE — ENABLED；讓新朋友可首次 Google 建 Auth account，仍須 member claim 才授權 |
+| Manual linking／anonymous sign-ins | DONE — 皆 DISABLED |
+| Confirm email | DONE — ENABLED；不取代 verified Google identity 的 claim 條件 |
+| Providers | DONE — Google ENABLED；Email、Phone 與其他 providers DISABLED |
+| Google client／callback | DONE — client id／secret 已配置，callback 已配置；不記錄值 |
+| Google verification options | DONE — Skip nonce checks DISABLED；Allow users without email DISABLED |
+| Site URL | DONE — `https://trip-record-app.vercel.app` |
+| Redirect URLs 現況 | DONE — `https://trip-record-app.vercel.app/`、`http://localhost:3000`、`https://trip-record-app.vercel.app`、`http://localhost:3000/**`；尚無 Vercel Preview URL |
+| Real OAuth integration | **NOT VERIFIED** — 以下實際 browser／JWT／PostgREST／claim／媒體驗收尚未執行 |
+
+Redirect allowlist 的精確建議（待 owner 操作）：
+
+- **KEEP** `https://trip-record-app.vercel.app/`：精確符合 Google `redirectTo = origin + '/'`。
+- **REMOVE** `http://localhost:3000` 與 `http://localhost:3000/**`：隔離 dev 永遠不使用 production Auth；本機合成測試不能使用這些 production allowlist。
+- **REMOVE** `https://trip-record-app.vercel.app`：**僅在 hotfix app 已正式部署、確認 Google-only UI／API 生效後移除**。已讀取 `git show c3c6686:features/auth/api.ts`：目前 production build 的 Google `redirectTo` 為 `window.location.origin + '/'`，但 `sendMagicLink` 的 `emailRedirectTo` 是沒有尾斜線的 `window.location.origin`。因此不能在仍部署 c3c6686 時提早移除無尾斜線項目；新版上線後此 retired Magic Link 才不再使用它。Email provider 現已停用不改變這個部署時序。
+- **NEVER** 新增 `*.vercel.app` 或其他廣泛 wildcard。
+- **PREVIEW**：從 Vercel dashboard 複製一個確切 branch alias，確認後加尾斜線，暫時加入 `https://<project>-git-<branch>-<scope>.vercel.app/`。這只是格式，不能原樣貼 placeholder、猜測 URL 或加入 wildcard；驗收完成後移除該確切項目。若走選項 A，加入 staging Supabase 的 allowlist；選項 B 才暫加 production Auth。
+
+### Preview OAuth acceptance plan — owner 選 A 或 B（尚未選擇／執行）
+
+**A — 隔離 staging Supabase project（free tier）**：新建 cloud resource 是 owner 決定；本工作不建立。只放 synthetic data／測試成員與 staging SQL，套 hotfix app／SQL／Storage policies；須將該 staging project's Supabase Auth callback 加入 Google OAuth client，配置 Preview-scoped Supabase／server／媒體環境變數與確切 Preview redirect。不可把 production secrets／資料複製到 synthetic staging。此選項可先驗證整合，但正式恢復仍須 production smoke。
+
+**B — Preview 使用 production Auth／DB**：只在 **hotfix SQL 已套用、SQL postcheck／caller-role gate 通過，而且第 6 步 Data API 決策與啟用條件已滿足後** 執行。使用 owner 與一位朋友的帳號，不將正式憑證或資料交給自動測試。Owner 控制短暫啟 API；失敗立即維持／恢復停用。不在 unrestricted 舊 DB 上跑 Preview OAuth smoke。
+
+兩個選項均使用同一候選 build、確切 Preview alias／redirect，逐項記錄：
+
+1. 無痕首次登入未受邀的新 Google 帳號：回 `/`、顯示未授權，13 表／旅程／媒體不可見，不能靠改 localStorage 認領。以同源請求測八 routes：`/api/photos/urls`、`/api/photos/presign`、`/api/photos/object`（DELETE）、`/api/places/search`、`nearby`、`details`、`hours`、`import-list`；無 bearer 401、有效但 unbound bearer 403，不產生新簽名／上傳／外部 Places 呼叫。
+2. Owner Google 登入：回 `/` 並完成資格檢查，只呈現授權範圍群組／旅程（admin 依既有權限可見全站）；確認歷史資料可讀。朋友用預先指定 email 的 verified Google identity 首次登入：claim 恰好綁原 member UUID、歷史引用不變；再登入不得另建 member 或重綁。對照 [PGlite claim 回歸](../../tests/db/hotfix-rls.test.mjs) 的 `R3-3 confirmed email signup and unverified Google cannot claim; verified identities serialize one binding`（含 CLAIMED／MEMBER_BOUND／ALREADY_BOUND）；單連線測試不能代替實際並行驗收。
+3. 載入照片縮圖、原圖、封面與影片：signed URL 正常、`/api/photos/urls` no-store、沒有 public R2 讀取；他組／unbound 無新簽名。記錄狀態與 TTL，不保存完整 URL／token。
+4. 登出：顯示 Google-only 登入畫面，上一帳號文字／圖片消失、成員／query／媒體／偏好清除、channels 關閉。切換 owner→朋友，再反向切換：只有目前帳號授權資料、沒有切換後新發出的舊 bearer 請求；無權直接 trip URL／跨組 CRUD／媒體簽名均拒絕。admin 不能用作跨組拒絕的反例，須用非 admin 朋友及非其群組旅程。
+5. 保持同帳號 idle 至真實 token 更新，回前景確認 `TOKEN_REFRESHED`、API 改用更新 token，頁面／草稿／媒體快取保留，不閃回 login、不重新 claim。兩個 session 的可見20s refetch／focus與hostile subscriber隔離依第 6 步一併驗證。
+6. 記錄候選 commit/build、Preview alias、選項 A/B、環境名稱、測試時間、匿名化帳號角色、每項 pass/fail、HTTP status／reason code、claim 前後 UUID 相等與 aggregate、token 更新事件／過期時間、清理／移除 Preview allowlist 的時間。HAR／截圖須遮掉 email、bearer、refresh token、URL hash、完整 signed URLs 與真實資料；不把原始認證資料放 repo。
+
+**Release blockers**：Dashboard inspection **DONE**；Real OAuth integration **NOT VERIFIED**。未完成以上驗收前不能宣稱 **service restored**，但此 blocker **不阻擋 Data API 保持 OFF 時部署 hotfix app／套 SQL**。備份／schema／SQL caller-role／媒體 switch-over／Data API owner 決策 gates 繼續適用。Auth account 建立不等於 app 授權；不能為通過驗收放寬 claim／RLS。
 
 正式 Auth、Google provider、R2 CORS、Vercel 環境與供應者配額由 owner 操作，本工作未修改。
 
 ## 相依套件部署注意（Hotfix 1.0 dependency batch）
 
-Next／eslint-config-next 從 16.1.6 升至 **16.5.3**，屬 minor upgrade。先建立 **Vercel Preview**，smoke-test 登入、旅程頁、行程／試算表預覽、相簿與 server API 權限，再由 owner 決定正式部署。本機 mock／隔離 build 不等同供應者環境驗證。
+Next／eslint-config-next 從 16.1.6 升至 **16.5.3**，屬 minor upgrade。建立 **Vercel Preview** 後依上方 A/B 計畫驗證登入、旅程頁、行程／試算表預覽、相簿與 server API 權限。選 A 可先在獨立 staging project 驗收；選 B 則先在 production Data API OFF 下部署 hotfix app／套 SQL，通過第 6 步決策後才做 Preview OAuth smoke。Owner 依證據決定恢復服務；本機 mock／隔離 build 不等同供應者環境驗證。
 
 SheetJS 使用固定官方 tarball `https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz`；Vercel 冷安裝必須能從 **cdn.sheetjs.com** 下載，其他套件使用 registry.npmjs.org。package-lock.json 的 SHA-512 integrity 固定內容（已核對與 Phase 1 lock 相同），請連同 package.json 提交／部署並保留 lock，不要改成浮動 latest URL 或退回有已知公告的 registry 0.18.5。
 
 本機隔離 build 僅在 throwaway snapshot 選用 webpack，因 Turbopack 拒絕 snapshot root 外的 node_modules symlink；repository `next.config.ts` 及 `build: next build` 不變，Vercel Preview 仍需驗證實際預設建置。
 
-## 2026-12-25 release blocker update
+### Google Cloud OAuth（Owner 2026-12-25 Dashboard 盤點）
 
-- **PASS — DB backup + isolated restore drill**：新 PRIMARY encrypted public dump 完整性驗證、synthetic exit 0、real PostgreSQL 17.6 faithful／compatibility 各 0 errors、teardown 無殘留。Faithful data／schema／ACL pass；compatibility data／schema pass、ACL not_verified。外部依賴與 app usability 均未驗證；詳見 [restore results](../ops/RESTORE_DRILL_RUNBOOK.md)。這項不再是 pending blocker。
-- **OPEN — verify SQL assumptions against real column catalog**：fingerprint DIFF 的完整清單為 `trip_accommodations`、`trip_bucket_list`、`trip_expenses`、`trip_members`、`trip_itinerary`、`trip_member_ticket_status`、`trip_photos`、`trips`。等待 owner 唯讀 information_schema listing，逐欄核對名稱／型別／nullable／順序，並 review SQL／程式／測試；不得直接套 inferred baseline。
-
-| DIFF table | 依賴的 hotfix objects／假設（仍 OPEN） |
+| 項目 | 狀態 |
 |---|---|
-| trips | `group_id` 的 scalar UUID 假設影響 `app_can_access_trip`、trip SELECT／write policies 與所有子表授權；`cover_url` 影響 cover reference trigger／Storage read policies；`default_transport` 影響 app 更新與 RETURNING 相容性。8 → 9 欄，新增欄未知。 |
-| trip_photos | `trip_id/url/storage_path/is_storage` 影響 `app_photo_object_shared`、`hotfix_photo_reference` trigger、photo RLS、Storage read helpers 與 signed URL／delete routes；7 → 8 欄，是否有 uploader 欄仍未知，若存在須審查 caller/admin delete gate。 |
-| trip_members | `user_id/email/pin/role` 與名冊欄位型別影響 `app_current_member_id`、active/admin/read-member helpers、claim／admin binding RPC、欄位 GRANT／REVOKE 及 RPC 回傳型別。欄數相同但 fingerprint DIFF。 |
-| trip_member_ticket_status | `itinerary_id` 影響 ticket RLS 的 itinerary → trip 存取與 INSERT／UPSERT；5 → 6 欄，額外欄未知。 |
-| trip_itinerary | `trip_id` 影響 itinerary RLS 與 ticket parent access；14 → 17 欄，額外欄／型別／nullable 未核對，app CRUD 仍待驗證。 |
-| trip_expenses | `trip_id` 影響 `hotfix_allow_all`／`hotfix_guard_all` policies；amount、payer、participants、split_type、split_details、is_transfer 等 app CRUD／RETURNING 型別假設仍待核對。 |
-| trip_accommodations | `trip_id` 的 parent access policies 與 app 住宿欄位（含 check_in/check_out）型別／nullable 假設。 |
-| trip_bucket_list | `trip_id` 的 parent access policies 與 app 備選池欄位型別／nullable 假設。 |
+| Project / Client | `trip-app` / `Trip-Record`（Web application）— DONE |
+| Audience / Publishing status | External / **Testing** |
+| Test users | 0 — **非阻擋項（2026-12-25 更正）**：Google 官方「Manage App Audience」說明，若 app 只要求 name、email、profile 的子集（含 Sign in with Google），使用者不必列在 Test users，也不會看到警告，授權不會在 7 天後失效；若日後加入其他 scope，此例外即不適用，屆時需加入 Test users 或發布。來源：https://support.google.com/cloud/answer/15549945（讀取日 2026-12-25）。真實登入仍須於驗收時確認。 |
+| Client ID 與 Supabase 一致、Callback 一致、JS origins | DONE |
+| Scopes（Data Access） | `openid`、`userinfo.email`、`userinfo.profile` — DONE |
+| Runtime scopes（程式碼核對） | `signInWithOAuth({ provider: 'google', options: { redirectTo: origin + '/', queryParams: { prompt: 'select_account' } } })`，未指定額外 `scopes`、無 `access_type=offline`；c3c6686、hotfix、Phase 1 三個版本一致 — 程式碼核對 DONE |
+| Localhost JS origin | 建議在 hotfix 驗收後移除（隔離開發不使用正式 OAuth client）。 |
+| Real OAuth login / claim | **NOT VERIFIED** |
 
-MATCH 的五表：group_members、groups、trip_journals、trip_memos、wish_places；指紋不驗 defaults／完整依賴。不能把表結構彙總通過當作 hotfix SQL 相容性核准。其餘 Auth checklist、Storage caller-role gate、reconcile、部署與真實 smoke 仍 OPEN；Data API 持續停用，lockdown 保留。Reconcile 須記錄 R2 17:18Z／DB 18:38Z 約 80 分鐘 snapshot skew（2026-12-24）。
+
+## B1 API security gate
+
+[API_SECURITY_MATRIX.md](API_SECURITY_MATRIX.md) 是本批完整8-route／8-handler inventory與56 caller-cell unit證據；7僅POST數量。Owner真實smoke須涵蓋invalid／expired token（401）、unbound（403）、cross-group三照片路由（403）、同組與admin成功；Places無群組resource、cross-group bound member可200。全部token經getUser驗證、只用caller-scoped DB；無Supabase service-role。Rate limiter／通用HTTP body cap尚未實作，owner審查配額與用量；不能將欄位上限誤當總流量上限。逐欄production schema仍須按fingerprints差異核對；未假設新uploader欄位。
+
+Phase 1 整合紀錄與驗證見 [PHASE_1_INTEGRATION.md](PHASE_1_INTEGRATION.md)。

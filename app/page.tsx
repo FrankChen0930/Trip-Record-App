@@ -1,4 +1,6 @@
 'use client';
+
+import { confirmInSession, isSessionChangedError } from '@/features/auth/sessionBoundary';
 import QueryError from '@/components/QueryError';
 
 import { useEffect, useState, useRef, useMemo, useSyncExternalStore } from 'react';
@@ -133,6 +135,7 @@ export default function HomePage() {
       toast(editingId ? '旅程變更已儲存' : '新旅程已開啟！', 'success');
       closeModal();
     } catch (error) {
+      if (isSessionChangedError(error)) return;
       toast('儲存失敗：' + (error instanceof Error ? error.message : '未知錯誤'), 'error');
     }
   };
@@ -149,12 +152,13 @@ export default function HomePage() {
   };
 
   const handleDeleteTrip = async (id: string) => {
-    const ok = await confirm({ message: '確定要徹底刪除這趟旅程紀錄嗎？此動作無法復原。', confirmText: '刪除', cancelText: '取消', danger: true });
+    const ok = await confirmInSession(() => confirm({ message: '確定要徹底刪除這趟旅程紀錄嗎？此動作無法復原。', confirmText: '刪除', cancelText: '取消', danger: true }));
     if (!ok) return;
     try {
       await deleteTrip.mutateAsync(id);
       toast('旅程已刪除', 'info');
     } catch (error) {
+      if (isSessionChangedError(error)) return;
       toast('刪除失敗：' + (error instanceof Error ? error.message : '未知錯誤'), 'error');
     }
   };

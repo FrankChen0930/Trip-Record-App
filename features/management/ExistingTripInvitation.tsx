@@ -1,4 +1,5 @@
 'use client';
+import { captureSessionOperation, isSessionChangedError } from '@/features/auth/sessionBoundary';
 import { useState } from 'react';
 import { Button, Card, Input } from '@/components/ui';
 import { invitationsApi, type CreatedInvitation } from '@/features/invitations/api';
@@ -13,11 +14,12 @@ export default function ExistingTripInvitation({ tripId, groupId, members }: { t
   const [error, setError] = useState('');
   const [dismissed, setDismissed] = useState(false);
   async function submit(e: React.FormEvent) {
+    const operation = captureSessionOperation();
     e.preventDefault(); setBusy(true); setError('');
     try {
-      setCreated(await invitationsApi.create({ target: { type: 'trip', tripId, groupId }, existingMemberId: memberId, mode, maxUses: 1, expiresAt: new Date(Date.now() + 7 * 86400000).toISOString(), ...(mode === 'email_bound' ? { boundEmail: email } : {}) }));
-    } catch (e) { setError(e instanceof Error ? e.message : '建立邀請失敗，請重試。'); }
-    finally { setBusy(false); }
+      setCreated(await operation.run(() => invitationsApi.create({ target: { type: 'trip', tripId, groupId }, existingMemberId: memberId, mode, maxUses: 1, expiresAt: new Date(Date.now() + 7 * 86400000).toISOString(), ...(mode === 'email_bound' ? { boundEmail: email } : {}) })));
+    } catch (e) { if (isSessionChangedError(e)) return; setError(e instanceof Error ? e.message : '建立邀請失敗，請重試。'); }
+    finally { if (!operation.signal.aborted) setBusy(false); }
   }
   if (created) return <OneTimeLink token={created.token} onDismiss={() => { setCreated(null); setDismissed(true); }} />;
   return <Card><h2>邀請跨朋友圈的既有成員</h2>

@@ -1,3 +1,4 @@
+import { captureSessionOperation } from '@/features/auth/sessionBoundary';
 import { authFetch } from '@/lib/authFetch';
 import { supabase } from '@/lib/supabase/client';
 
@@ -14,12 +15,13 @@ export const wishlistApi = {
 
 // 存活檢查（走自家代理，金鑰在伺服器）
 export async function fetchBusinessStatus(placeId: string): Promise<string | null> {
-  const res = await authFetch('/api/places/details', {
+  const operation = captureSessionOperation();
+  const res = await operation.run(() => authFetch('/api/places/details', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ placeId }),
-  });
-  const data = await res.json();
+  }));
+  const data = await operation.run(() => res.json());
   if (!res.ok) throw new Error(typeof data?.error === 'string' ? data.error : `HTTP ${res.status}`);
   return data.businessStatus ?? null;
 }

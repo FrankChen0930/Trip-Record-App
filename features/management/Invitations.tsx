@@ -1,7 +1,9 @@
 'use client';
+import { captureSessionOperation, isSessionChangedError, type SessionOperation } from '@/features/auth/sessionBoundary';
+import { useSessionMutation as useMutation } from '@/features/auth/useSessionMutation';
 import { useState } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { useQuery, useQueryClient, useMutation } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button, Card, Badge, Input } from '@/components/ui';
 import { invitationsApi, type CreateInvitation, type CreatedInvitation } from '@/features/invitations/api';
 import type { CurrentMembership } from '@/features/memberships/api';
@@ -14,15 +16,15 @@ export default function Invitations({ me }: { me: CurrentMembership }) {
   const client = useQueryClient();
   const params = useSearchParams();
   const [creating, setCreating] = useState(false);
-  const [revokeId, setRevokeId] = useState<string | null>(null);
+  const [revokeId, setRevokeId] = useState<{ id: string; operation: SessionOperation } | null>(null);
   const list = useQuery({ queryKey: ['phase1', me.id, 'invites'], queryFn: invitationsApi.list, retry: false });
-  const options = useQuery({ queryKey: ['phase1', me.id, 'invite-options'], queryFn: async () => ({ groups: (await managementApi.groups()).filter(g => canManageGroup(me, g.id)), trips: await managementApi.trips(), members: await managementApi.members() }), retry: false });
-  const revoke = useMutation({ mutationFn: (id: string) => invitationsApi.revoke(id), onSuccess: async () => { setRevokeId(null); await client.invalidateQueries({ queryKey: ['phase1'] }); } });
+  const options = useQuery({ queryKey: ['phase1', me.id, 'invite-options'], queryFn: async () => { const operation = captureSessionOperation(); return { groups: (await operation.run(() => managementApi.groups())).filter(g => canManageGroup(me, g.id)), trips: await operation.run(() => managementApi.trips()), members: await operation.run(() => managementApi.members()) }; }, retry: false });
+  const revoke = useMutation({ mutationFn: (action: { id: string; operation: SessionOperation }) => action.operation.run(() => invitationsApi.revoke(action.id)), onSuccess: async () => { setRevokeId(null); await client.invalidateQueries({ queryKey: ['phase1'] }); } });
   if (list.isError || options.isError) return <Failure retry={() => { void list.refetch(); void options.refetch(); }} />;
   if (list.isPending || options.isPending) return <Loading />;
   return <>{creating ? <InvitationForm me={me} options={options.data} initialGroup={params.get('group')} onClose={() => setCreating(false)} onCreated={() => { void list.refetch(); }} /> : <Button onClick={() => setCreating(true)}>建立邀請</Button>}
     {revoke.isError && <p role="alert">{revoke.error.message}</p>}
-    <div className="mgmt-list">{list.data.filter(i => canManageGroup(me, i.groupId)).map(i => <Card key={i.id}><h2>{options.data.groups.find(g => g.id === i.groupId)?.name || '朋友圈'} · {TARGET_LABELS[i.targetType]}</h2><Badge>{invitationState(i, list.dataUpdatedAt)}</Badge><p>{MODE_LABELS[i.mode]} · 已使用 {i.usedCount} / {i.maxUses} 人</p><p>到期：{new Date(i.expiresAt).toLocaleString('zh-TW')}</p>{!i.revokedAt && <Button variant="secondary" onClick={() => { revoke.reset(); setRevokeId(i.id); }}>撤銷邀請</Button>}</Card>)}</div>{list.data.length === 0 && <p>尚未建立邀請。</p>}
+    <div className="mgmt-list">{list.data.filter(i => canManageGroup(me, i.groupId)).map(i => <Card key={i.id}><h2>{options.data.groups.find(g => g.id === i.groupId)?.name || '朋友圈'} · {TARGET_LABELS[i.targetType]}</h2><Badge>{invitationState(i, list.dataUpdatedAt)}</Badge><p>{MODE_LABELS[i.mode]} · 已使用 {i.usedCount} / {i.maxUses} 人</p><p>到期：{new Date(i.expiresAt).toLocaleString('zh-TW')}</p>{!i.revokedAt && <Button variant="secondary" onClick={() => { revoke.reset(); setRevokeId({ id: i.id, operation: captureSessionOperation() }); }}>撤銷邀請</Button>}</Card>)}</div>{list.data.length === 0 && <p>尚未建立邀請。</p>}
     {revokeId && <Confirmation message="撤銷後不能再接受或批准待審申請，已加入成員資格保留。確定撤銷？" busy={revoke.isPending} onClose={() => setRevokeId(null)} onConfirm={() => revoke.mutate(revokeId)} />}</>;
 }
 function InvitationForm({ me, options, initialGroup, onClose, onCreated }: { me: CurrentMembership; options: { groups: { id: string; name: string }[]; trips: { id: string; name: string; group_id: string | null }[]; members: { id: string; nickname: string | null; user_id: string | null }[] }; initialGroup: string | null; onClose: () => void; onCreated: () => void }) {
@@ -43,9 +45,10 @@ function InvitationForm({ me, options, initialGroup, onClose, onCreated }: { me:
   const [dismissed, setDismissed] = useState(false);
   // Deliberately no mutation cache: the raw token lives only in this mounted form.
   async function submit(e: React.FormEvent) {
+    const operation = captureSessionOperation();
     e.preventDefault(); setBusy(true); setError('');
     const input: CreateInvitation = { target: target === 'group' ? { type: target, groupId } : { type: target, groupId, tripId }, mode, maxUses: mode === 'email_bound' ? 1 : seats, expiresAt: new Date(Date.now() + days * 86400000).toISOString(), note: [name, note].filter(Boolean).join('\n'), ...(mode === 'email_bound' ? { boundEmail: email, bindingMemberId: binding || undefined, confirmPrivilegedBinding: confirmBinding } : {}) };
-    try { setCreated(await invitationsApi.create(input)); onCreated(); } catch (e) { setError(e instanceof Error ? e.message : '建立失敗，請重試。'); } finally { setBusy(false); }
+    try { setCreated(await operation.run(() => invitationsApi.create(input))); onCreated(); } catch (e) { if (isSessionChangedError(e)) return; setError(e instanceof Error ? e.message : '建立失敗，請重試。'); } finally { if (!operation.signal.aborted) setBusy(false); }
   }
   if (dismissed) return <Card><p>邀請連結已隱藏，無法再次顯示。需要新連結請重新建立邀請。</p><Button onClick={onClose}>完成</Button></Card>;
   if (created) return <OneTimeLink token={created.token} onDismiss={() => { setCreated(null); setDismissed(true); }} />;

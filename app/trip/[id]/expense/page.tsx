@@ -1,4 +1,6 @@
 'use client';
+
+import { confirmInSession, isSessionChangedError } from '@/features/auth/sessionBoundary';
 import { useCoverUrl } from '@/features/trips/hooks/useCoverUrl';
 import QueryError from '@/components/QueryError';
 import { useCurrentMember } from '@/features/members/hooks/useCurrentMember';
@@ -177,28 +179,31 @@ export default function TripExpensePage() {
       toast(editingId ? '支出已更新' : '支出已記錄', 'success');
       setItem(''); setAmount(''); setFormOpen(false); setEditingId(null); setSplitDetails({});
     } catch (error) {
+      if (isSessionChangedError(error)) return;
       toast('儲存失敗：' + (error instanceof Error ? error.message : '未知錯誤'), 'error');
     }
   };
 
   const handleDelete = async (id: string) => {
-    const ok = await confirm({ message: '確定要刪除這筆支出嗎？', confirmText: '刪除', danger: true });
+    const ok = await confirmInSession(() => confirm({ message: '確定要刪除這筆支出嗎？', confirmText: '刪除', danger: true }));
     if (!ok) return;
     try {
       await deleteExpense.mutateAsync(id);
       toast('支出已刪除', 'info');
     } catch (error) {
+      if (isSessionChangedError(error)) return;
       toast('刪除失敗：' + (error instanceof Error ? error.message : '未知錯誤'), 'error');
     }
   };
 
   const handleSettleDebt = async (debtor: string, creditor: string, amount: number, currency: Currency = 'TWD') => {
-    const ok = await confirm({ message: `確定記錄 ${memberName(debtor)} 償還 ${memberName(creditor)} ${MULTI_CURRENCY ? currency + ' ' + amount : '$' + amount.toFixed(0)} 嗎？`, confirmText: '確清帳', danger: false });
+    const ok = await confirmInSession(() => confirm({ message: `確定記錄 ${memberName(debtor)} 償還 ${memberName(creditor)} ${MULTI_CURRENCY ? currency + ' ' + amount : '$' + amount.toFixed(0)} 嗎？`, confirmText: '確清帳', danger: false }));
     if (!ok) return;
     try {
       await settleDebt.mutateAsync({ debtor, creditor, amount, currency });
       toast('清帳紀錄已新增', 'success');
     } catch (error) {
+      if (isSessionChangedError(error)) return;
       toast('清帳失敗：' + (error instanceof Error ? error.message : '未知錯誤'), 'error');
     }
   };

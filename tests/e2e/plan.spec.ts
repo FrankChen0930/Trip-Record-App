@@ -1,7 +1,8 @@
 import { test, expect, id } from './mock';
 import type { Locator, Page } from '@playwright/test';
 async function drag(page: Page, source: Locator, target: Locator) {
-  await source.scrollIntoViewIfNeeded();
+  // Re-resolve the locator if React replaces the optimistic card while scrolling.
+  await expect(async () => { await source.scrollIntoViewIfNeeded(); }).toPass({ timeout: 10_000 });
   await target.scrollIntoViewIfNeeded();
   const from = await source.boundingBox();
   expect(from).not.toBeNull();
@@ -43,8 +44,12 @@ test.describe('MOCK BACKEND — planning board', () => {
     const inserted = mock.writes.find(w => w.table === 'trip_itinerary' && w.method === 'POST');
     expect(inserted?.body).toEqual([expect.objectContaining({ trip_id: id(41), day: 1, start_time: '07:30', location: 'Synthetic palace', lat: 37.58, lng: 126.97, transport_type: '大眾運輸' })]);
     expect(mock.writes.find(w => w.table === 'trip_bucket_list' && w.method === 'DELETE')?.query).toContain(`id=eq.${id(90)}`);
+    // Success is emitted after the mutation's refetch settles; wait for the
+    // persisted card to replace its optimistic temporary DOM before dragging it.
+    await expect(page.getByText('行程已建立', { exact: true })).toBeVisible();
     const insertedRow = mock.tables.trip_itinerary.find(row => row.location === 'Synthetic palace')!;
     const card = page.getByRole('button').filter({ has: page.getByRole('heading', { name: /^Synthetic palace/ }) });
+    await expect(card).toBeVisible();
     await drag(page, card, cells.nth(2));
     await expect.poll(() => mock.writes.filter(w => w.table === 'trip_itinerary' && w.method === 'PATCH').length).toBe(1);
     const moved = mock.writes.find(w => w.table === 'trip_itinerary' && w.method === 'PATCH')!;

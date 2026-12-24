@@ -1,4 +1,6 @@
 'use client';
+
+import { captureSessionOperation, confirmInSession, isSessionChangedError } from '@/features/auth/sessionBoundary';
 import { authFetch } from '@/lib/authFetch';
 
 
@@ -185,7 +187,8 @@ function AccommodationCell({ day, data, tripId }: { day: number, data?: TripAcco
       await saveAccommodation.mutateAsync({ id: data?.id ?? null, day, name, mapUrl, bookingUrl, checkIn, checkOut, note });
       toast('住宿已更新', 'success');
       setIsEditing(false);
-    } catch {
+    } catch (error) {
+      if (isSessionChangedError(error)) return;
       toast('儲存失敗', 'error');
     }
   };
@@ -311,6 +314,7 @@ export default function PlanPage() {
       });
       toast(`「${p.title}」已加入備選池`, 'success');
     } catch (error) {
+      if (isSessionChangedError(error)) return;
       toast('匯入失敗：' + (error instanceof Error ? error.message : '未知錯誤'), 'error');
     }
   };
@@ -328,6 +332,7 @@ export default function PlanPage() {
       setTransportOpen(false);
       setApplyTransportToExisting(false);
     } catch (error) {
+      if (isSessionChangedError(error)) return;
       toast('設定失敗：' + (error instanceof Error ? error.message : '未知錯誤'), 'error');
     }
   };
@@ -343,19 +348,21 @@ export default function PlanPage() {
   const closeGList = () => { setGListOpen(false); setGlistUrl(''); setGlistResult(null); setGlistChecked([]); };
 
   const parseGList = async () => {
+    const operation = captureSessionOperation();
     if (!glistUrl.trim()) { toast('請先貼上清單分享連結', 'warning'); return; }
     setGlistLoading(true);
     try {
-      const res = await authFetch('/api/places/import-list', {
+      const res = await operation.run(() => authFetch('/api/places/import-list', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ url: glistUrl.trim() }),
-      });
-      const data = await res.json();
+      }));
+      const data = await operation.run(() => res.json());
       if (!res.ok) throw new Error(data.error || `解析失敗 (${res.status})`);
       setGlistResult(data);
       // 預設全勾，但已在備選池的（同名）不勾
       setGlistChecked(data.places.map((p: { name: string }) => !bucketTitles.has(p.name)));
     } catch (error) {
+      if (isSessionChangedError(error)) return;
       toast(error instanceof Error ? error.message : '解析失敗', 'error');
     } finally {
       setGlistLoading(false);
@@ -363,6 +370,7 @@ export default function PlanPage() {
   };
 
   const importGList = async () => {
+    const operation = captureSessionOperation();
     if (!glistResult) return;
     const picked = glistResult.places.filter((_, i) => glistChecked[i]);
     if (picked.length === 0) { toast('沒有勾選任何地點', 'warning'); return; }
@@ -370,14 +378,15 @@ export default function PlanPage() {
       for (const p of picked) {
         // 名稱像住宿的自動歸類（與行程卡語意色一致）
         const isAcc = /民宿|飯店|旅店|酒店|營地|露營|B&B|HOTEL|HOSTEL/i.test(p.name);
-        await addBucket.mutateAsync({
+        await operation.run(() => addBucket.mutateAsync({
           trip_id: tripId, category: isAcc ? 'accommodation' : 'attraction', title: p.name,
           note: p.note, link: null, lat: p.lat, lng: p.lng, place_id: null, address: p.address, rating: null,
-        });
+        }));
       }
       toast(`已匯入 ${picked.length} 個地點到備選池`, 'success');
       closeGList();
     } catch (error) {
+      if (isSessionChangedError(error)) return;
       toast('匯入失敗：' + (error instanceof Error ? error.message : '未知錯誤'), 'error');
     }
   };
@@ -428,6 +437,7 @@ export default function PlanPage() {
       setEditingItin(null);
       toast('行程已更新', 'success');
     } catch (error) {
+      if (isSessionChangedError(error)) return;
       toast('更新失敗：' + (error instanceof Error ? error.message : '未知錯誤'), 'error');
     }
   };
@@ -463,12 +473,13 @@ export default function PlanPage() {
       setEditingBucket(null);
       toast('備選項目已更新', 'success');
     } catch (error) {
+      if (isSessionChangedError(error)) return;
       toast('更新失敗：' + (error instanceof Error ? error.message : '未知錯誤'), 'error');
     }
   };
 
   const handleDeleteBucket = async (item: BucketItem) => {
-    const ok = await confirm({ message: `確定刪除備選項目「${item.title}」嗎？`, confirmText: '刪除', danger: true });
+    const ok = await confirmInSession(() => confirm({ message: `確定刪除備選項目「${item.title}」嗎？`, confirmText: '刪除', danger: true }));
     if (!ok) return;
     removeBucketItem.mutate(item.id, {
       onSuccess: () => toast('已刪除', 'info'),
@@ -588,7 +599,8 @@ export default function PlanPage() {
       setBucketTitle('');
       setAddOpen(false);
       toast('已新增至備選池', 'success');
-    } catch {
+    } catch (error) {
+      if (isSessionChangedError(error)) return;
       toast('新增失敗', 'error');
     }
   };
@@ -608,7 +620,8 @@ export default function PlanPage() {
       setInsertTitle('');
       setInsertOpen(false);
       toast('行程已新增', 'success');
-    } catch {
+    } catch (error) {
+      if (isSessionChangedError(error)) return;
       toast('新增失敗', 'error');
     }
   };

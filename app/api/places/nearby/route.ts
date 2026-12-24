@@ -17,10 +17,11 @@ export async function POST(req: NextRequest) {
   try {
     await requireMember(req);
     const { lat, lng, kind } = await req.json();
-    if (typeof lat !== 'number' || typeof lng !== 'number') {
+    if (typeof lat !== 'number' || !Number.isFinite(lat) || Math.abs(lat) > 90 ||
+        typeof lng !== 'number' || !Number.isFinite(lng) || Math.abs(lng) > 180) {
       return NextResponse.json({ error: 'lat/lng 格式錯誤' }, { status: 400 });
     }
-    const includedTypes = KIND_TYPES[String(kind ?? 'attraction')];
+    const includedTypes = Object.hasOwn(KIND_TYPES, String(kind ?? 'attraction')) ? KIND_TYPES[String(kind ?? 'attraction')] : undefined;
     if (!includedTypes) {
       return NextResponse.json({ error: `不支援的類型：${kind}` }, { status: 400 });
     }

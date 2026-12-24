@@ -1,4 +1,6 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { captureSessionOperation } from '@/features/auth/sessionBoundary';
+import { useSessionMutation as useMutation } from '@/features/auth/useSessionMutation';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/lib/supabase/client';
 import { MULTI_CURRENCY } from '@/lib/featureFlags';
 import { requireMutationRows } from '@/lib/mutationResult';
@@ -16,10 +18,12 @@ export function useCurrencySettings(tripId: string | undefined) {
     return data ?? [];
   } });
   const saveRate = useMutation({ mutationFn: async (row: FxRate) => {
-    requireMutationRows(await supabase.from('trip_fx_rates').upsert(row, { onConflict: 'trip_id,currency' }).select('trip_id'), 'trip_id');
+    const operation = captureSessionOperation();
+    requireMutationRows(await operation.run(() => supabase.from('trip_fx_rates').upsert(row, { onConflict: 'trip_id,currency' }).select('trip_id')), 'trip_id');
   }, onSuccess: () => client.invalidateQueries({ queryKey: ['fx-rates', tripId] }) });
   const saveBudget = useMutation({ mutationFn: async (row: BudgetRow) => {
-    requireMutationRows(await supabase.from('trip_category_budgets').upsert(row, { onConflict: 'trip_id,category,custom_label,scope,member_id,currency' }).select('trip_id'), 'trip_id');
+    const operation = captureSessionOperation();
+    requireMutationRows(await operation.run(() => supabase.from('trip_category_budgets').upsert(row, { onConflict: 'trip_id,category,custom_label,scope,member_id,currency' }).select('trip_id')), 'trip_id');
   }, onSuccess: () => client.invalidateQueries({ queryKey: ['currency-budgets', tripId] }) });
   return { rates, budgets, saveRate, saveBudget };
 }

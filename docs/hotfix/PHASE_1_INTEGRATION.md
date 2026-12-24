@@ -84,3 +84,69 @@
 - 證據限合成 fixture、PGlite 與 Chromium（含 Pixel／iPhone 模擬），沒有實際 OAuth、正式 RLS／Realtime／Storage／R2 或真機驗收。
 - 4 skips 為桌面不適用的手機首頁／照片幾何案例各 1，及兩個手機不適用的滑鼠 DnD 案例；未新增 skip。
 - 原有六個 no-img-element lint warnings 保留；沒有 lint errors。KI-N7 的觸控操作在本輪通過，不把單輪結果延伸為真機穩定性保證。
+
+
+## 2026-12-25 — rc4 → rc7 與 runbook 再整合
+
+本節為目前進行中的 merge；上方 rc1 結果保留為歷史紀錄，不能代替本輪驗證。
+目標 `feat/korea-upgrade-phase-1`，HEAD `a3d7d3aa160c989cfa7a3547ccc2f6824a83db9e`，
+MERGE_HEAD `092590244d09cca3df3b8f1eab5185e9892def11`。僅暫存，不 commit／push。
+
+| 檔案／範圍 | 整合決策與規格依據 |
+|---|---|
+| `app/trip/[id]/expense/page.tsx`、`features/expenses/hooks/useExpenseMutations.ts` | 保留原幣、固定成員 ID、幣別清帳參數及既有 payload builder；清帳確認套用 `confirmInSession`，所有支出寫入保留 session envelope 與 operation guard。規格 §2.1、§4.2、A04、B09。 |
+| `components/SpreadsheetImport.tsx` | 保留 Phase 1 parser、unknown 錯誤處理及以 step 驅動的 UI；解析／讀檔／寫入 await 使用 operation，帳號切換後不顯示錯誤或完成回呼。規格 §2.1.4。 |
+| `features/auth/AuthBridge.tsx` | 保留 membership flag；旗標啟用時只查明確資格，停用時使用 hotfix 既有綁定流程。兩條路徑等待後均驗 generation，再送名冊查詢；沿用全域快取／autosave／channel 清理，邀請畫面也依帳號重新掛載。規格 §1.1、§1.3、§2.1、A02／A04。 |
+| `tests/e2e/mock.ts` | 保留統一 N-server harness、Phase 1 RPC 與 currency fixture，同時保留 hotfix requests／changeSession。switchActor 改用相同的 session broadcast；合成 session 狀態可跨 reload 維持，避免 user/token 不一致。 |
+| `features/management/{Management,TripSettings,Approvals,Invitations}.tsx` | mutations 改用 hotfix `useSessionMutation`；確認視窗開啟時捕捉 session；多階段查詢每次 await 前後檢查，避免切換後繼續讀取或執行管理操作。規格 §1.1–1.3、§2.1、A06。 |
+| `features/management/{ExistingTripInvitation,Invitations,InviteLanding}.tsx` | 建立／接受邀請及 Google OAuth 採 operation guard，取消後不更新 UI／顯示一次性 token／送出後續查詢；原始邀請 token 不新增至 mutation cache。規格 §1.3、§2.1。 |
+| `features/invitations/errors.ts` | 共用 lazy RPC client 在動態 import 前後檢查 session，RPC builder 接入 abort signal；同時涵蓋 invitations 與 memberships APIs。 |
+| `features/expenses/hooks/useCurrencySettings.ts`、`features/expenses/CurrencyPanel.tsx` | 匯率與預算 mutations 採 session envelope、可中止的 operation；取消不吐出舊帳號錯誤 toast。規格 §2.1、§4.2。 |
+| `docs/hotfix/HOTFIX_1_0_{ACCEPTANCE,DEPLOYMENT}.md` | 完整採 hotfix side，只追加本整合文件連結。 |
+| `features/auth/sessionMutations.test.ts` | 保留既有安全斷言；試算表測試轉接 Phase 1 已抽出的 parser 與 state 順序。新增 lazy RPC、兩種 currency mutation 及多階段管理讀取的帳號切換回歸測試。 |
+
+管理功能仍受 `NEXT_PUBLIC_FEATURE_PHASE1_MEMBERSHIP` 控制；多幣別仍受
+`NEXT_PUBLIC_FEATURE_MULTI_CURRENCY` 控制。保留 Google-only、cache isolation、同一使用者
+401 單次重試、API security matrix／Places validation、Realtime 預設停用及 visible-tab refetch。
+三主題 tokens、既有 UI 元件與 mobile BottomTabs 未改動。
+
+正式 Data API 仍由 Owner 停用；`supabase/hotfix/*` 是優先套用的安全 baseline。
+本輪未操作遠端 SQL／服務；Phase 1 membership RPC、角色／同行／可見性與多幣別欄位
+（含 `trip_fx_rates`、`trip_category_budgets`）僅由合成本機 schema 驗證，
+不能據此宣稱符合正式 schema fingerprints。正式環境未知欄位仍屬未驗證、旗標不得據此開啟。
+
+### 本輪驗證
+
+依指定順序逐項執行；所有測試僅使用合成資料與隔離環境。沒有 npm install 或遠端網路驗收。
+
+| 指令 | Exit | 實際結果 |
+|---|---:|---|
+| `npm run typecheck` | 0 | 無診斷 |
+| `npx eslint <changed>` | 0 | 相對 HEAD 的 71 個變更 TS／TSX／JS／MJS 檔案；0 errors，3 個既有 no-img-element warnings。npx 設 npm_config_offline=true。 |
+| `npm test` | 0 | 616 pass／0 fail／0 skip |
+| `npm run test:db` | 0 | 72 pass／0 fail／0 skip；PGlite 合成資料 |
+| `npm run test:scripts` | 0 | 110 pass／0 fail／0 skip |
+| `FONTCONFIG_FILE=/tmp/trip-record-c4-fonts.conf LD_LIBRARY_PATH=/home/frank/.local/share/trip-record-pwlibs/root/usr/lib/x86_64-linux-gnu npm run test:e2e` | 0 | 完整執行一次，185 cases：181 pass／0 fail／4 既有 skip／0 flaky；零重試，8.0m |
+| `node scripts/dev/with-isolated-env.mjs -- npm run build` | 0 | Next 16.5.3 webpack compile、TypeScript、17 頁靜態產生與 route build 通過；離線 fonts／外部網路 guard |
+| `npm run test:e2e:clean` | 0 | 本 checkout E2E snapshots 與 Playwright artifacts 已清理 |
+
+E2E 專案結果：desktop-chromium 54 pass／2 skip；mobile-pixel 55 pass／1 skip；
+mobile-iphone 55 pass／1 skip；phase1-management 16 pass；currency-mobile 1 pass。
+四個 skips 沿用桌面不適用的手機首頁／照片案例，以及兩個手機不適用的滑鼠 DnD 案例。
+未新增 skip、expected failure、retry 或放寬斷言。
+
+指定檢查前的 focused `node --experimental-strip-types --test features/auth/sessionMutations.test.ts`
+初跑 exit 1（20 pass／1 fail），原因為 hotfix 測試 loader 尚未接入 Phase 1 抽出的 spreadsheet parser；
+接入真實 parser 並依現有四個 useState 調整 fixture 後，重跑 exit 0（21 pass／0 fail）。
+原本「切換後不 toast／complete／close」斷言完整保留；後續完整 `npm test` 通過。
+
+`git diff --check` 通過。D: 可用約 76 GiB，高於 50 GiB 停止門檻。
+七個衝突均已處理並 stage；merge 保持進行中，沒有 commit／push／部署。
+未追蹤使用者工具檔完全保留且未加入 index。
+
+### 尚待處理
+
+- 由協調者 review staged diff 與完成 merge commit；本工作不提交。
+- 正式環境仍受 Data API 停用與 hotfix SQL baseline 上線次序限制；未執行任何遠端遷移或啟用旗標。
+- 正式 Phase 1 schema／RPC／幣別欄位仍須逐項核對；本次合成驗證不取代正式 fingerprints。
+- 實際 OAuth、真機及正式 Storage／R2／Realtime 行為未驗證。

@@ -1,5 +1,7 @@
+import { captureSessionOperation, isSessionChangedError } from '@/features/auth/sessionBoundary';
 import { requireMutationRows } from '@/lib/mutationResult';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useQueryClient } from '@tanstack/react-query';
+import { useSessionMutation as useMutation } from '@/features/auth/useSessionMutation';
 import { planApi } from '../api';
 import type { BucketItem, ItineraryItem } from '@/lib/types';
 import type { PlanBundle } from './usePlanData';
@@ -12,30 +14,34 @@ export function useAssignBucket(tripId: string | undefined, defaultTransport = '
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (vars: { bucketItem: BucketItem; day: number; time: string }) => {
-      const { data: inserted, error: insErr } = await planApi.insertItinerary({
+      const operation = captureSessionOperation();
+      const { data: inserted, error: insErr } = await operation.run(() => planApi.insertItinerary({
         trip_id: tripId, day: vars.day, start_time: vars.time, location: vars.bucketItem.title,
         transport_type: defaultTransport, item_type: 'activity',
         note: vars.bucketItem.note || null, map_url: vars.bucketItem.link || null,
         // 備選池項目若已定位，座標一併帶進行程（P5a）
         lat: vars.bucketItem.lat ?? null, lng: vars.bucketItem.lng ?? null,
         place_id: vars.bucketItem.place_id ?? null,
-      });
+      }));
       requireMutationRows({ data: inserted, error: insErr });
       try {
-        const result = await planApi.removeBucket(vars.bucketItem.id);
+        const result = await operation.run(() => planApi.removeBucket(vars.bucketItem.id));
         requireMutationRows(result);
       } catch (error) {
+        if (isSessionChangedError(error)) throw error;
         try {
-          const result = await planApi.removeItinerary(inserted!.id);
+          const result = await operation.run(() => planApi.removeItinerary(inserted!.id));
           requireMutationRows(result);
         } catch (rollbackError) {
+          if (isSessionChangedError(rollbackError)) throw rollbackError;
           console.warn('指派行程補償刪除失敗', rollbackError);
         }
         throw error;
       }
     },
     onMutate: async (vars) => {
-      await queryClient.cancelQueries({ queryKey: planKey(tripId) });
+      const operation = captureSessionOperation();
+      await operation.run(() => queryClient.cancelQueries({ queryKey: planKey(tripId) }));
       const previous = queryClient.getQueryData<PlanBundle>(planKey(tripId));
       queryClient.setQueryData<PlanBundle>(planKey(tripId), (old) => {
         if (!old) return old;
@@ -65,10 +71,11 @@ export function useInsertItinerary(tripId: string | undefined, defaultTransport 
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (vars: { day: number; time: string; title: string }) => {
-      const result = await planApi.insertItinerary({
+      const operation = captureSessionOperation();
+      const result = await operation.run(() => planApi.insertItinerary({
         trip_id: tripId, day: vars.day, start_time: vars.time, location: vars.title,
         item_type: 'activity', transport_type: defaultTransport,
-      });
+      }));
       requireMutationRows(result);
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: planKey(tripId) }),
@@ -80,10 +87,11 @@ export function useSetDefaultTransport(tripId: string | undefined) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (vars: { transport: string; applyToExisting: boolean }) => {
-      const result = await planApi.setTripDefaultTransport(tripId, vars.transport);
+      const operation = captureSessionOperation();
+      const result = await operation.run(() => planApi.setTripDefaultTransport(tripId, vars.transport));
       requireMutationRows(result);
       if (vars.applyToExisting) {
-        const { error } = await planApi.updateAllItineraryTransport(tripId, vars.transport);
+        const { error } = await operation.run(() => planApi.updateAllItineraryTransport(tripId, vars.transport));
         if (error) throw new Error(error.message);
       }
     },
@@ -100,11 +108,13 @@ export function useMoveItinerary(tripId: string | undefined) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (vars: { id: string; day: number; time: string }) => {
-      const result = await planApi.updateItinerary(vars.id, { day: vars.day, start_time: vars.time });
+      const operation = captureSessionOperation();
+      const result = await operation.run(() => planApi.updateItinerary(vars.id, { day: vars.day, start_time: vars.time }));
       requireMutationRows(result);
     },
     onMutate: async (vars) => {
-      await queryClient.cancelQueries({ queryKey: planKey(tripId) });
+      const operation = captureSessionOperation();
+      await operation.run(() => queryClient.cancelQueries({ queryKey: planKey(tripId) }));
       const previous = queryClient.getQueryData<PlanBundle>(planKey(tripId));
       queryClient.setQueryData<PlanBundle>(planKey(tripId), (old) => {
         if (!old) return old;
@@ -129,29 +139,33 @@ export function useUnassignItinerary(tripId: string | undefined) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (item: ItineraryItem) => {
+      const operation = captureSessionOperation();
       // map_url 若是多景點 JSON 陣列就不帶回（備選池 link 是單一網址）
       const link = item.map_url && !item.map_url.startsWith('[') ? item.map_url : null;
-      const { data: inserted, error: insErr } = await planApi.addBucket({
+      const { data: inserted, error: insErr } = await operation.run(() => planApi.addBucket({
         trip_id: tripId, category: 'attraction', title: item.location,
         note: item.note ?? null, link,
         lat: item.lat ?? null, lng: item.lng ?? null, place_id: item.place_id ?? null,
-      });
+      }));
       requireMutationRows({ data: inserted, error: insErr });
       try {
-        const result = await planApi.removeItinerary(item.id);
+        const result = await operation.run(() => planApi.removeItinerary(item.id));
         requireMutationRows(result);
       } catch (error) {
+        if (isSessionChangedError(error)) throw error;
         try {
-          const result = await planApi.removeBucket(inserted!.id);
+          const result = await operation.run(() => planApi.removeBucket(inserted!.id));
           requireMutationRows(result);
         } catch (rollbackError) {
+          if (isSessionChangedError(rollbackError)) throw rollbackError;
           console.warn('退回備選補償刪除失敗', rollbackError);
         }
         throw error;
       }
     },
     onMutate: async (item) => {
-      await queryClient.cancelQueries({ queryKey: planKey(tripId) });
+      const operation = captureSessionOperation();
+      await operation.run(() => queryClient.cancelQueries({ queryKey: planKey(tripId) }));
       const previous = queryClient.getQueryData<PlanBundle>(planKey(tripId));
       queryClient.setQueryData<PlanBundle>(planKey(tripId), (old) => {
         if (!old) return old;
@@ -182,7 +196,8 @@ export function useUpdateItineraryItem(tripId: string | undefined) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (vars: { id: string; data: Record<string, unknown> }) => {
-      const result = await planApi.updateItinerary(vars.id, vars.data);
+      const operation = captureSessionOperation();
+      const result = await operation.run(() => planApi.updateItinerary(vars.id, vars.data));
       requireMutationRows(result);
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: planKey(tripId) }),
@@ -194,7 +209,8 @@ export function useUpdateBucketItem(tripId: string | undefined) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (vars: { id: string; data: Record<string, unknown> }) => {
-      const result = await planApi.updateBucket(vars.id, vars.data);
+      const operation = captureSessionOperation();
+      const result = await operation.run(() => planApi.updateBucket(vars.id, vars.data));
       requireMutationRows(result);
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: planKey(tripId) }),
@@ -205,7 +221,8 @@ export function useRemoveBucketItem(tripId: string | undefined) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (id: string) => {
-      const result = await planApi.removeBucket(id);
+      const operation = captureSessionOperation();
+      const result = await operation.run(() => planApi.removeBucket(id));
       requireMutationRows(result);
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: planKey(tripId) }),
@@ -216,7 +233,8 @@ export function useRemoveItinerary(tripId: string | undefined) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (id: string) => {
-      const result = await planApi.removeItinerary(id);
+      const operation = captureSessionOperation();
+      const result = await operation.run(() => planApi.removeItinerary(id));
       requireMutationRows(result);
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: planKey(tripId) }),
@@ -227,7 +245,8 @@ export function useAddBucket(tripId: string | undefined) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (row: Parameters<typeof planApi.addBucket>[0]) => {
-      const result = await planApi.addBucket(row);
+      const operation = captureSessionOperation();
+      const result = await operation.run(() => planApi.addBucket(row));
       requireMutationRows(result);
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: planKey(tripId) }),
@@ -247,7 +266,8 @@ export function useAddBucketPlace(tripId: string | undefined) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (vars: { category: string; title: string } & BucketPlaceInput) => {
-      const result = await planApi.addBucket({ trip_id: tripId, ...vars });
+      const operation = captureSessionOperation();
+      const result = await operation.run(() => planApi.addBucket({ trip_id: tripId, ...vars }));
       requireMutationRows(result);
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: planKey(tripId) }),
@@ -259,8 +279,9 @@ export function useUpdateBucketPlace(tripId: string | undefined) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (vars: { id: string } & BucketPlaceInput) => {
+      const operation = captureSessionOperation();
       const { id, ...data } = vars;
-      const result = await planApi.updateBucket(id, data);
+      const result = await operation.run(() => planApi.updateBucket(id, data));
       requireMutationRows(result);
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: planKey(tripId) }),
@@ -271,15 +292,16 @@ export function useSaveAccommodation(tripId: string | undefined) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (vars: { id: string | null; day: number; name: string; mapUrl: string; bookingUrl: string; checkIn: string; checkOut: string; note: string }) => {
+      const operation = captureSessionOperation();
       const fields = {
         name: vars.name, map_url: vars.mapUrl, booking_url: vars.bookingUrl,
         check_in: vars.checkIn || null, check_out: vars.checkOut || null, note: vars.note || null,
       };
       if (vars.id) {
-        const result = await planApi.updateAccommodation(vars.id, fields);
+        const result = await operation.run(() => planApi.updateAccommodation(vars.id!, fields));
         requireMutationRows(result);
       } else {
-        const result = await planApi.insertAccommodation({ trip_id: tripId, day: vars.day, ...fields });
+        const result = await operation.run(() => planApi.insertAccommodation({ trip_id: tripId, day: vars.day, ...fields }));
         requireMutationRows(result);
       }
     },
