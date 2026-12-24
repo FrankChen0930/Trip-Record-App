@@ -1,0 +1,31 @@
+{
+  "schema_version": "1.0",
+  "synthetic": true,
+  "request_id": "demo-invalid",
+  "mode": "preview",
+  "target": {
+    "type": "trip",
+    "id": "demo-trip"
+  },
+  "items": [
+    {
+      "client_ref": "demo",
+      "kind": "flight",
+      "payload": {
+        "departure": {
+          "date": "2027-04-10",
+          "time": "10:00",
+          "timezone": "Asia/Seoul"
+        },
+        "arrival": {
+          "date": "2027-04-10",
+          "time": "12:00",
+          "timezone": "Asia/Seoul"
+        },
+        "booking_code": "EXAMPLE-DO-NOT-IMPORT"
+      },
+      "sources": [],
+      "depends_on": []
+    }
+  ]
+}

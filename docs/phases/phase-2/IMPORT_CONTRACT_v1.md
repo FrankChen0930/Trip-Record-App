@@ -2,13 +2,14 @@
 
 **DRAFT — NOT RECONCILED WITH PRODUCTION SCHEMA**
 
-規格來源：[§6.1–6.5、§10 C](../../spec/Trip_Record_Phase_1_2_Spec.md)。實作：[import-contract.ts](../../../lib/domain/import-contract.ts)；示例：[valid-korea.json](../../../lib/domain/fixtures/import/valid-korea.json)、[invalid-sensitive.json](../../../lib/domain/fixtures/import/invalid-sensitive.json)。這些合成範例不是實際店家或訂單。JSON 本體必須嚴格符合欄位清單，不放 comment／角色／schema 標示等額外欄位；其 schema 草案標示由本文件及 fixture README 承載。
+規格來源：[§6.1–6.5、§10 C](../../spec/Trip_Record_Phase_1_2_Spec.md)。實作：[import-contract.ts](../../../lib/domain/import-contract.ts)；示例：[valid-korea.json](../../../lib/domain/fixtures/import/valid-korea.json)、[invalid-sensitive.json](../../../lib/domain/fixtures/import/invalid-sensitive.json)。這些合成範例不是實際店家或訂單。JSON 本體必須嚴格符合欄位清單，不放 comment／角色等額外欄位；可選 synthetic boolean 明示合成資料。機器結構 Schema 與完整使用指南見 [AI 匯入索引](../../ai-import/README.md)。
 
 ## 請求與欄位映射
 
 ```ts
 interface ImportRequest {
   schema_version: '1.0';
+  synthetic?: boolean;
   request_id: string;
   mode: 'direct' | 'preview' | 'mixed';
   target: { type: 'trip' | 'group' | 'personal'; id: string };
@@ -40,11 +41,11 @@ interface ImportRequest {
 | timezone | Intl 支援 IANA 名稱 | timeZone；固定 offset 字串拒絕 |
 | start / end / departure / arrival / check_in / check_out | `{date,time?,timezone}` | LocalDateTime；time 未知仍保持未定，航段需具體時間 |
 | date / start_date / end_date | YYYY-MM-DD | 嚴格當地日曆日期，不接受不存在的日期 |
-| estimated_cost / amount / budget | `{amount_minor,currency,unit?}` | Money.amountMinor；KRW/JPY 0 位，TWD/USD/EUR 2 位；unit person/item/night/group |
+| estimated_cost / amount / budget | `{amount_minor,currency,unit?}` | Money.amountMinor；KRW/JPY 0 位，TWD/USD/EUR 2 位；unit person/item/night/person_night/group |
 | participants | string[] | 固定 member ID；服務端驗證這些 ID 是授權目標同行者 |
 | place_ref / item_ref | client_ref | 必須列於 depends_on，指向同一批內項目；既有 place 請走確定識別碼匹配 |
 | list_ids / tags | string[] | 收藏／候選 scoped context，不補進公共 Place |
-| source dates | obtained_on / last_verified_on | SourceRecord.obtainedOn / lastVerifiedOn |
+| source dates | obtained_on / last_verified_on / checked_on | SourceRecord.obtainedOn / lastVerifiedOn；checked_on 為本次檢查日，不自動刷新成功日期 |
 | sources[].field | string | 欄位歸因；保留多個來源與採用值 |
 
 第一版 payload 欄位如下（每列未列者拒絕）。這是非敏感匯入白名單，完整的私人訂單／文件型別不等於可由 AI 匯入。
@@ -58,7 +59,7 @@ interface ImportRequest {
 | itinerary | name, plan_id, place_ref, date, start, end, participants, category, transport, constraint, must_schedule, backup, backup_selected |
 | flight | name, airline, flight_number, departure_airport, arrival_airport, departure, arrival, participants, url |
 | lodging | name, place_ref, address, check_in, check_out, participants, rooms, estimated_cost, url |
-| transport | name, mode, operator, route, departure, arrival, participants, estimated_cost, url |
+| transport | name, mode, operator, route, departure_station, arrival_station, departure, arrival, participants, estimated_cost, url |
 | reservation | name, place_ref, date, start, participants, url, status |
 | estimate | name, category, estimated_cost, quantity, participants, item_ref |
 | guide | title, text, url, place_ref |
@@ -72,7 +73,7 @@ place category 使用 `attraction, restaurant, cafe, shopping, lodging, entertai
 
 destinations 各列白名單為 country, city, timezone, currency, start_date, end_date。陣列 participants／list_ids／tags／interests／avoid 為字串陣列；rooms／quantity／free_time_minutes 為非負 safe integer；done／must_schedule／backup／backup_selected／reservation_required 為 boolean。其餘一般欄位字串。預估單價的 unknown 用缺欄位，domain 接口轉 null；zero 仍是已知零元。預算 scope／category 等業務完整性由 adapter 與領域模型共同檢查，不做模糊別名轉換。
 
-sources 每筆必要 `platform, obtained_on, visibility, field`，可選 `url,title,provider,last_verified_on,status,description,cited_source_refs`。platform 為 manual, friend, map, instagram, threads, facebook, youtube, tiktok, blog, official, ai, file, historical_visit；visibility 為 public/personal/group/trip；status 為 estimate/verified/unconfirmed。所有 url／website 必須 HTTPS，拒絕內含帳密的 URL。AI 整理的 provider 記整理者，cited_source_refs 保留實際來源，不把取得日當公告日。來源 visibility 不是授權證據，呼叫服務須另外驗證目前 scope，private sources 不進共享投影。
+sources 每筆必要 `platform, obtained_on, visibility, field`，可選 `url,title,provider,last_verified_on,checked_on,status,description,cited_source_refs`。platform 為 manual, friend, map, instagram, threads, facebook, youtube, tiktok, blog, official, ai, file, historical_visit；visibility 為 public/personal/group/trip；status 為 estimate/verified/unconfirmed。所有 url／website 必須 HTTPS，拒絕內含帳密的 URL。AI 整理的 provider 記整理者，cited_source_refs 保留實際來源，不把取得日當公告日。來源 visibility 不是授權證據，呼叫服務須另外驗證目前 scope，private sources 不進共享投影。
 
 上限採 500 列、UTF-8 1 MiB、單字串 10,000 字元、巢狀深度 12、每物件 100 欄。限制是合成契約的本機決策，非儲存配額。NaN／Infinity／undefined／function／cycle 不屬於可接受 JSON。日期範圍與有時間的端點順序檢查不靠裝置時區；DST gap／fold 拒絕，不能自行消歧。
 
@@ -176,3 +177,12 @@ UndoRow 由服務查當前狀態，含 batchId、scheduled、hasNotes、referenc
 6. Phase 4 OAuth/MCP 限 scope 呼叫共用服務；禁止任意 SQL、任意表、提升角色、維護模式、私人票碼／詳細帳務／實際足跡工具。
 
 契約測試通過只代表離線行為，不能宣稱跨群隔離、DB 並行、真實查證、整批復原或正式服務已通過。
+
+## 交付變更紀錄（2026-12-25）
+
+- 保留 1.0 既有 18 種 kind；沒有新增別名 kind。新增根 synthetic?: boolean、sources[].checked_on?: YYYY-MM-DD、transport.payload.departure_station/arrival_station?: string，保留既有來源必要欄位及行為。
+- 補齊 [draft 2020-12 Schema](../../ai-import/IMPORT_SCHEMA.json)、[20 列韓國合成範例](../../ai-import/EXAMPLE_KOREA_TRIP.json)、[完整 ChatGPT 指南](../../ai-import/CHATGPT_IMPORT_GUIDE.md) 與三個單一拒絕情境 fixture。分類、幣別與敏感欄位白名單沿用現有契約。
+- 收緊 mode／target.type／intent／來源 visibility/status／money.unit 的 enum 型別：拒絕可被 String() 轉成合法字串的陣列，避免預覽模式被錯誤解讀；既有合法字串行為保留。
+- Schema 為結構投影，x-import-contract 列語意 profile；一般 Schema 引擎不表達相依圖、跨欄日期順序、DST、序列化位元組或 UTF-16 長度。完整接受規則仍是 validateImport，不能聲稱標準 Schema 單獨驗證等價。schema.mjs 產生器及獨立子集 checker 測試防止欄位／enum／required 與範例漂移。
+- `node scripts/import/validate-import.mjs <file.json>` 使用共用 parser／validator／planner，固定空合成狀態 preview，輸出六種結果計數、逐列原因與 JSON pointers，不套用寫入。驗證成功不代表所有列獲授權。
+- favorite 是清單項目而非清單容器建立；participants 缺省全員由 Phase 3 adapter 解析。本契約與正式 UI／endpoint／writer 的接線 NOT STARTED，所有依賴正式 DB 欄位的映射均未驗證。

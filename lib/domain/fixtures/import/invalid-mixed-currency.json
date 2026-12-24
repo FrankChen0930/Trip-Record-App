@@ -1,0 +1,25 @@
+{
+  "schema_version": "1.0",
+  "synthetic": true,
+  "request_id": "demo-invalid",
+  "mode": "preview",
+  "target": {
+    "type": "trip",
+    "id": "demo-trip"
+  },
+  "items": [
+    {
+      "client_ref": "demo",
+      "kind": "budget",
+      "payload": {
+        "category": "transport",
+        "amount": {
+          "amount_minor": "1000",
+          "currency": "KRW+TWD"
+        }
+      },
+      "sources": [],
+      "depends_on": []
+    }
+  ]
+}

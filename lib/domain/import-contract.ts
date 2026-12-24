@@ -10,9 +10,9 @@ export type ImportKind = typeof importKinds[number];
 export interface ImportTarget { type: 'trip' | 'group' | 'personal'; id: string }
 export type JsonValue = null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue };
 export type Payload = Record<string, JsonValue>;
-export interface ImportSource { platform: typeof sourcePlatforms[number]; url?: string; title?: string; provider?: string; obtained_on: string; last_verified_on?: string; visibility: 'public' | 'personal' | 'group' | 'trip'; field: string; status?: 'estimate' | 'verified' | 'unconfirmed'; description?: string; cited_source_refs?: string[] }
+export interface ImportSource { platform: typeof sourcePlatforms[number]; url?: string; title?: string; provider?: string; obtained_on: string; last_verified_on?: string; checked_on?: string; visibility: 'public' | 'personal' | 'group' | 'trip'; field: string; status?: 'estimate' | 'verified' | 'unconfirmed'; description?: string; cited_source_refs?: string[] }
 export interface ImportItem { client_ref: string; kind: ImportKind; payload: Payload; sources: ImportSource[]; depends_on: string[]; intent?: CandidateIntent }
-export interface ImportRequest { schema_version: '1.0'; request_id: string; mode: 'direct' | 'preview' | 'mixed'; target: ImportTarget; items: ImportItem[] }
+export interface ImportRequest { schema_version: '1.0'; synthetic?: boolean; request_id: string; mode: 'direct' | 'preview' | 'mixed'; target: ImportTarget; items: ImportItem[] }
 export const resultStatuses = ['added', 'filled', 'skipped', 'pending_review', 'rejected', 'failed'] as const;
 export type ResultStatus = typeof resultStatuses[number];
 export interface ItemResult { client_ref: string; target_id?: string; result: ResultStatus; warnings: string[]; conflict_reasons: string[]; retryable: boolean; undo_eligible: boolean }
@@ -21,14 +21,14 @@ export const importLimits = { rows: 500, bytes: 1048576, text: 10000, depth: 12 
 export interface ValidationIssue { path: string; reason: string }
 export type ValidationResult = { ok: true; request: ImportRequest } | { ok: false; issues: ValidationIssue[] };
 const commonPlace = ['name_zh', 'name_local', 'name_en', 'branch', 'category', 'address', 'country', 'city', 'district', 'description', 'url', 'lat', 'lng', 'timezone', 'map_ids', 'official_branch_id', 'estimated_cost', 'hours', 'reservation_required', 'website'];
-const payloadKeys: Record<ImportKind, readonly string[]> = {
+export const payloadKeys: Record<ImportKind, readonly string[]> = {
   place: commonPlace, candidate: [...commonPlace, 'place_ref', 'list_ids', 'tags'], favorite: [...commonPlace, 'place_ref', 'list_ids', 'tags'],
   trip: ['name', 'country', 'city', 'start_date', 'end_date', 'timezone', 'currency', 'destinations'],
   preferences: ['pace', 'interests', 'avoid', 'budget', 'free_time_minutes'],
   itinerary: ['name', 'plan_id', 'place_ref', 'date', 'start', 'end', 'participants', 'category', 'transport', 'constraint', 'must_schedule', 'backup', 'backup_selected'],
   flight: ['name', 'airline', 'flight_number', 'departure_airport', 'arrival_airport', 'departure', 'arrival', 'participants', 'url'],
   lodging: ['name', 'place_ref', 'address', 'check_in', 'check_out', 'participants', 'rooms', 'estimated_cost', 'url'],
-  transport: ['name', 'mode', 'operator', 'route', 'departure', 'arrival', 'participants', 'estimated_cost', 'url'],
+  transport: ['name', 'mode', 'operator', 'route', 'departure_station', 'arrival_station', 'departure', 'arrival', 'participants', 'estimated_cost', 'url'],
   reservation: ['name', 'place_ref', 'date', 'start', 'participants', 'url', 'status'],
   estimate: ['name', 'category', 'estimated_cost', 'quantity', 'participants', 'item_ref'],
   guide: ['title', 'text', 'url', 'place_ref'], note: ['title', 'text', 'place_ref'], checklist: ['title', 'text', 'done'],
@@ -55,7 +55,7 @@ function checkPayload(payload: Record<string, unknown>, kind: ImportKind, path: 
     } else if (key === 'estimated_cost' || key === 'amount' || key === 'budget') {
       if (!obj(value)) { fail('expected_money'); continue; }
       allowedKeys(value, ['amount_minor', 'currency', 'unit'], at, issues);
-      if (!str(value.currency) || !Object.hasOwn(currencyExponents, value.currency) || typeof value.amount_minor !== 'string' || !/^\d+$/.test(value.amount_minor) || (value.unit !== undefined && !['person', 'item', 'night', 'person_night', 'group'].includes(String(value.unit)))) fail('invalid_money');
+      if (!str(value.currency) || !Object.hasOwn(currencyExponents, value.currency) || typeof value.amount_minor !== 'string' || !/^\d+$/.test(value.amount_minor) || (value.unit !== undefined && (typeof value.unit !== 'string' || !['person', 'item', 'night', 'person_night', 'group'].includes(value.unit)))) fail('invalid_money');
     } else if (key === 'map_ids') {
       if (!obj(value)) fail('expected_map_ids');
       else { allowedKeys(value, ['google', 'naver', 'kakao', 'osm'], at, issues); if (Object.values(value).some(v => !str(v))) fail('invalid_map_id'); }
@@ -111,11 +111,12 @@ export function validateImport(input: unknown): ValidationResult {
   if (!bounded(input, 0)) return { ok: false, issues: [{ path: '$', reason: 'invalid_json_or_limits' }] };
   if (new TextEncoder().encode(JSON.stringify(input)).length > importLimits.bytes) return { ok: false, issues: [{ path: '$', reason: 'size_limit' }] };
   if (!obj(input)) return { ok: false, issues: [{ path: '$', reason: 'expected_object' }] };
-  allowedKeys(input, ['schema_version', 'request_id', 'mode', 'target', 'items'], '$', issues);
+  allowedKeys(input, ['schema_version', 'synthetic', 'request_id', 'mode', 'target', 'items'], '$', issues);
+  if (input.synthetic !== undefined && typeof input.synthetic !== 'boolean') issues.push({ path: 'synthetic', reason: 'expected_boolean' });
   if (input.schema_version !== '1.0') issues.push({ path: 'schema_version', reason: 'unsupported_version' });
   if (!str(input.request_id) || input.request_id.length > 128) issues.push({ path: 'request_id', reason: 'invalid_request_id' });
-  if (!['direct', 'preview', 'mixed'].includes(String(input.mode))) issues.push({ path: 'mode', reason: 'invalid_mode' });
-  if (!obj(input.target) || !['trip', 'group', 'personal'].includes(String(input.target.type)) || !str(input.target.id)) issues.push({ path: 'target', reason: 'explicit_target_required' });
+  if ((typeof input.mode !== 'string' || !['direct', 'preview', 'mixed'].includes(input.mode))) issues.push({ path: 'mode', reason: 'invalid_mode' });
+  if (!obj(input.target) || (typeof input.target.type !== 'string' || !['trip', 'group', 'personal'].includes(input.target.type)) || !str(input.target.id)) issues.push({ path: 'target', reason: 'explicit_target_required' });
   else allowedKeys(input.target, ['type', 'id'], 'target', issues);
   if (!Array.isArray(input.items) || !input.items.length || input.items.length > importLimits.rows) issues.push({ path: 'items', reason: 'row_limit' });
   else {
@@ -128,18 +129,19 @@ export function validateImport(input: unknown): ValidationResult {
       if (!importKinds.includes(item.kind as ImportKind)) issues.push({ path, reason: 'invalid_kind' });
       else if (!obj(item.payload)) issues.push({ path, reason: 'expected_payload' });
       else checkPayload(item.payload, item.kind as ImportKind, `${path}.payload`, issues);
-      if (item.intent !== undefined && !['discuss', 'want', 'must', 'backup', 'rejected'].includes(String(item.intent))) issues.push({ path, reason: 'invalid_intent' });
+      if (item.intent !== undefined && (typeof item.intent !== 'string' || !['discuss', 'want', 'must', 'backup', 'rejected'].includes(item.intent))) issues.push({ path, reason: 'invalid_intent' });
       if (!Array.isArray(item.depends_on) || item.depends_on.some(v => !str(v)) || new Set(item.depends_on).size !== item.depends_on.length) issues.push({ path, reason: 'invalid_dependencies' });
       if (!Array.isArray(item.sources)) issues.push({ path, reason: 'expected_sources' });
       else for (const [s, source] of item.sources.entries()) {
         const sp = `${path}.sources[${s}]`;
         if (!obj(source)) { issues.push({ path: sp, reason: 'invalid_source' }); continue; }
-        allowedKeys(source, ['platform', 'url', 'title', 'provider', 'obtained_on', 'last_verified_on', 'visibility', 'field', 'status', 'description', 'cited_source_refs'], sp, issues);
-        if (!sourcePlatforms.includes(source.platform as typeof sourcePlatforms[number]) || !str(source.obtained_on) || !isLocalDate(source.obtained_on) || !str(source.field) || !['public', 'personal', 'group', 'trip'].includes(String(source.visibility))) issues.push({ path: sp, reason: 'invalid_source' });
+        allowedKeys(source, ['platform', 'url', 'title', 'provider', 'obtained_on', 'last_verified_on', 'checked_on', 'visibility', 'field', 'status', 'description', 'cited_source_refs'], sp, issues);
+        if (!sourcePlatforms.includes(source.platform as typeof sourcePlatforms[number]) || !str(source.obtained_on) || !isLocalDate(source.obtained_on) || !str(source.field) || (typeof source.visibility !== 'string' || !['public', 'personal', 'group', 'trip'].includes(source.visibility))) issues.push({ path: sp, reason: 'invalid_source' });
         if (source.url !== undefined && !https(source.url)) issues.push({ path: sp, reason: 'https_url_required' });
+        if (source.checked_on !== undefined && (!str(source.checked_on) || !isLocalDate(source.checked_on))) issues.push({ path: `${sp}.checked_on`, reason: 'invalid_date' });
         if (source.last_verified_on !== undefined && (!str(source.last_verified_on) || !isLocalDate(source.last_verified_on))) issues.push({ path: sp, reason: 'invalid_date' });
         for (const key of ['title', 'provider', 'description']) if (source[key] !== undefined && typeof source[key] !== 'string') issues.push({ path: `${sp}.${key}`, reason: 'expected_string' });
-        if (source.status !== undefined && !['estimate', 'verified', 'unconfirmed'].includes(String(source.status))) issues.push({ path: sp, reason: 'invalid_status' });
+        if (source.status !== undefined && (typeof source.status !== 'string' || !['estimate', 'verified', 'unconfirmed'].includes(source.status))) issues.push({ path: sp, reason: 'invalid_status' });
         if (source.cited_source_refs !== undefined && (!Array.isArray(source.cited_source_refs) || source.cited_source_refs.some(v => !str(v)))) issues.push({ path: sp, reason: 'invalid_citations' });
       }
     }
