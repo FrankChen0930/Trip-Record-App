@@ -2,6 +2,8 @@
 
 日期：2026-12-24。新 session 先恢復事實與邊界，勿從舊 roadmap 推斷未做或已做。
 
+2026-12-25 晨間狀態指標：先讀 [Overnight report](../reports/OVERNIGHT_DEVELOPMENT_REPORT_20261225.md)、[AI handoff](../reports/OVERNIGHT_AI_HANDOFF_20261225.md)、[Owner actions](../reports/OWNER_ACTIONS_20261225.md)。目前 integration `feat/korea-upgrade-phase-1 @ 779ad84`、hotfix code `rc7 @ 9b5789c`／docs HEAD `0925902`；下方 Phase 0 branch／未授權 Phase 1／備份未執行等為舊快照，依新報告與最新 dated addendum 恢復。main 未動、Data API OFF、SQL 未套用，沒有真服務整合／實機驗收；僅執行 coordinator 已授權範圍。
+
 ## 恢復順序
 
 1. 在 `/home/frank/projects/travel-record-project/my-trip-app` 讀 STATUS 頂部與最新 dated details，再讀 [AGENTS](../../AGENTS.md) 與 [CLAUDE](../../CLAUDE.md)。

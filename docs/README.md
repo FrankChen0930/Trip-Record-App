@@ -2,6 +2,8 @@
 
 更新：2026-12-24。這裡是 Trip Record App 的現行文件入口，適用於人類與 agent。
 
+2026-12-25 晨間交接（integration `779ad84`；最新日期紀錄優先於下方歷史摘要）：[Overnight development report](reports/OVERNIGHT_DEVELOPMENT_REPORT_20261225.md)、[無 repo AI handoff](reports/OVERNIGHT_AI_HANDOFF_20261225.md)、[Owner actions](reports/OWNER_ACTIONS_20261225.md)。Data API 保持 OFF；hotfix／Phase 1／2 SQL 未套用，全部產品驗證仍為本機，未部署。
+
 ## 先讀什麼
 
 1. [STATUS](../STATUS.md) 頂部與最新日期紀錄，再讀 [AGENTS](../AGENTS.md)、[CLAUDE](../CLAUDE.md) 的工作規則。
