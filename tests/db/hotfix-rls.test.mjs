@@ -1,7 +1,7 @@
 import { before, after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { bootstrap } from './bootstrap.mjs';
+import { bootstrap, productionStorageName } from './bootstrap.mjs';
 const id = n => `00000000-0000-4000-8000-${String(n).padStart(12,'0')}`;
 const tables = ['groups','trips','trip_members','group_members','trip_itinerary','trip_accommodations','trip_photos','trip_member_ticket_status','trip_expenses','trip_bucket_list','trip_memos','trip_journals','wish_places'];
 const children = tables.slice(4).filter(t=>t!=='wish_places');
@@ -397,6 +397,23 @@ test('R4-4 photo writes reject cross-trip keys and prefix lookalikes while prese
   await rows('delete from trip_photos where id=$1',[other.id]);
 });
 
+// Historical R3 draft tests above retain their original fixture. Media tests below
+// replace it with the exact owner-recorded eight-policy production baseline.
+async function prepareMediaBaseline() {
+  await db.exec(`drop policy if exists legacy_storage on storage.objects;
+drop policy if exists hotfix_cover_insert on storage.objects;
+drop policy if exists hotfix_cover_update on storage.objects;
+drop policy if exists hotfix_cover_delete on storage.objects;
+drop policy if exists hotfix_cover_guard_authenticated_insert on storage.objects;
+drop policy if exists hotfix_cover_guard_authenticated_update on storage.objects;
+drop policy if exists hotfix_cover_guard_authenticated_delete on storage.objects;
+drop policy if exists hotfix_cover_guard_anon_insert on storage.objects;
+drop policy if exists hotfix_cover_guard_anon_update on storage.objects;
+drop policy if exists hotfix_cover_guard_anon_delete on storage.objects;
+`);
+  await db.exec(await readFile(new URL('../../supabase/migrations/'+productionStorageName,import.meta.url),'utf8'));
+}
+
 test('R5-1 reference integrity preserves legacy values, binds new covers and rejects Storage photo retargeting',async()=>{
   await db.exec('begin');
   try {
@@ -407,6 +424,7 @@ test('R5-1 reference integrity preserves legacy values, binds new covers and rej
     await db.query('update public.trips set cover_url=$1 where id=$2',[otherLegacy,id(41)]);
     const [photo]=await rows('insert into public.trip_photos(trip_id,url,is_storage) values($1,$2,false) returning id',[id(40),'https://synthetic.supabase.co/storage/v1/object/public/trip-photos/legacy-a.jpg']);
     await db.exec('alter table storage.objects add column id uuid default gen_random_uuid()');
+    await prepareMediaBaseline();
     const media=await readFile(new URL('../../supabase/hotfix/20261225000200_storage_media_policies.sql',import.meta.url),'utf8');
     await db.exec(media);
     const reject=async(q,args,reason)=>{
@@ -476,6 +494,7 @@ test('R6-1 legacy photo row can update non-media fields',async()=>{
     await db.exec('begin');
     try {
       await db.exec('alter table storage.objects add column id uuid default gen_random_uuid()');
+      await prepareMediaBaseline();
       await db.exec(await readFile(new URL('../../supabase/hotfix/20261225000200_storage_media_policies.sql',import.meta.url),'utf8'));
       await as('authenticated',2,async()=>{
         assert.equal((await rows('update trip_photos set day=4 where id=$1 returning day',[photo.id]))[0].day,4);
@@ -492,6 +511,7 @@ test('R6-1 legacy storage_path cannot be changed to another trip prefix',async()
     try {
       if(media) {
         await db.exec('alter table storage.objects add column id uuid default gen_random_uuid()');
+      await prepareMediaBaseline();
         await db.exec(await readFile(new URL('../../supabase/hotfix/20261225000200_storage_media_policies.sql',import.meta.url),'utf8'));
       }
       await as('authenticated',2,async()=>{

@@ -51,7 +51,7 @@ Presign 不接收自訂 key，由伺服器在已授權 trip prefix 生成 UUID k
 3. 本次管理角色為 postgres，沒有其他繼承角色／BYPASSRLS／高權限 exposed schema／未盤點 RPC/view/trigger；需核對所有 owner 的 default ACL。程式只調整 postgres 的 future defaults，其他建立者需個別審查。
 4. 既有 public 函式／extension defaults（如 uuid_generate_v4）在撤掉 PUBLIC EXECUTE 後是否仍允許 authenticated 的合法 INSERT；有需要只對經審查的無害函式補最小 grant。不能批次 grant 全部 function。
 5. public table RLS 原本全關；ACL snapshot 在第一次 forward 前產生且只有 postgres 可讀寫。migration 不帶任何正式資料。
-6. Storage 兩 buckets private／lockdown 為 owner-confirmed；7 個 legacy permissive policies 的確切名稱／定義仍待 listing、既有 grants；Realtime publication、replica identity、DELETE payload 行為；所有 SQL 檔頭均要求 **VERIFY AGAINST pg_dump --schema-only BEFORE APPLYING**。
+6. Storage 兩 buckets private／lockdown 為 owner-confirmed；7 個 legacy permissive policies 的確切名稱／定義已由 owner 2026-12-25 回報，apply 時須重新核對、既有 grants；Realtime publication、replica identity、DELETE payload 行為；所有 SQL 檔頭均要求 **VERIFY AGAINST pg_dump --schema-only BEFORE APPLYING**。
 
 ## 剩餘風險／未驗證
 
@@ -67,8 +67,25 @@ Places 已限制 active member，但沒有每人限速／預算控制，合法�
 
 ## 媒體政策與 production-state addendum（2026-12-25）
 
-`supabase/migrations/20261225000000_production_storage_state.sql` 僅記錄 owner-confirmed private buckets、RLS、lockdown，plain Postgres 缺 storage schema 時跳過；7 個 legacy policies 不猜測、不建立，只在 tests fixture 模擬。它是 local/dev reproduction，正式 owner 已套用，不要重跑。
+`supabase/migrations/20261225000000_production_storage_state.sql` 重現 owner-reported private buckets、RLS 與確切八個 policies，plain Postgres 缺 storage schema 時跳過；tests 直接載入同一 baseline。它是 local/dev reproduction，正式 owner 已套用，不要重跑。
 
 `supabase/hotfix/20261225000200_storage_media_policies.sql` 的 per-command restrictive anon guards 拒絕兩 buckets；authenticated SELECT 以 empty-search_path、postgres-owned、authenticated-only EXECUTE 的 boolean helper 對照 trip 的 cover_url 或 trip_photos.url，並驗群組／admin。INSERT/UPDATE/DELETE cover 沿用 R3-2；legacy photos 禁 client 寫入，僅 admin DELETE。非目標 bucket 不新增限制。既有未知更嚴 restrictive policies 仍可能阻擋功能。
 
 [Owner 切換交易](STORAGE_MEDIA_SWITCHOVER.md) 包含 caller-role gates、savepoint 候選解鎖與 rollback、正式解鎖、re-lock 與 rollback 順序。Media rollback 先於 core rollback；core/postcheck 明列本次 media helper signature，未知 function guard 保留。4 個物件搬遷僅見 [評估](STORAGE_TO_R2_CONSOLIDATION.md)，未執行。
+
+## Storage policy inventory (production, 2026-12-25)
+
+VERIFIED（owner-reported 2026-12-25）；re-verify at apply time。全部位於 `storage.objects`，RLS enabled。前七個 PERMISSIVE 的 roles 都是 `{public}`；第八個 RESTRICTIVE roles 為 `{anon,authenticated}`。NULL 是 catalog NULL，不能擅改為 explicit WITH CHECK。Owner 驗證 admin 見 4 files、anon/authenticated 各 0；沒有在本次工作連線查詢正式環境。
+
+| Exact policy name | Permissive | Roles | Command | qual | with_check |
+| --- | --- | --- | --- | --- | --- |
+| `Public Delete/Update Covers` | PERMISSIVE | public | ALL | `(bucket_id = 'trip-covers'::text)` | NULL |
+| `Public Insert Covers` | PERMISSIVE | public | INSERT | NULL | `(bucket_id = 'trip-covers'::text)` |
+| `Public Read Covers` | PERMISSIVE | public | SELECT | `(bucket_id = 'trip-covers'::text)` | NULL |
+| `all 156oi09_0` | PERMISSIVE | public | SELECT | true | NULL |
+| `all 156oi09_1` | PERMISSIVE | public | INSERT | NULL | true |
+| `all 156oi09_2` | PERMISSIVE | public | UPDATE | true | NULL |
+| `all 156oi09_3` | PERMISSIVE | public | DELETE | true | NULL |
+| `trip_record_emergency_lockdown` | RESTRICTIVE | anon, authenticated | ALL | `bucket_id NOT IN ('trip-covers','trip-photos')` | `bucket_id NOT IN ('trip-covers','trip-photos')` |
+
+Read-only preflight inventories all storage tables and buckets, then compares the exact eight-policy objects set. Switch-over and optional later cleanup refuse DRIFT by default. Cleanup removes exactly the seven legacy names after fingerprint verification; media access remains under twelve hotfix policies. Other buckets lose all permissive objects policies, so client CRUD is denied by default; review their existence and any public delivery separately. Cleanup rollback restores pre-cleanup state only while hotfix guards exist. Full emergency restore keeps lockdown and private media buckets throughout; see [owner runbook](STORAGE_MEDIA_SWITCHOVER.md).

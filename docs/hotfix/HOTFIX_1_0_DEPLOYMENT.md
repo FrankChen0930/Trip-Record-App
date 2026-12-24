@@ -72,7 +72,10 @@ app 仍先於 SQL，避免舊 build 的無 bearer server client／名冊 `select
 
 Data API 仍須停用。Owner 以 postgres 執行 `20261225000100_hotfix_rls.sql`，文件本身含 BEGIN/COMMIT。不得手動分段跳過錯誤。會保存原 ACL、撤權、建立 helpers／RPC、開 13 表 RLS、建立 bounded policies，沒有正式資料重寫或欄位刪除。失敗時確定 ROLLBACK，再排查；不要讓 SQL Editor 保留 aborted transaction。
 
-Media batch 由 owner 另在 **同一交易**套 `20261225000200_storage_media_policies.sql` → caller roles 驗證（savepoint 內候選解鎖、測完還原）→ 全通過後 owner 才正式 drop emergency lockdown → commit。完整可審查 block、七個 policies listing query、寫入矩陣、緊急 re-lock 見 [Storage switch-over](STORAGE_MEDIA_SWITCHOVER.md)。舊 storage_policies_draft.sql 已被新媒體政策取代部署用途，保留供 R3 歷史測試。Lockdown 不可提前移除；任何失敗 rollback 保留原 lockdown。Phase 1 cleanup 必須取得 owner 的 7 個確切 policy names／definitions 才可 drop originals。
+Media batch 由 owner 另在 **同一交易**套 `20261225000200_storage_media_policies.sql` → caller roles 驗證（savepoint 內候選解鎖、測完還原）→ 全通過後 owner 才正式 drop emergency lockdown → commit。完整可審查 block、所有 storage tables／buckets inventory 與 fingerprint query、寫入矩陣、緊急 re-lock 見 [Storage switch-over](STORAGE_MEDIA_SWITCHOVER.md)。舊 storage_policies_draft.sql 已被新媒體政策取代部署用途，保留供 R3 歷史測試。Lockdown 不可提前移除；任何失敗 rollback 保留原 lockdown。Owner 已回報七個 exact names／definitions；apply 時必須 re-verify，DRIFT 預設拒絕。
+
+Optional later step：初次 Storage switch-over 與實際 smoke 驗證後，owner 可另選 API OFF 維護時段，按 [Storage runbook](STORAGE_MEDIA_SWITCHOVER.md) 設七個 caller fixtures、審查所有 buckets，再執行 `20261225000300_storage_legacy_policy_cleanup.sql`。它以單一交易 fingerprint gate → exact-name drop 七個 legacy → caller-role assertions → commit；lockdown 可有可無，非媒體 buckets client CRUD 將預設拒絕。失敗 ROLLBACK。專用 `.rollback.sql` 僅在 hotfix restrictive guards 存在時恢復 pre-cleanup state；不能當作完整 hotfix rollback。完整 emergency 順序：relock → media rollback → optional exact legacy recreation（lockdown 保留）→ core rollback；永不重開 media buckets public。
+
 
 ## 5 — API 停用期間的 SQL postcheck／caller-role gate
 

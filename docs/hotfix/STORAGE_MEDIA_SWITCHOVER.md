@@ -4,14 +4,11 @@
 
 本文件只供 owner review／執行，本批未連線或套用。2026-12-25 owner 已把 R2 public development URL 關閉（無 custom domain），兩個 Supabase buckets 設 PRIVATE，並套用 emergency lockdown。不要重跑這些已完成的設定；`20261225000000_production_storage_state.sql` 只供 local/dev 重現。
 
-先備份物件與 schema，取得以下 read-only listing（不要回傳媒體內容／signed URLs）：
+先備份物件與 schema，執行 read-only `supabase/hotfix/storage_policy_preflight_readonly.sql`。它列出 **所有 storage tables**（objects、buckets、multipart、prefixes 等）的 table/name/permissive/roles/cmd/qual/with_check，也列出所有 bucket IDs／public flags。最後一列比較 storage.objects 與 owner-reported 2026-12-25 的確切八個 policies，輸出 MATCH 或 DRIFT，差異只列 policy names。詳細定義見 [production inventory](HOTFIX_1_0_DESIGN.md#storage-policy-inventory-production-2026-12-25)。re-verify at apply time；這是 owner 回報，並非本機獨立查詢正式環境。
 
-```sql
-select policyname, permissive, roles, cmd, qual, with_check
-from pg_policies where schemaname='storage' order by tablename, policyname;
-```
+Fingerprint 正規化為 lower-case、whitespace-collapsed，容忍 `::text` casts；policy names、roles、command、permissive 與 NULL WITH CHECK 仍須精確相同。初次 switch-over 的 DO guard 要求八個 policies MATCH；重跑要求七個 legacy + 十二個 hotfix（lockdown 可有可無），不接受未知 policies。DRIFT 會 raise exception，整個交易必須 ROLLBACK。只有 owner 完整審查新 inventory／差異、修改並重新 review SQL 後，才可明確把該檔 DO block 的 `owner_override_drift boolean := false` 改為 `true`；不得用 session setting 或略過檢查。Cleanup／cleanup rollback 各自有同樣預設 false 的 flag，不能因本機測試通過而開啟。
 
-7 個舊 PERMISSIVE policies 的名稱／定義仍待 owner 提供。新 RESTRICTIVE guards 與它們 AND，因此既有 4 個 PUBLIC 無條件 CRUD 不會越過 guards。Phase 1 才根據確切名稱逐一移除 originals；本批不猜名稱、不 drop originals。若已套舊 `storage_policies_draft.sql`，保留其更嚴寫入限制並逐項驗證；新 SQL 取代該草稿的部署用途，勿同時新增套用草稿。
+七個舊 PERMISSIVE policies 是 `Public Delete/Update Covers`、`Public Insert Covers`、`Public Read Covers`、`all 156oi09_0`、`all 156oi09_1`、`all 156oi09_2`、`all 156oi09_3`。新 RESTRICTIVE guards 與它們 AND，故四個 unconditional PUBLIC CRUD 不會越過 guards。初次 switch-over 保留七個 originals；下方 optional cleanup 才逐一以 exact name 移除。若已套舊 `storage_policies_draft.sql` 或有其他 objects policies，guard 應拒絕；owner 先 inventory／審查相容性，不要同時新增舊草稿。
 
 部署已 review 的 app，確認 R2 server credentials 可 GetObject／PutObject／DeleteObject、bucket 正確、GET CORS 允許 app origin。`NEXT_PUBLIC_R2_PUBLIC_URL` 仍可存在但 optional／unused；不重開 public delivery。先完成 core RLS forward 與 public SQL gate。媒體 helper 依賴 core helpers；core/postcheck 已明列本次 review 的 media helper signature；未知 SECURITY DEFINER guard 仍保留。要 rollback core，先停 API、media rollback，再 core rollback／forward，最後 media forward。
 
@@ -104,4 +101,58 @@ commit;
 
 commit 後 owner 才重新啟用 Data API，再驗真 JWT + Storage SDK signed download、album 縮圖／原圖／影片、首頁／旅程／支出封面、新 trip 封面 upload、photo upload/delete、A 不能讀 B 媒體、anon／unbound denied。複製已簽 URL 在到期前可使用是設計 residual；不要把 token／key／URL 寫 log。R2 revoke 新簽發即拒絕，但舊 URL 最長 15 分鐘有效，已下載副本無法追回。
 
-緊急失敗先停 Data API、由 owner 執行 `supabase/hotfix/storage_media_relock.sql`（可重跑），保持 buckets private／R2 public 關閉。Media rollback 用 `20261225000200_storage_media_policies.rollback.sql`，會依首次 snapshot 恢復原有 lockdown，且必須先於 core rollback，以解除 helper 依賴。任何 SQL rollback 不還原已刪除物件；物件需獨立備份。rollback 不會重開公開媒體入口。
+Optional later cleanup（初次 switch-over、caller gate 與實際 smoke 全部驗證後，owner 另選維護時段、API OFF）：
+
+1. 重新執行 preflight 的所有 inventory queries。初始八政策 fingerprint 此時預期為 DRIFT，因為 hotfix 已安裝；cleanup 自己的 DO guard 比對七個 legacy + 十二個 hotfix（19 個），或另有 lockdown（20 個）。任何非目標 bucket 都要先審查：移除四個 `all 156oi09_*` 後，storage.objects 對那些 buckets **沒有 permissive policy，所有 client CRUD 預設拒絕**，authenticated admin 也一樣。這不修改其他 storage tables 的 policies、其他 buckets 的 public delivery 設定或高權限 DB owner 權限。
+2. 在同一 owner session 設定下列七個 fixture settings；用 owner 私有資料替換 placeholders。Own／other 兩組 cover/photo 都必須存在且不同；member 必須屬於 own group，admin 必須是有效 app admin，unbound 必須無成員綁定。空資料或錯誤 fixtures 會拒絕 cleanup，不可跳過正例。
+
+```sql
+select set_config('app_hotfix.check_member','00000000-0000-4000-8000-000000000002',false);
+select set_config('app_hotfix.check_admin','00000000-0000-4000-8000-000000000001',false);
+select set_config('app_hotfix.check_unbound','00000000-0000-4000-8000-000000000999',false);
+select set_config('app_hotfix.check_own_cover','covers/00000000-0000-4000-8000-000000000040/a.jpg',false);
+select set_config('app_hotfix.check_other_cover','covers/00000000-0000-4000-8000-000000000041/b.jpg',false);
+select set_config('app_hotfix.check_own_photo','legacy/a.jpg',false);
+select set_config('app_hotfix.check_other_photo','legacy/b.jpg',false);
+```
+
+3. Owner 執行 `supabase/hotfix/20261225000300_storage_legacy_policy_cleanup.sql` 的完整單一交易。它先 assert fingerprint，再逐一 DROP 七個 exact names，再以 anon／unbound／member own 與 other／admin 執行 read assertions，核對 admin 與 owner media 總數，並確認 non-media client reads denied。Lockdown 若仍在，僅在此未提交交易暫時移除以測 caller，commit 前重新建立，其他 sessions 不會看到空窗。任一錯誤立刻 `ROLLBACK;`，七個 originals 保留。沿用上方 savepoint 寫入矩陣，另驗 non-media INSERT 拒絕、UPDATE／DELETE 零列，再執行真實 SDK smoke。
+4. 如只需撤回 cleanup，API OFF，執行 `20261225000300_storage_legacy_policy_cleanup.rollback.sql`。它只接受十二個 hotfix（lockdown optional），確認 restrictive guards 存在後，原樣重建七個 originals。這是 **pre-cleanup state，並非 pre-hotfix state**；兩個媒體 buckets 仍受 hotfix guards 約束，non-media client access 會恢復原先寬鬆狀態。若 restrictive guards 已移除，禁止執行此 rollback。
+
+完整 emergency pre-hotfix restore path（保持 API OFF）：
+
+1. Owner 先執行 `supabase/hotfix/storage_media_relock.sql`。它在一個交易重建確切 restrictive lockdown、確保 RLS ON，保持兩 buckets private。確認 anon／authenticated 對兩 buckets 零列。
+2. 執行 `20261225000200_storage_media_policies.rollback.sql`，先建立 lockdown 再移除十二個 hotfix policies／media helper 依賴，保留 core photo path guard。若 cleanup 已做過，七個 legacy 此時仍不存在；不需要為了安全而重建它們。
+3. **Optional** 要精確恢復 owner 記錄的八政策狀態時，在 lockdown 存在且定義與 production inventory 相同的前提下，owner 另開交易，僅複製 local baseline 的七個 quoted-name `CREATE POLICY` 定義（見下方）；先用 pg_policies 確認七個皆不存在，不得 drop 或覆蓋未知 policies。這個 emergency 恢復只因 lockdown 仍存在才安全。若只做 cleanup rollback，必須在 hotfix restrictive policies 還存在時使用其專用 rollback，不能在此步直接執行該檔。
+4. 若需 core rollback，現在才執行 `20261225000100_hotfix_rls.rollback.sql`。最後重跑 preflight 必須 MATCH，並再次驗證 anon／authenticated 媒體零列。Never re-open buckets to public；R2 public delivery 保持 OFF。任一失敗保持 API OFF／lockdown 並人工審查。
+
+Emergency optional legacy recreation（步驟 3；不要重跑整份 local/dev baseline）：
+
+```sql
+begin;
+-- Fail closed if the emergency guard or private/RLS state drifted.
+do $$ begin
+ if not exists(select 1 from pg_catalog.pg_policies
+  where schemaname='storage' and tablename='objects'
+  and policyname='trip_record_emergency_lockdown' and permissive='RESTRICTIVE'
+  and roles=array['anon','authenticated']::name[] and cmd='ALL'
+  and regexp_replace(replace(lower(qual),'::text',''),'\s+',' ','g') =
+   '(bucket_id <> all (array[''trip-covers'', ''trip-photos'']))'
+  and regexp_replace(replace(lower(with_check),'::text',''),'\s+',' ','g') =
+   '(bucket_id <> all (array[''trip-covers'', ''trip-photos'']))')
+ or not (select relrowsecurity from pg_catalog.pg_class where oid='storage.objects'::regclass)
+ or (select count(*) from storage.buckets where id in ('trip-covers','trip-photos') and public=false)<>2 then
+  raise exception 'EMERGENCY_LOCKDOWN_OR_PRIVATE_STATE_REQUIRED';
+ end if;
+end $$;
+create policy "Public Delete/Update Covers" on storage.objects as permissive for all to public using (bucket_id = 'trip-covers'::text);
+create policy "Public Insert Covers" on storage.objects as permissive for insert to public with check (bucket_id = 'trip-covers'::text);
+create policy "Public Read Covers" on storage.objects as permissive for select to public using (bucket_id = 'trip-covers'::text);
+create policy "all 156oi09_0" on storage.objects as permissive for select to public using (true);
+create policy "all 156oi09_1" on storage.objects as permissive for insert to public with check (true);
+create policy "all 156oi09_2" on storage.objects as permissive for update to public using (true);
+create policy "all 156oi09_3" on storage.objects as permissive for delete to public using (true);
+commit;
+```
+
+任何 SQL rollback 不還原已刪除物件；物件需獨立備份。已簽 URLs 與下載副本的 residual 不變。
