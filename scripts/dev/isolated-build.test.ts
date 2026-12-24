@@ -8,6 +8,7 @@ test('build snapshot excludes dotenv and generated artifacts, carries offline ho
  const root=mkdtempSync(join(tmpdir(),'trip-build-fixture-'));
  try {
   for(const dir of ['app','node_modules','.next','.git']) mkdirSync(join(root,dir));
+  writeFileSync(join(root,'package.json'), JSON.stringify({ scripts: { build: 'next build' } }));
   writeFileSync(join(root,'app','page.tsx'),'synthetic source');
   writeFileSync(join(root,'app','.env.local'),'synthetic-only');
   writeFileSync(join(root,'.env.local'),'synthetic-only');
@@ -15,6 +16,8 @@ test('build snapshot excludes dotenv and generated artifacts, carries offline ho
   try {
    assert.equal(readFileSync(join(snapshot.cwd,'app','page.tsx'),'utf8'),'synthetic source');
    for(const path of ['.env.local','app/.env.local','.next','.git']) assert.equal(existsSync(join(snapshot.cwd,path)),false,path);
+   assert.equal(JSON.parse(readFileSync(join(snapshot.cwd,'package.json'),'utf8')).scripts.build, 'next build --webpack');
+   assert.equal(JSON.parse(readFileSync(join(root,'package.json'),'utf8')).scripts.build, 'next build');
    assert.ok(existsSync(snapshot.env.NEXT_FONT_GOOGLE_MOCKED_RESPONSES));
    assert.ok(snapshot.env.NODE_OPTIONS.startsWith('--require='));
   } finally { snapshot.cleanup(); }

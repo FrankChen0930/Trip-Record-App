@@ -18,9 +18,10 @@ for (const name of allowed) {
   }
 }
 // Test-only dev indicator conflicts with the app's lower-left theme button.
-// Keep runtime error overlays enabled; preserve every original Next config setting.
+// Keep runtime error overlays enabled. Next 16.5 React debug data uses HMR
+// WebSockets; disable that channel only in this throwaway snapshot.
 cpSync(join(stage, 'next.config.ts'), join(stage, 'next.base.config.ts'));
-writeFileSync(join(stage, 'next.config.ts'), "import base from './next.base.config'; export default { ...base, devIndicators: false };\n");
+writeFileSync(join(stage, 'next.config.ts'), "import base from './next.base.config'; export default { ...base, devIndicators: false, agentRules: false, experimental: { ...base.experimental, agentUpgrade: false, reactDebugChannel: false } };\n");
 symlinkSync(join(root, 'node_modules'), join(stage, 'node_modules'), 'dir');
 mkdirSync(join(stage, 'test-harness'));
 // Next's internal test hook avoids server-side Google font downloads.

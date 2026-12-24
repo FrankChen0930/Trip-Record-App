@@ -1,6 +1,6 @@
 # Hotfix 1.0 部署與緊急回滾
 
-**本文件是待 owner 執行的計畫；本工作未連線正式服務、未跑正式 SQL、未部署。未取得 schema dump、可還原備份與完成相依套件批次前，不可宣稱可直接上線。** SQL 在 `supabase/hotfix/`，刻意不進 migrations，正常 inferred-baseline reset 不套 hotfix；PGlite 測試額外套 baseline + hotfix。
+**本文件是待 owner 執行的計畫；本工作未連線正式服務、未跑正式 SQL、未部署。未取得 schema dump、可還原備份前，不可宣稱可直接上線。** SQL 在 `supabase/hotfix/`，刻意不進 migrations，正常 inferred-baseline reset 不套 hotfix；PGlite 測試額外套 baseline + hotfix。
 
 ## 0 — 備份、schema dump、假設核對（必要阻擋點）
 
@@ -78,3 +78,11 @@ Owner 以 postgres 執行 `20261225000100_hotfix_rls.sql`，文件本身含 BEGI
 ## Supabase Auth 設定需 owner review
 
 保留 Google OAuth provider、正確 site URL／preview+production redirect allowlist，移除不需要的廣泛 redirect；確認 email verification、帳號連結與 email change 設定。是否停用 public signup 是操作選擇：停用會阻止新朋友第一次 Google 登入，必須先有受控建立帳號的流程；允許 signup 也不授 app 權限，本 hotfix 的唯一綁定／RLS 可拒絕陌生帳號。不可為省去設定而放寬 unbound policy。正式 Auth、Google provider、R2 CORS、Vercel 環境與供應者配額由 owner 操作，本工作未修改。
+
+## 相依套件部署注意（Hotfix 1.0 dependency batch）
+
+Next／eslint-config-next 從 16.1.6 升至 **16.5.3**，屬 minor upgrade。先建立 **Vercel Preview**，smoke-test 登入、旅程頁、行程／試算表預覽、相簿與 server API 權限，再由 owner 決定正式部署。本機 mock／隔離 build 不等同供應者環境驗證。
+
+SheetJS 使用固定官方 tarball `https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz`；Vercel 冷安裝必須能從 **cdn.sheetjs.com** 下載，其他套件使用 registry.npmjs.org。package-lock.json 的 SHA-512 integrity 固定內容（已核對與 Phase 1 lock 相同），請連同 package.json 提交／部署並保留 lock，不要改成浮動 latest URL 或退回有已知公告的 registry 0.18.5。
+
+本機隔離 build 僅在 throwaway snapshot 選用 webpack，因 Turbopack 拒絕 snapshot root 外的 node_modules symlink；repository `next.config.ts` 及 `build: next build` 不變，Vercel Preview 仍需驗證實際預設建置。
