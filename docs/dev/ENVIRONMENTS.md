@@ -21,37 +21,90 @@ reports missing/invalid **names only**. Production requires Supabase and server
 R2/Places settings; Maps browser key and Map ID remain optional. This module is
 not wired into product startup in Phase 0, so it cannot change product behavior.
 
-## Next.js auto-loading caveat
+## Isolated Next.js and local commands
 
-**Plain `next dev`, `next build`, `npm run dev`, and `npm run build` auto-load
-`.env.local`, even when NODE_ENV is test/development.** NODE_ENV and APP_ENV alone
-are not isolation. Do not use those bare commands for local experiments in this checkout.
-
-Use:
+Plain `next dev`, `next build`, `npm run dev`, and `npm run build` load project
+`.env*` files. APP_ENV and NODE_ENV alone do not provide isolation. Use:
 
 ```bash
 npm run dev:isolated
+node scripts/dev/with-isolated-env.mjs -- npm run build
 node scripts/dev/with-isolated-env.mjs --app-env test -- node scripts/db/seed-local.mjs
+npm run verify:isolation
 ```
 
-The wrapper reads only the tracked `.env.example` name catalogue, starts with a
-small OS environment allowlist, and explicitly sets **every catalogued variable**,
-including blank optional Google/R2 secrets. Process environment values take precedence
-over Next dotenv values. It validates both Supabase and DB loopback URLs before
-launching the command; it never reads `.env.local`. Do not launch it with Node
-`--env-file`, `dotenv`, shell `source`, or an environment preloader. Caller NODE_OPTIONS,
-cloud SDK selectors and arbitrary inherited credentials are discarded in the child.
-The real Next child may still read `.env.local` internally; overridden catalogue
-values prevent its credentials being selected. The wrapper itself never reads it.
+`with-isolated-env.mjs` and the Playwright server share `isolated-workspace.mjs`.
+They run children in `/tmp/trip-record-isolated-<checkout-path-hash>-command`
+(or `-e2e`, under `os.tmpdir()` on other systems). Only approved application,
+configuration, scripts and local Supabase paths are copied. Every `.env*` name is
+excluded at every depth, including `.env.example`; none of their contents are read.
+Source symlinks are refused. `node_modules` is the sole dependency symlink and is
+trusted. `.git`, `.next`, node_modules and Supabase `.temp` state are never copied.
+Before spawning, the workspace is scanned and any `.env*` file or unexpected symlink
+causes refusal. A contaminated previous workspace also causes refusal rather than
+silently reusing it. No credentials depend on the completeness of `.env.example`.
 
-Mock flags are reserved **harness metadata**, not product mocks. Empty Google keys
-select existing OSM fallback, which can still load public map tiles/OSRM. The wrapper
-is a credential isolation tool, **not a network sandbox**. Do not start Next during
-strictly offline verification; use the unit/PGlite suites below. A future browser test
-harness must intercept/deny all external requests. `next build` can download Google
-Fonts; it is intentionally not part of offline Phase 0 checks. For a later local
-build use the wrapper and `--` command's normal NODE_ENV selection (Next sets
-production for `build`); APP_ENV remains development and secrets stay overridden.
+Children inherit only PATH, HOME, USER, TMPDIR, LANG, TERM, SystemRoot,
+WSL_DISTRO_NAME and CI, plus explicit synthetic settings. Parent secrets, unknown
+variables, NODE_OPTIONS and dotenv selectors are discarded. Optional Google/R2
+settings are explicitly empty; Supabase/DB URLs are fixed loopback values and
+validated by `guardTestDatabase({ localOnly: true })`. NODE_ENV follows the actual
+Next command (development for dev, production for build); APP_ENV remains local.
+Do not preload dotenv or Node `--env-file` into the wrapper itself.
+
+There is one reusable workspace per checkout and purpose, with an exclusive PID
+lock. Live owners and surviving child process groups prevent reuse; dead locks are
+reclaimed. Each new launch discards the old build cache, bounding accumulated copies
+to two normal workspaces per checkout. The opt-in probe has fixed source/child
+paths as well and removes both on completion; a SIGKILL leftover source causes
+refusal until inspected and removed. A build's output is the command workspace's `.next`,
+never this checkout's `.next`. `npm run test:e2e:clean` removes the E2E workspace and
+reports; it refuses a workspace with a live owner/child. An interrupted launch before writing its PID
+can leave an unreadable lock (or an interrupted reclaim can leave `.lock.reap`):
+inspect/stop its processes before manually removing that lock. A manually contaminated workspace must likewise be removed after stopping
+its owner. There is no automatic deletion of another checkout's current snapshots.
+
+Dev mirrors approved source paths every second, including edits, additions and
+deletions. Mirror failure stops the child. Next's normal hot reload then recompiles;
+new configuration/dependency changes can require restarting. Isolated npm dev/build
+and direct Next dev/build select **webpack**: a live probe showed Turbopack cannot
+resolve the dependency symlink within the narrow snapshot root. Widening that root
+would weaken the boundary. `package.json` dev/build scripts themselves are unchanged.
+
+An internal Node preload denies non-loopback fetch/socket connections and fetch
+redirects; Google Fonts use synthetic offline CSS. This enables offline builds, with
+different font appearance. This is defense in depth, not an OS network/filesystem
+sandbox: trusted application code, installed dependencies, npm configuration under
+HOME and the explicitly requested executable still have the user's permissions.
+An explicitly requested absolute path or custom dotenv loader could bypass cwd
+isolation; do not use these launchers for hostile commands. Browser network requests
+need the Playwright interception harness; interactive map tiles/OSRM may still use
+external services. Loopback services can proxy traffic. Synthetic anon keys cannot
+authenticate to local GoTrue. Bare dev/build and legacy tools remain outside this
+contract. Local reset/seed scripts also use the snapshot even when invoked directly;
+setup's Docker check runs through the wrapper and never sources env files.
+
+### Verification
+
+`npm run test:scripts` creates disposable fake roots containing synthetic canaries
+in all Next dotenv variants, including test/production `.local` files and a nested
+unknown env file. It verifies snapshot exclusion, Next `loadEnvConfig` in separate
+processes for development/production/test, wrapper child env and parent-secret
+stripping, contaminated-workspace refusal, source mirroring, symlink refusal and
+concurrent-lock refusal. No real env file is needed or read.
+
+The installed `@next/env/dist/index.js` was inspected: order is
+`.env.<mode>.local`, `.env.local` (except test), `.env.<mode>`, `.env`.
+Existing process values win; otherwise the first file defining a key wins. The mode
+is test when NODE_ENV=test, otherwise development/production from the loader's dev
+argument. Loader caching is why each test mode uses a fresh process.
+
+`npm run verify:isolation` is the heavier opt-in integration probe. It copies only
+approved repo source into a disposable fake root, adds synthetic env files, starts
+real Next dev through the shared wrapper, and checks a temporary server route's
+runtime env and hot reload. The route exists only in disposable temp directories.
+See [Phase 1 evidence](../phases/phase-1/BATCH_ENV_ISOLATION.md) for actual results
+and remaining limits.
 
 ## Offline tests (available now)
 

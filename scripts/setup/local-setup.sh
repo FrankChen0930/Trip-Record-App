@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 # No package installation, dotenv loading, remote CLI commands, or automatic Docker startup.
-if ! command -v docker >/dev/null 2>&1 || ! docker info >/dev/null 2>&1; then
+if ! command -v docker >/dev/null 2>&1 || ! node scripts/dev/with-isolated-env.mjs -- docker info >/dev/null 2>&1; then
   echo 'BLOCKED: Docker is missing or unavailable. Offline tests: npm run test:db'
   echo 'Install/enable Docker separately, then rerun this script. No local database was started.'
   exit 1

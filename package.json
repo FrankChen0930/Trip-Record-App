@@ -10,6 +10,7 @@
     "test": "node --experimental-strip-types --test \"features/**/*.test.ts\" \"lib/**/*.test.ts\"",
     "typecheck": "tsc --noEmit -p tsconfig.check.json",
     "backfill:thumbs": "node --experimental-strip-types scripts/backfill-thumbs.mjs",
+    "verify:isolation": "node scripts/dev/verify-isolation.mjs",
     "dev:isolated": "node scripts/dev/with-isolated-env.mjs -- npm run dev",
     "test:db": "node --test --test-isolation=none tests/db/*.test.mjs",
     "test:scripts": "node --experimental-strip-types --test --test-isolation=none \"scripts/**/*.test.ts\"",
