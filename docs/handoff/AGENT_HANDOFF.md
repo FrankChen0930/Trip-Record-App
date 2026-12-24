@@ -6,7 +6,7 @@
 
 1. 在 `/home/frank/projects/travel-record-project/my-trip-app` 讀 STATUS 頂部與最新 dated details，再讀 [AGENTS](../../AGENTS.md) 與 [CLAUDE](../../CLAUDE.md)。
 2. 讀 [Docs index](../README.md)、[Progress](../phases/PROGRESS.md)、[Known issues](../KNOWN_ISSUES.md)、[Human decisions](../decisions/HUMAN_DECISION_LOG.md)。
-3. 可存取時讀 [Phase 0 facts](/tmp/claude-1000/s/625481265074/scratchpad/p0/PHASE0_FACTS.md)，其 Phase 0 狀態優先；若 scratchpad 已消失，先以 Progress 的具日期摘要交接，不假裝已重新查證。
+3. 讀 [Phase 0 完成報告](../phases/phase-0/PHASE_0_COMPLETION_REPORT.md)、[驗收表](../phases/phase-0/PHASE_0_ACCEPTANCE.md) 與 [人工待辦](../phases/phase-0/HUMAN_ACTION_REQUIRED.md)；Phase 0 狀態以這些為準，不假裝已重新查證。
 4. 按任務讀 [Architecture](../architecture/CURRENT_ARCHITECTURE.md)、[Schema](../database/SCHEMA.md)、[Environments](../dev/ENVIRONMENTS.md)、[Testing](../testing/TESTING_GUIDE.md)、[Backup](../ops/BACKUP_AND_RECOVERY.md)。
 5. 檢查 branch／status／diff，保留原有 user tooling。新一期使用 [Phase process](../phases/README.md) 與 [Template](../phases/PHASE_TEMPLATE.md)；Phase 1+ 設計由使用者與 ChatGPT 確認。
 
@@ -29,7 +29,7 @@ codex exec --sandbox workspace-write "Read AGENTS.md and STATUS.md. <scoped task
 先 discover live `ruflo` tools／CLI；namespace **trip-record**，keys：`audit-2026-12-24-plan`、`audit-2026-12-24-result`、`phase-0-status`。只儲存已驗證、無 secrets／個資的摘要；memory 仍須與現有檔案核對，不因 key 存在宣稱讀過或更新過。
 
 - Repo 外 audit 與背景：[Audit](/home/frank/projects/travel-record-project/audit-2026-12-24/TRIP_RECORD_PROJECT_AUDIT.md)、[AI handoff](/home/frank/projects/travel-record-project/audit-2026-12-24/TRIP_RECORD_AI_HANDOFF.md)，evidence 在同目錄 `evidence/`。
-- 協調輸出：`/tmp/claude-1000/s/625481265074/scratchpad/p0/out/`；facts 位於其上一層。暫存路徑不保證長期存在。
+- Phase 0 報告：`docs/phases/phase-0/`（completion report、acceptance、AI handoff、human actions）。原始檢查輸出在 repo 外：`/home/frank/trip-record-backups/phase0-checks/`。
 - Repo 報告：[Infrastructure](../dev/PHASE0_REPORT.md)、[Browser](../testing/BASELINE_RESULTS.md)、[MCP research](../research/MCP_FEASIBILITY_2026-12-24.md)。MCP 為研究轉錄，不代表 Accepted design。
 - 私人備份：`/home/frank/trip-record-backups`，repo 外、mode 700。Git bundle 已驗還原；DB／R2／Storage 未執行。不能讀取其敏感內容來補公開文件。
 

@@ -1,6 +1,6 @@
 # Phase tracker
 
-更新：2026-12-24。依協調者 [PHASE0_FACTS.md](/tmp/claude-1000/s/625481265074/scratchpad/p0/PHASE0_FACTS.md) 彙整；該檔在 repo 外，以下保留可隨 repo 閱讀的狀態。這是既有驗證轉錄，文件 worker 未重跑產品測試。
+更新：2026-12-24。依 [Phase 0 完成報告](phase-0/PHASE_0_COMPLETION_REPORT.md) 與 [驗收表](phase-0/PHASE_0_ACCEPTANCE.md) 彙整。這是既有驗證轉錄，文件 worker 未重跑產品測試。
 
 | Phase | 狀態 | 交付／阻礙 | 證據 |
 |---|---|---|---|

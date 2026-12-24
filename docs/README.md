@@ -26,7 +26,7 @@
 
 ## 證據與時效
 
-Phase 0 狀態以協調者的 [PHASE0_FACTS.md](/tmp/claude-1000/s/625481265074/scratchpad/p0/PHASE0_FACTS.md) 為準；本 repo 的 [Progress](phases/PROGRESS.md) 保存其 2026-12-24 摘要。舊報告描述的是各 worker 當時的工作範圍，不能用其中「未執行」否定後續已完成的 Git 備份或隔離 build。檢查結果均為既有報告的轉錄，文件工作不代表重新跑過產品測試。
+Phase 0 狀態以 [Phase 0 完成報告](phases/phase-0/PHASE_0_COMPLETION_REPORT.md) 與 [驗收表](phases/phase-0/PHASE_0_ACCEPTANCE.md) 為準；本 repo 的 [Progress](phases/PROGRESS.md) 保存其 2026-12-24 摘要。舊報告描述的是各 worker 當時的工作範圍，不能用其中「未執行」否定後續已完成的 Git 備份或隔離 build。檢查結果均為既有報告的轉錄，文件工作不代表重新跑過產品測試。
 
 完整 [Audit](/home/frank/projects/travel-record-project/audit-2026-12-24/TRIP_RECORD_PROJECT_AUDIT.md) 與 [AI handoff](/home/frank/projects/travel-record-project/audit-2026-12-24/TRIP_RECORD_AI_HANDOFF.md) 位於 repo 外；本機絕對路徑在 GitHub 不可瀏覽，不隨 clone 提供。不要將其私人附件或資料直接提交至公開 repo。
 
