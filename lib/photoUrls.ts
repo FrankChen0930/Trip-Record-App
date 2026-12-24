@@ -1,0 +1,45 @@
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { requireMember, requireTrip, authErrorResponse, AccessError, type AuthResult } from './serverAuth.ts';
+import { checkOrigin } from './apiGuard.ts';
+import { isPhotoObjectKey, isVideoPath, thumbKeyFor } from '../features/photos/lib/keys.ts';
+
+export const MEDIA_TTL_SECONDS = 900;
+export type SignedMedia = { url: string; expiresAt: number };
+export type SignedMediaMap = Record<string, SignedMedia>;
+type Dependencies = {
+  authorize?: (req: Request) => Promise<AuthResult>;
+  trip?: (auth: AuthResult, id: string) => Promise<void>;
+  sign: (key: string, ttl: number) => Promise<string>;
+  now?: () => number;
+};
+const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+// Shared by the actual route and network-free route tests. No client-supplied object keys.
+export async function photoUrlsResponse(req: Request, deps: Dependencies): Promise<Response> {
+  let response: Response;
+  try {
+    const denied = checkOrigin(req);
+    if (denied) return noStore(denied);
+    const auth = await (deps.authorize ?? requireMember)(req);
+    const body = await req.json().catch(() => null);
+    if (!body || !uuid.test(body.tripId ?? '') || !Array.isArray(body.photoIds) || body.photoIds.length > 100 ||
+      body.photoIds.some((id: unknown) => typeof id !== 'string' || !uuid.test(id)) || !['thumb', 'original'].includes(body.variant))
+      throw new AccessError('INVALID_MEDIA_REQUEST', 400);
+    await (deps.trip ?? requireTrip)(auth, body.tripId);
+    const urls: SignedMediaMap = {};
+    if (body.photoIds.length) {
+      const { data, error } = await (auth.client as SupabaseClient).from('trip_photos')
+        .select('id,trip_id,is_storage,storage_path').eq('trip_id', body.tripId).in('id', [...new Set(body.photoIds)]);
+      if (error) throw new AccessError('AUTHORIZATION_UNAVAILABLE', 503);
+      const expiresAt = (deps.now ?? Date.now)() + MEDIA_TTL_SECONDS * 1000;
+      for (const row of data ?? []) {
+        if (!body.photoIds.includes(row.id) || row.trip_id !== body.tripId || !row.is_storage ||
+          !isPhotoObjectKey(row.storage_path) || !row.storage_path.startsWith(`trips/${body.tripId}/`)) continue;
+        const key = body.variant === 'thumb' && !isVideoPath(row.storage_path) ? thumbKeyFor(row.storage_path) : row.storage_path;
+        urls[row.id] = { url: await deps.sign(key, MEDIA_TTL_SECONDS), expiresAt };
+      }
+    }
+    response = Response.json(urls);
+  } catch (error) { response = authErrorResponse(error); }
+  return noStore(response);
+}
+function noStore(response: Response) { response.headers.set('Cache-Control', 'no-store'); return response; }

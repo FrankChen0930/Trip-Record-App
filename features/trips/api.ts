@@ -4,7 +4,7 @@ export interface TripPayload {
   name: string;
   start_date: string;
   end_date: string | null;
-  cover_url: string;
+  cover_url: string | null;
   group_id: string | null;
 }
 
@@ -32,7 +32,7 @@ export const tripsApi = {
   remove: (id: string) =>
     supabase.from('trips').delete().eq('id', id).select('id'),
 
-  // 上傳封面到 Supabase Storage，回傳公開網址
+  // 上傳封面到 Supabase Storage，回傳物件路徑
   uploadCover: async (file: File, tripId: string): Promise<string> => {
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(tripId)) throw new Error('旅程資料無效');
     const ext = file.name.split('.').pop()?.toLowerCase();
@@ -40,7 +40,6 @@ export const tripsApi = {
     const filePath = `covers/${tripId}/${crypto.randomUUID()}.${ext}`;
     const { error } = await supabase.storage.from('trip-covers').upload(filePath, file);
     if (error) throw error;
-    const { data } = supabase.storage.from('trip-covers').getPublicUrl(filePath);
-    return data.publicUrl;
+    return filePath;
   },
 };

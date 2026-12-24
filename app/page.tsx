@@ -125,7 +125,7 @@ export default function HomePage() {
     }
     const payload = {
       name, start_date: startDate, end_date: endDate || null,
-      cover_url: coverUrl || "https://images.unsplash.com/photo-1464822759023-fed622ff2c3b",
+      cover_url: coverUrl || null,
       group_id: selectedGroupId || null,
     };
     try {

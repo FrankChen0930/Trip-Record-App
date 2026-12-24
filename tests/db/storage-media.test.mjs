@@ -1,0 +1,167 @@
+import { before, after, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { bootstrap, productionStorageName } from './bootstrap.mjs';
+const id=n=>`00000000-0000-4000-8000-${String(n).padStart(12,'0')}`;
+const sql=path=>readFile(new URL('../../supabase/'+path,import.meta.url),'utf8');
+let db, forward, rollback;
+const rows=async(q,args=[]) => (await db.query(q,args)).rows;
+const denied=async(q,args=[])=>assert.rejects(db.query(q,args),e=>e.code==='42501');
+async function as(role,user,fn) {
+  await db.exec(`set role ${role}`);
+  await db.query("select set_config('request.jwt.claims',$1,false)",[JSON.stringify({sub:user?id(user):null})]);
+  try{return await fn();}finally{await db.exec('reset role');}
+}
+const coverA=`covers/${id(40)}/a.jpg`,coverB=`covers/${id(41)}/b.jpg`;
+before(async()=>{
+  db=await bootstrap();
+  await db.exec(`create table auth.identities(user_id uuid,provider text,identity_data jsonb);
+    create or replace function auth.uid() returns uuid language sql stable as $$select (current_setting('request.jwt.claims',true)::jsonb->>'sub')::uuid$$;
+    insert into auth.users(id) values('${id(22)}'),('${id(999)}');
+    update trip_members set user_id='${id(22)}' where id='${id(22)}';
+    grant usage on schema public,auth to anon,authenticated;
+    grant execute on function auth.uid() to anon,authenticated;`);
+  await db.exec(await sql('hotfix/20261225000100_hotfix_rls.sql'));
+  await db.exec(`create schema storage;
+    create table storage.objects(id uuid default gen_random_uuid() primary key,bucket_id text,name text,owner uuid,metadata jsonb);
+    create table storage.buckets(id text primary key,name text,public boolean);
+    insert into storage.buckets(id,name,public) values('trip-covers','trip-covers',true),('trip-photos','trip-photos',true),('other','other',true);
+    grant usage on schema storage to anon,authenticated;
+    grant all on storage.objects to anon,authenticated;
+    -- SYNTHETIC ONLY: representative seven legacy permissive policies.
+    -- Production names/definitions remain unknown. Four unconditional TO PUBLIC.
+    create policy synthetic_select on storage.objects for select to public using(true);
+    create policy synthetic_insert on storage.objects for insert to public with check(true);
+    create policy synthetic_update on storage.objects for update to public using(true) with check(true);
+    create policy synthetic_delete on storage.objects for delete to public using(true);
+    create policy synthetic_extra1 on storage.objects for select to authenticated using(bucket_id='trip-covers');
+    create policy synthetic_extra2 on storage.objects for insert to authenticated with check(bucket_id='trip-photos');
+    create policy synthetic_extra3 on storage.objects for delete to anon using(bucket_id='trip-photos');
+    insert into storage.objects(bucket_id,name,owner) values
+     ('trip-covers','${coverA}','${id(2)}'),('trip-covers','${coverB}','${id(22)}'),
+     ('trip-covers','covers/legacy.jpg','${id(2)}'),
+     ('trip-photos','legacy/a.jpg','${id(2)}'),('trip-photos','legacy/b.jpg','${id(22)}');
+    update trips set cover_url='${coverA}' where id='${id(40)}';
+    update trips set cover_url='https://synthetic.supabase.test/storage/v1/object/public/trip-covers/${coverB}' where id='${id(41)}';
+    update trips set cover_url='https://synthetic.supabase.test/storage/v1/object/sign/trip-covers/covers/legacy.jpg?token=synthetic' where id='${id(42)}';
+    insert into trip_photos(trip_id,url,is_storage) values
+     ('${id(40)}','https://synthetic.supabase.test/storage/v1/object/public/trip-photos/legacy/a.jpg',false),
+     ('${id(41)}','https://synthetic.supabase.test/storage/v1/object/sign/trip-photos/legacy/b.jpg?token=synthetic',false);`);
+  await db.exec(await sql(`migrations/${productionStorageName}`));
+  forward=await sql('hotfix/20261225000200_storage_media_policies.sql');
+  rollback=await sql('hotfix/20261225000200_storage_media_policies.rollback.sql');
+});
+after(async()=>{await db?.close();});
+test('verified storage baseline is guarded, idempotent, private; lockdown bounds all seven permissive policies',async()=>{
+  // Missing local buckets must be reproduced too, not merely updated if present.
+  await db.exec("delete from storage.buckets where id='trip-photos'");
+  await db.exec(await sql(`migrations/${productionStorageName}`));
+  assert.equal((await rows("select * from pg_policies where schemaname='storage' and permissive='PERMISSIVE'")).length,7);
+  assert.deepEqual((await rows("select public from storage.buckets where id in ('trip-covers','trip-photos')")).map(r=>r.public),[false,false]);
+  for(const [role,user] of [['anon',null],['authenticated',999],['authenticated',2],['authenticated',1]]) await as(role,user,async()=>{
+    assert.equal((await rows('select * from storage.objects')).length,0);
+    await denied("insert into storage.objects(bucket_id,name) values('trip-covers','blocked')");
+    assert.equal((await rows('update storage.objects set name=name returning id')).length,0);
+    assert.equal((await rows('delete from storage.objects returning id')).length,0);
+  });
+  await db.exec('begin');await db.exec(forward);await db.exec('commit');
+  // Merely applying replacements must leave even admin locked out.
+  await as('authenticated',1,async()=>assert.equal((await rows('select * from storage.objects')).length,0));
+  await db.exec('begin; drop policy trip_record_emergency_lockdown on storage.objects; commit;');
+});
+test('replacement policies deny anon/unbound CRUD despite unconditional PUBLIC policies; helper is authenticated only',async()=>{
+  for(const [role,user] of [['anon',null],['authenticated',999]]) await as(role,user,async()=>{
+    assert.equal((await rows('select * from storage.objects')).length,0);
+    for(const bucket of ['trip-covers','trip-photos']) await denied('insert into storage.objects(bucket_id,name,owner) values($1,$2,auth.uid())',[bucket,coverA]);
+    assert.equal((await rows('update storage.objects set name=name returning id')).length,0);
+    assert.equal((await rows('delete from storage.objects returning id')).length,0);
+    if(role==='anon') await denied("select app_storage_media_allowed('trip-covers',$1,'select',null)",[coverA]);
+  });
+});
+test('member reads own covers and legacy photos; signed legacy references and other-group boundaries work',async()=>{
+  await as('authenticated',2,async()=>{
+    assert.deepEqual((await rows('select name from storage.objects order by name')).map(r=>r.name).sort(),[coverA,'covers/legacy.jpg','legacy/a.jpg'].sort());
+    assert.equal((await rows('update storage.objects set metadata=\'{"synthetic":true}\' where name=$1 returning id',[coverA])).length,1);
+    await denied("update storage.objects set bucket_id='other' where name=$1",[coverA]);
+    await denied("update storage.objects set id=gen_random_uuid(),bucket_id='other' where name=$1",[coverA]);
+    await denied('update storage.objects set name=$1 where name=$2',[`covers/${id(41)}/moved.jpg`,coverA]);
+    for(const name of [coverB,'covers/legacy.jpg','legacy/a.jpg']) {
+      assert.equal((await rows('update storage.objects set name=name where name=$1 returning id',[name])).length,0);
+      assert.equal((await rows('delete from storage.objects where name=$1 returning id',[name])).length,0);
+    }
+    await denied("insert into storage.objects(bucket_id,name,owner) values('trip-covers',$1,auth.uid())",[`covers/${id(41)}/bad.jpg`]);
+    await denied("insert into storage.objects(bucket_id,name,owner) values('trip-covers','covers/legacy-new.jpg',auth.uid())");
+    await denied("insert into storage.objects(bucket_id,name,owner) values('trip-photos','new.jpg',auth.uid())");
+    await rows("insert into storage.objects(bucket_id,name,owner) values('trip-covers',$1,auth.uid())",[`covers/${id(40)}/new.jpg`]);
+  });
+  await as('authenticated',22,async()=>assert.deepEqual((await rows('select name from storage.objects order by name')).map(r=>r.name).sort(),[coverB,'legacy/b.jpg'].sort()));
+  // Ownership is required in addition to membership on both old and new positions.
+  await db.query('update storage.objects set owner=$1 where name=$2',[id(1),coverA]);
+  await as('authenticated',2,async()=>{
+    assert.equal((await rows('update storage.objects set name=name where name=$1 returning id',[coverA])).length,0);
+    assert.equal((await rows('delete from storage.objects where name=$1 returning id',[coverA])).length,0);
+  });
+});
+test('Storage reference matching decodes paths exactly, rejects suffix/wildcard confusion and malformed URI bytes',async()=>{
+  await db.exec('begin');
+  try {
+    for(const [url,name,expected] of [
+      ['https://synthetic.supabase.test/storage/v1/object/public/trip-covers/covers/a%20b.jpg','covers/a b.jpg',true],
+      ['https://synthetic.supabase.test/storage/v1/object/sign/trip-covers/covers/%E6%97%85.jpg?token=synthetic','covers/旅.jpg',true],
+      ['https://synthetic.supabase.test/storage/v1/object/public/trip-covers/other/trip-covers/hidden.jpg','hidden.jpg',false],
+      ['https://synthetic.supabase.test/storage/v1/object/public/trip-covers/covers/aX.jpg','covers/a_.jpg',false],
+      ['https://synthetic.supabase.test/storage/v1/object/public/trip-covers/covers/%zz.jpg','covers/a.jpg',false],
+      ['https://synthetic.supabase.test/storage/v1/object/public/trip-covers/covers/%FF.jpg','covers/a.jpg',false],
+    ]) {
+      await as('authenticated',1,async()=>rows('update trips set cover_url=$1 where id=$2',[url,id(40)]));
+      await as('authenticated',2,async()=>assert.equal((await rows("select app_storage_media_allowed('trip-covers',$1,'select',null) allowed",[name]))[0].allowed,expected));
+    }
+  } finally { await db.exec('rollback; reset role'); }
+});
+test('R5-1 references cannot grant known cross-group Storage objects',async()=>{
+  await as('authenticated',2,async()=>{
+    assert.equal((await rows('select name from storage.objects where name=$1',[coverB])).length,0);
+    await denied('update trips set cover_url=$1 where id=$2',[`https://synthetic.supabase.co/storage/v1/object/public/trip-covers/${coverB}`,id(40)]);
+    await denied('insert into trip_photos(trip_id,url,is_storage) values($1,$2,false)',[id(40),'https://synthetic.supabase.co/storage/v1/object/public/trip-photos/legacy/b.jpg']);
+    assert.equal((await rows('select name from storage.objects where name=$1',[coverB])).length,0);
+    await denied('insert into trip_photos(trip_id,url,is_storage) values($1,$2,false)',[id(40),'legacy/b.jpg']);
+    assert.equal((await rows("select name from storage.objects where name='legacy/b.jpg'")).length,0);
+  });
+});
+test('admin reads all, may delete legacy; trip-photos writes still forbidden; helper uses empty search_path',async()=>{
+  await as('authenticated',1,async()=>{
+    assert.equal((await rows('select * from storage.objects')).length,6);
+    assert.equal((await rows("delete from storage.objects where name='covers/legacy.jpg' returning id")).length,1);
+    assert.equal((await rows("delete from storage.objects where name='legacy/b.jpg' returning id")).length,1);
+    await denied("insert into storage.objects(bucket_id,name) values('trip-photos','admin.jpg')");
+    assert.equal((await rows("update storage.objects set name=name where bucket_id='trip-photos' returning id")).length,0);
+  });
+  const [fn]=await rows("select prosecdef,proconfig from pg_proc where proname='app_storage_media_allowed'");
+  assert.equal(fn.prosecdef,true);assert.ok(fn.proconfig.includes('search_path=""'));
+});
+test('candidate transaction failure preserves lockdown; media rollback restores lockdown and seven original policies; relock idempotent',async()=>{
+  // Core reapply and postcheck recognize only the reviewed media helper signature.
+  await db.exec(await sql('hotfix/20261225000100_hotfix_rls.sql'));
+  const reports=await db.exec(await sql('hotfix/postcheck_readonly.sql'));
+  assert.ok(reports.some(report=>report.rows.some(row=>row.unexpected_executable_definers===0)));
+  assert.deepEqual(reports.flatMap(report=>report.rows).filter(row=>row.trigger_name).map(row=>[row.trigger_name,row.tgenabled]).sort(),[['hotfix_cover_reference','O'],['hotfix_photo_reference','O']]);
+  // Reapply media without overwriting the original lockdown-present snapshot.
+  await db.exec('begin');await db.exec(forward);await db.exec('commit');
+  await db.exec(rollback);
+  assert.equal((await rows("select tgname from pg_trigger where tgname in ('hotfix_cover_reference','hotfix_photo_reference')")).length,0);
+  assert.equal((await rows("select proname from pg_proc where proname in ('app_check_cover_reference','app_check_photo_reference')")).length,0);
+  for(const user of [2,1]) await as('authenticated',user,async()=>assert.equal((await rows('select * from storage.objects')).length,0));
+  // Explicit dependency order: media rollback then core rollback, never CASCADE.
+  await db.exec(await sql('hotfix/20261225000100_hotfix_rls.rollback.sql'));
+  await db.exec(await sql('hotfix/20261225000100_hotfix_rls.sql'));
+  const originals=await rows("select policyname from pg_policies where schemaname='storage' order by policyname");
+  assert.equal(originals.length,8);
+  await db.exec('begin');await db.exec(forward);
+  await db.exec('savepoint candidate; drop policy trip_record_emergency_lockdown on storage.objects;');
+  await as('authenticated',2,async()=>assert.ok((await rows('select * from storage.objects')).length>0));
+  await db.exec('rollback to candidate; rollback;');
+  assert.deepEqual(await rows("select policyname from pg_policies where schemaname='storage' order by policyname"),originals);
+  await db.exec(await sql('hotfix/storage_media_relock.sql'));await db.exec(await sql('hotfix/storage_media_relock.sql'));
+  await as('authenticated',1,async()=>assert.equal((await rows('select * from storage.objects')).length,0));
+  assert.doesNotMatch(forward,/^\s*(drop|alter) policy.*trip_record_emergency_lockdown/im);
+});

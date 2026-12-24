@@ -24,7 +24,7 @@ begin
  if exists(select 1 from pg_catalog.pg_policies where schemaname='public' and policyname like 'hotfix\_%' escape '\')
  then raise exception 'HOTFIX_POLICY_COLLISION'; end if;
  if exists(select 1 from pg_catalog.pg_proc p join pg_catalog.pg_namespace n on n.oid=p.pronamespace
- where n.nspname='public' and p.proname in ('app_current_member_id','app_is_active_member','app_is_admin','app_member_group_ids','app_can_access_trip','app_can_read_member','app_list_members','app_claim_member_by_verified_email','app_admin_update_member','app_photo_object_shared'))
+ where n.nspname='public' and p.proname in ('app_current_member_id','app_is_active_member','app_is_admin','app_member_group_ids','app_can_access_trip','app_can_read_member','app_list_members','app_claim_member_by_verified_email','app_admin_update_member','app_photo_object_shared','app_storage_media_allowed'))
  then raise exception 'HOTFIX_FUNCTION_COLLISION'; end if;
  for o in select c.oid,n.nspname as schema_name,c.relname,c.relkind,c.relowner,c.relacl from pg_catalog.pg_class c join pg_catalog.pg_namespace n on n.oid=c.relnamespace
  where (n.nspname='public' and c.relkind in ('r','S')) or c.oid in (select distinct seq.oid from pg_catalog.pg_class seq
@@ -116,7 +116,7 @@ do $$ begin
  if exists(select 1 from pg_catalog.pg_class c join pg_catalog.pg_namespace n on n.oid=c.relnamespace
  where n.nspname='public' and c.relkind in ('v','m')) then raise exception 'HOTFIX_VIEW_REVIEW_REQUIRED'; end if;
  if exists(select 1 from pg_catalog.pg_proc p join pg_catalog.pg_namespace n on n.oid=p.pronamespace
- where n.nspname='public' and p.prosecdef and not exists(select 1 from unnest(array['public.app_current_member_id()','public.app_is_active_member()','public.app_is_admin()','public.app_member_group_ids()','public.app_can_access_trip(uuid)','public.app_can_read_member(uuid)','public.app_list_members()','public.app_claim_member_by_verified_email()','public.app_admin_update_member(uuid,text,text,uuid)','public.app_photo_object_shared(uuid)']) as a(signature) where p.oid=to_regprocedure(a.signature))
+ where n.nspname='public' and p.prosecdef and not exists(select 1 from unnest(array['public.app_current_member_id()','public.app_is_active_member()','public.app_is_admin()','public.app_member_group_ids()','public.app_can_access_trip(uuid)','public.app_can_read_member(uuid)','public.app_list_members()','public.app_claim_member_by_verified_email()','public.app_admin_update_member(uuid,text,text,uuid)','public.app_photo_object_shared(uuid)','public.app_storage_media_allowed(text,text,text,uuid,uuid)']) as a(signature) where p.oid=to_regprocedure(a.signature))
  and has_function_privilege('authenticated',p.oid,'EXECUTE')) then raise exception 'HOTFIX_RPC_REVIEW_REQUIRED'; end if;
 end $$;
 

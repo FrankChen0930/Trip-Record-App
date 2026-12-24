@@ -2,8 +2,19 @@
 
 import { useEffect, useState, useCallback } from 'react';
 
+function Media({ image }: { image: { url: string; version?: number; caption?: string; isVideo?: boolean; failed?: boolean; refresh?: () => Promise<boolean> } }) {
+  const [failed, setFailed] = useState(false);
+  const recover = async () => { if (!await image.refresh?.()) setFailed(true); };
+  if (failed || image.failed) return <p role="alert">無法載入媒體</p>;
+  if (!image.url) return <p role="status">載入媒體中…</p>;
+  return image.isVideo
+    ? <video key={image.version} src={image.url} controls autoPlay playsInline onError={() => void recover()} className="lightbox-image" />
+    // eslint-disable-next-line @next/next/no-img-element
+    : <img key={image.version} src={image.url} alt={image.caption || 'Photo'} onError={() => void recover()} className="lightbox-image" />;
+}
+
 interface LightboxProps {
-  images: { url: string; caption?: string; isVideo?: boolean }[];
+  images: { url: string; version?: number; caption?: string; isVideo?: boolean; failed?: boolean; refresh?: () => Promise<boolean> }[];
   currentIndex: number;
   isOpen: boolean;
   onClose: () => void;
@@ -14,16 +25,9 @@ export default function Lightbox({ images, currentIndex, isOpen, onClose }: Ligh
   const [isAnimating, setIsAnimating] = useState(false);
 
   useEffect(() => {
-    setIndex(currentIndex);
-  }, [currentIndex]);
-
-  useEffect(() => {
     if (isOpen) {
       requestAnimationFrame(() => setIsAnimating(true));
       document.body.style.overflow = 'hidden';
-    } else {
-      setIsAnimating(false);
-      document.body.style.overflow = '';
     }
     return () => { document.body.style.overflow = ''; };
   }, [isOpen]);
@@ -58,22 +62,7 @@ export default function Lightbox({ images, currentIndex, isOpen, onClose }: Ligh
       </button>
 
       <div className="lightbox-image-wrapper" onClick={(e) => e.stopPropagation()}>
-        {images[index]?.isVideo ? (
-          <video
-            key={images[index]?.url}
-            src={images[index]?.url}
-            controls
-            autoPlay
-            playsInline
-            className="lightbox-image"
-          />
-        ) : (
-          <img
-            src={images[index]?.url}
-            alt={images[index]?.caption || 'Photo'}
-            className="lightbox-image"
-          />
-        )}
+        {images[index] && <Media key={index} image={images[index]} />}
         <div className="lightbox-caption">
           <span>{index + 1} / {images.length}</span>
           {images[index]?.caption && <span className="ml-4 opacity-70">{images[index].caption}</span>}

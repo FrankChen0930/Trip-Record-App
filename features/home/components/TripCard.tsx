@@ -1,4 +1,5 @@
 'use client';
+import { useCoverUrl } from '@/features/trips/hooks/useCoverUrl';
 
 import { useState, type CSSProperties } from 'react';
 import { TransitionLink } from '@/features/transitions/TransitionLink';
@@ -9,11 +10,12 @@ import { TripActions } from './TripActions';
 import type { HomeLayoutProps } from './types';
 
 export function TripCover({ trip }: { trip: Trip }) {
+  const coverUrl = useCoverUrl(trip.cover_url);
   const [brokenUrl, setBrokenUrl] = useState<string | null>(null);
   // 只有被點擊的封面會在快照期間取得共用轉場名稱。
   return <div className="home-trip-cover" data-trip-cover={trip.id}>
-    {trip.cover_url && brokenUrl !== trip.cover_url
-      ? <Image src={trip.cover_url} alt="" fill unoptimized sizes="(min-width: 1024px) 400px, 100vw" onError={() => setBrokenUrl(trip.cover_url)} />
+    {coverUrl && brokenUrl !== coverUrl
+      ? <Image src={coverUrl} alt="" fill unoptimized sizes="(min-width: 1024px) 400px, 100vw" onError={() => setBrokenUrl(coverUrl)} />
       : <div className="home-cover-fallback"><span aria-hidden="true">✦</span><span>下一段風景，等你記錄</span></div>}
   </div>;
 }

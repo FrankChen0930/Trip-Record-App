@@ -1,3 +1,5 @@
+-- HISTORICAL R3 DRAFT: superseded for deployment by 20261225000200_storage_media_policies.sql.
+-- Retained unchanged below for regression tests; do not newly apply this draft in production.
 -- Assumptions: inferred baseline columns; 13 public tables; postgres owner; Supabase auth.uid()/auth.users.
 -- trips.group_id is scalar UUID; no photo uploader column; wish_places.found_by is member UUID.
 -- Existing policies retained but bounded by restrictive guards; unknown exposed views/RPCs require dump review.

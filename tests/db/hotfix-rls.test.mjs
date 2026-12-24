@@ -391,3 +391,62 @@ test('R4-4 photo writes reject cross-trip keys and prefix lookalikes while prese
   });
   await rows('delete from trip_photos where id=$1',[other.id]);
 });
+
+test('R5-1 reference integrity preserves legacy values, binds new covers and rejects Storage photo retargeting',async()=>{
+  await db.exec('begin');
+  try {
+    // Synthetic legacy data predates the media triggers.
+    const legacy='https://synthetic.supabase.co/storage/v1/object/public/trip-covers/legacy-a.jpg';
+    const otherLegacy='https://synthetic.supabase.co/storage/v1/object/public/trip-covers/legacy-b.jpg';
+    await db.query('update public.trips set cover_url=$1 where id=$2',[legacy,id(40)]);
+    await db.query('update public.trips set cover_url=$1 where id=$2',[otherLegacy,id(41)]);
+    const [photo]=await rows('insert into public.trip_photos(trip_id,url,is_storage) values($1,$2,false) returning id',[id(40),'https://synthetic.supabase.co/storage/v1/object/public/trip-photos/legacy-a.jpg']);
+    await db.exec('alter table storage.objects add column id uuid default gen_random_uuid()');
+    const media=await readFile(new URL('../../supabase/hotfix/20261225000200_storage_media_policies.sql',import.meta.url),'utf8');
+    await db.exec(media);
+    const reject=async(q,args,reason)=>{
+      // Failed statements in this enclosing transaction require a savepoint.
+      await db.exec('savepoint rejected_reference');
+      await assert.rejects(db.query(q,args),e=>e.code==='42501' && e.message.includes(reason));
+      await db.exec('rollback to rejected_reference');
+    };
+    await as('authenticated',2,async()=>{
+      assert.equal((await rows('update public.trips set cover_url=cover_url,name=name where id=$1 returning id',[id(40)])).length,1);
+      const own=`covers/${id(40)}/${id(900)}.jpg`;
+      for(const value of [`covers/${id(41)}/${id(900)}.jpg`,otherLegacy,
+        `https://synthetic.supabase.co/storage/v1/object/public/trip-covers/${own}`,
+        `covers/${id(40)}/not-a-uuid.jpg`,`covers/${id(40)}/${id(900)}.svg`,
+        `covers/${id(40)}/${id(900)}.jpg?token=synthetic`, '']) {
+        await reject('update public.trips set cover_url=$1 where id=$2',[value,id(40)],'HOTFIX_COVER_REFERENCE_INVALID');
+        await reject('insert into public.trips(id,name,group_id,cover_url) values($1,$2,$3,$4)',[id(901),'Synthetic',id(10),value],'HOTFIX_COVER_REFERENCE_INVALID');
+      }
+      for(const ext of ['jpg','jpeg','png','webp','gif']) await rows('update public.trips set cover_url=$1 where id=$2',[`covers/${id(40)}/${id(900)}.${ext}`,id(40)]);
+      await rows('update public.trips set cover_url=null where id=$1',[id(40)]);
+      await rows('insert into public.trips(id,name,group_id,cover_url) values($1,$2,$3,$4)',[id(901),'Synthetic',id(10),`covers/${id(901)}/${id(900)}.webp`]);
+      await rows('insert into public.trips(name,group_id) values($1,$2)',['Synthetic default id',id(10)]);
+      assert.equal((await rows('update public.trip_photos set url=url where id=$1 returning id',[photo.id])).length,1);
+      for(const value of ['trip-photos/legacy-b.jpg','legacy-b.jpg','legacy/b.jpg',
+        'https://synthetic.supabase.co/storage/v1/object/public/trip-photos/legacy-b.jpg',
+        'https://synthetic.supabase.co/storage/v1/object/sign/trip-photos/legacy-b.jpg?token=synthetic',
+        'https://synthetic.supabase.test/storage/v1/object/public/trip-photos/legacy-b.jpg']) {
+        await reject('update public.trip_photos set url=$1 where id=$2',[value,photo.id],'HOTFIX_PHOTO_STORAGE_REFERENCE_FORBIDDEN');
+        await reject('insert into public.trip_photos(trip_id,url,is_storage) values($1,$2,false)',[id(40),value],'HOTFIX_PHOTO_STORAGE_REFERENCE_FORBIDDEN');
+      }
+      await rows('update public.trip_photos set url=$1 where id=$2',['https://images.example.test/photo.jpg',photo.id]);
+      await rows('insert into public.trip_photos(trip_id,url,is_storage) values($1,$2,false)',[id(40),'http://images.example.test/photo.jpg']);
+      await rows('insert into public.trip_photos(trip_id,url,is_storage,storage_path) values($1,$2,true,$3)',[id(40),'',`trips/${id(40)}/day1/r5.jpg`]);
+      await rows('insert into public.trip_photos(trip_id,url,is_storage) values($1,null,false)',[id(40)]);
+      // R4-4 still rejects an external URL when marked as an R2 storage key.
+      await reject('insert into public.trip_photos(trip_id,url,is_storage,storage_path) values($1,$2,true,$2)',[id(40),'https://images.example.test/photo.jpg'],'row-level security');
+    });
+    await as('authenticated',1,async()=>{
+      await rows('update public.trips set cover_url=$1 where id=$2',[otherLegacy,id(40)]);
+      await rows('insert into public.trips(name,cover_url) values($1,$2)',['Synthetic admin',otherLegacy]);
+      await rows('update public.trip_photos set url=$1 where id=$2',['https://synthetic.supabase.co/storage/v1/object/public/trip-photos/legacy-b.jpg',photo.id]);
+      await rows('insert into public.trip_photos(trip_id,url,is_storage) values($1,$2,false)',[id(40),'trip-photos/legacy-b.jpg']);
+    });
+    const triggers=await rows("select t.tgname,p.prosecdef,p.proconfig from pg_catalog.pg_trigger t join pg_catalog.pg_proc p on p.oid=t.tgfoid where t.tgname in ('hotfix_cover_reference','hotfix_photo_reference')");
+    assert.equal(triggers.length,2);
+    for(const trigger of triggers) {assert.equal(trigger.prosecdef,false);assert.ok(trigger.proconfig.includes('search_path=""'));}
+  } finally {await db.exec('rollback; reset role');}
+});

@@ -11,7 +11,7 @@ test.describe('MOCK BACKEND — trip create/edit', () => {
     await modal.locator('button[type=submit]').click();
     await expect(page.getByRole('region', { name: '我的旅程', exact: true }).getByRole('heading', { name: 'Synthetic new journey', exact: true })).toBeVisible();
     const created = mock.writes.find(w => w.table === 'trips' && w.method === 'POST');
-    expect(created?.body).toEqual([expect.objectContaining({ name: 'Synthetic new journey', start_date: '2027-01-15', end_date: '2027-01-18', group_id: id(11), cover_url: expect.any(String) })]);
+    expect(created?.body).toEqual([expect.objectContaining({ name: 'Synthetic new journey', start_date: '2027-01-15', end_date: '2027-01-18', group_id: id(11), cover_url: null })]);
     await page.getByRole('button', { name: '編輯 Synthetic new journey', exact: true }).click();
     await modal.getByPlaceholder('2026 畢業環島').fill('Synthetic edited journey');
     await modal.locator('button[type=submit]').click();

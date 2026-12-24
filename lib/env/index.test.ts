@@ -26,3 +26,11 @@ test('parse normalizes explicit values and errors expose names only', () => {
   assert.equal(parseEnv({ ...local, NEXT_PUBLIC_SUPABASE_ANON_KEY: ' synthetic ' }, 'test').values.NEXT_PUBLIC_SUPABASE_ANON_KEY, 'synthetic');
   assert.throws(() => parseEnv({ ...local, NEXT_PUBLIC_SUPABASE_URL: 'https://secret.example.test' }, 'test'), error => String(error).includes('NEXT_PUBLIC_SUPABASE_URL') && !String(error).includes('secret.example.test'));
 });
+
+test('private R2 production needs server credentials but never a public delivery URL',()=>{
+  const env={...local,APP_ENV:'production',NEXT_PUBLIC_SUPABASE_URL:'https://synthetic.supabase.test',
+    R2_ACCOUNT_ID:'synthetic',R2_ACCESS_KEY_ID:'synthetic',R2_SECRET_ACCESS_KEY:'synthetic',GOOGLE_PLACES_API_KEY:'synthetic'};
+  assert.equal(validateEnv(env,'production').ok,true);
+  assert.ok(!validateEnv(env,'production').missing.includes('NEXT_PUBLIC_R2_PUBLIC_URL'));
+  assert.equal(validateEnv({...env,R2_SECRET_ACCESS_KEY:''},'production').ok,false);
+});

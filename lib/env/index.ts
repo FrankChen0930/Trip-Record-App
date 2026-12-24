@@ -2,7 +2,7 @@
 export type AppEnv = 'development' | 'test' | 'production';
 export type EnvInput = Readonly<Record<string, string | undefined>>;
 export const appRequired = ['APP_ENV', 'NEXT_PUBLIC_SUPABASE_URL', 'NEXT_PUBLIC_SUPABASE_ANON_KEY'] as const;
-export const productionRequired = ['NEXT_PUBLIC_R2_PUBLIC_URL', 'R2_ACCOUNT_ID', 'R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY', 'GOOGLE_PLACES_API_KEY'] as const;
+export const productionRequired = ['R2_ACCOUNT_ID', 'R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY', 'GOOGLE_PLACES_API_KEY'] as const;
 export function classifySupabaseUrl(value: string | undefined): 'local' | 'remote' | 'invalid' {
   try {
     const url = new URL(value ?? '');

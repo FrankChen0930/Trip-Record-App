@@ -1,7 +1,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile, readdir } from 'node:fs/promises';
-import { bootstrap, baselineName } from './bootstrap.mjs';
+import { bootstrap, baselineName, productionStorageName } from './bootstrap.mjs';
 let db;
 before(async () => { db = await bootstrap(); });
 after(async () => { await db?.close(); });
@@ -56,8 +56,8 @@ test('fixtures cover ticket/restaurant/stay, custom split/transfer, all buckets 
   for (const photo of await rows('select trip_id,day,storage_path from trip_photos')) assert.match(photo.storage_path, new RegExp(`^trips/${photo.trip_id}/day${photo.day}/[0-9a-f-]{36}\\.webp$`));
   assert.equal((await rows("select * from trips where start_date between '2027-01-01' and '2027-01-31'")).length,1);
 });
-test('only inferred baseline applies; no p2b, RLS or authorization function', async () => {
-  assert.deepEqual(await readdir(new URL('../../supabase/migrations/', import.meta.url)), [baselineName]);
+test('inferred app baseline plus verified Storage addendum; no p2b or public RLS/auth function', async () => {
+  assert.deepEqual(await readdir(new URL('../../supabase/migrations/', import.meta.url)), [baselineName, productionStorageName]);
   assert.equal((await rows("select * from pg_tables where schemaname='public' and rowsecurity")).length,0);
   assert.equal((await rows("select * from pg_policies where schemaname='public'")).length,0);
   assert.equal((await rows("select to_regprocedure('public.can_access_trip(uuid)') as fn"))[0].fn,null);

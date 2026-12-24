@@ -1,8 +1,10 @@
 # Hotfix 1.0 部署與緊急回滾
 
+**R5-1 fixed locally**：media forward SQL 加入 `BEFORE INSERT OR UPDATE` reference integrity triggers，非 admin 新封面只允許 NULL 或 `covers/<NEW.id>/<uuid>.(jpg|jpeg|png|webp|gif)`；UPDATE 可保留原 legacy 值。照片不可新增／改指向 Storage URL／非空裸物件 path（含 `trip-photos/`），外部 HTTP(S) URL 與 R4-4 storage_path 限制保留。`tests/db/hotfix-rls.test.mjs` 的 `R5-1 reference integrity preserves legacy values, binds new covers and rejects Storage photo retargeting` 與 `tests/db/storage-media.test.mjs` 的 `R5-1 references cannot grant known cross-group Storage objects` 提供回歸證據；原跨組重現已先確認 RED。正式 owner caller-role／hostile-reference gate 仍必須通過，lockdown 不因本機測試解除。
+
 **OWNER DECISION 2026-12-25：Data API 目前 DISABLED。維持停用 → 部署 app 與套 SQL → owner SQL connection 以 caller roles 驗證 → owner 重新啟用 → 真實 browser／API／Realtime smoke。任何恢復舊 unrestricted grants 的 rollback 都必須先停用 Data API。**
 
-**本文件是待 owner 執行的計畫；本工作未連線正式服務、未跑正式 SQL、未部署。未取得 schema dump、可還原備份前，不可宣稱可直接上線。** SQL 在 `supabase/hotfix/`，刻意不進 migrations，正常 inferred-baseline reset 不套 hotfix；PGlite 測試額外套 baseline + hotfix。
+**本文件是待 owner 執行的計畫；本工作未連線正式服務、未跑正式 SQL、未部署。未取得 schema dump、可還原備份前，不可宣稱可直接上線。** SQL 在 `supabase/hotfix/`，刻意不進 migrations，正常 reset 套 inferred baseline + owner-confirmed Storage state addendum（private／lockdown）；不套 hotfix replacement policies。PGlite 額外套 hotfix。production 不重跑 owner 已套用的 state addendum。
 
 ## 0 — 備份、schema dump、假設核對（必要阻擋點）
 
@@ -32,7 +34,9 @@ SQL 上線前可由 owner SQL Editor 對指定 id 做參數化 UPDATE email；�
 
 ## 2 — Data API 保持停用，先部署 app
 
-先在隔離 staging schema／Vercel preview 驗證同一 build 的 OAuth、RPC／RLS、兩種群組、NULL group admin、合法 CRUD、歷史資料、7 個 API bearer、封面與 Realtime。production 不供自動測試連線。完成下方 Auth 設定 checklist；正式環境 Data API 維持 DISABLED，暫停共編，owner 再部署相同 build。
+Vercel env gate：owner 在受控 console 確認 `R2_ACCOUNT_ID`、`R2_ACCESS_KEY_ID`、`R2_SECRET_ACCESS_KEY` 存在，`R2_BUCKET` 指向 trip-photos，server credentials 至少具 GetObject（另保留既有 PutObject／DeleteObject），GET/PUT CORS 對 app 正確。不得列出 secret 值。`NEXT_PUBLIC_R2_PUBLIC_URL` optional／unused，不再 productionRequired；不重開 r2.dev／custom domain。
+
+先在隔離 staging schema／Vercel preview 驗證同一 build 的 OAuth、RPC／RLS、兩種群組、NULL group admin、合法 CRUD、歷史資料、8 個 API bearer、封面與 Realtime。production 不供自動測試連線。完成下方 Auth 設定 checklist；正式環境 Data API 維持 DISABLED，暫停共編，owner 再部署相同 build。
 
 app 仍先於 SQL，避免舊 build 的無 bearer server client／名冊 `select('*')` 與新 ACL 不相容。**停用 Data API 時，Auth 的 Google 登入可能成功，但 app 無法查詢成員／旅程，server authorization 也無法正常運作。這是維護狀態，不能拿此時的瀏覽器結果當功能驗收。** 缺少 RPC 的 PGRST202 才有安全 fallback；API-disabled／404／503／網路錯誤顯示「服務維護中，請稍後再試」，不會被視為缺少 RPC；其他授權錯誤另顯示。
 
@@ -46,7 +50,7 @@ app 仍先於 SQL，避免舊 build 的無 bearer server client／名冊 `select
 
 Data API 仍須停用。Owner 以 postgres 執行 `20261225000100_hotfix_rls.sql`，文件本身含 BEGIN/COMMIT。不得手動分段跳過錯誤。會保存原 ACL、撤權、建立 helpers／RPC、開 13 表 RLS、建立 bounded policies，沒有正式資料重寫或欄位刪除。失敗時確定 ROLLBACK，再排查；不要讓 SQL Editor 保留 aborted transaction。
 
-另外審查 `storage_policies_draft.sql`，確認既有 trip-covers 寫入政策都受限制，再由 owner 套用。新封面路徑必須為 `covers/<trip UUID>/<random>.ext`：INSERT 需可存取 trip（Storage 設定物件 owner）；UPDATE 的原／新位置與 DELETE 僅 admin 或同時具 trip access 且 `storage.objects.owner=auth.uid()` 的 caller 可執行。舊 `covers/<random>.ext` 無可信 trip 對照，禁止一般成員破壞性寫入，僅 admin 維護；不批次搬移舊封面。這是獨立草稿，不隨核心 hotfix 自動套用。它不改讀取政策／public bucket，非 trip-covers bucket 保持原規則。若 cover UPDATE 的原 SELECT 權限不足，先補經審查的最小 SELECT，不可全開其他 bucket。保留原 Storage policy dump，供獨立回滾。
+Media batch 由 owner 另在 **同一交易**套 `20261225000200_storage_media_policies.sql` → caller roles 驗證（savepoint 內候選解鎖、測完還原）→ 全通過後 owner 才正式 drop emergency lockdown → commit。完整可審查 block、七個 policies listing query、寫入矩陣、緊急 re-lock 見 [Storage switch-over](STORAGE_MEDIA_SWITCHOVER.md)。舊 storage_policies_draft.sql 已被新媒體政策取代部署用途，保留供 R3 歷史測試。Lockdown 不可提前移除；任何失敗 rollback 保留原 lockdown。Phase 1 cleanup 必須取得 owner 的 7 個確切 policy names／definitions 才可 drop originals。
 
 ## 5 — API 停用期間的 SQL postcheck／caller-role gate
 
@@ -80,7 +84,7 @@ postcheck 另盤點 `supabase_realtime` publication 與 `relreplident`。本 hot
 | 三個待綁定朋友，各自實測 | Google identity email_verified=true、identity email 正好匹配一列才自動 claim；舊 member id 不變、歷史費用／票券仍在、正確群組可見、他組不可見。沒有預填 email 者應拒絕。 |
 | admin | NULL-group 歷史旅程、名冊、群組關聯、email 準備／RPC 可用；PIN 不能讀。 |
 | 兩個同組 session + 他組 session | 行程／票券／費用 Realtime 同組 INSERT/UPDATE 正常、他組 row payload 隔離；另用未綁定／他組 hostile subscription（不用 UI filter）記錄 DELETE 的 PK／時間暴露及 replica identity，不承諾 DELETE 零 metadata。 |
-| 媒體 | 合法影像／縮圖／影片簽名與 PUT；錯 trip/key／大小／MIME 拒絕；刪除有 row、跨組／無 row 拒絕；`app_photo_object_shared(uuid)` 全域 original／thumbnail alias 檢查判為共享時只刪 DB row、保留物件；R2 錯誤可見、可重試；封面新 trip path 上傳／owner 更新刪除／跨組拒絕／legacy 非 admin 拒絕。已知 public URL 仍可讀，記錄 residual。 |
+| 媒體 | 合法影像／縮圖／影片簽名與 PUT；錯 trip/key／大小／MIME 拒絕；刪除有 row、跨組／無 row 拒絕；`app_photo_object_shared(uuid)` 全域 original／thumbnail alias 檢查判為共享時只刪 DB row、保留物件；R2 錯誤可見、可重試；封面新 trip path 上傳／owner 更新刪除／跨組拒絕／legacy 非 admin 拒絕。album／縮圖／影片／封面 signed GET 可載入，沒有 r2.dev requests；他組／anon／unbound 無法取得新簽名；既有 signed URL 最多 15 分鐘有效。 |
 | 換帳號／登出 | 保護頁卸載、query cache 清除、channels 關閉，不能看到上一帳號清單。 |
 
 檢查前後各表 aggregate 數量，除了經本人 claim 新增的 user_id 與刻意 smoke 的合成資料，不應有歷史資料改變。不要把實際 email、PIN、票券／媒體 URL 寫進驗收文件、log 或 screenshot。
@@ -90,7 +94,7 @@ postcheck 另盤點 `supabase_realtime` publication 與 `relreplident`。本 hot
 政策／權限錯誤先在 staging 重現並修復最小範圍。若主要操作中斷且短時間無法修復，由 owner 決定回滾或維護停機。Rollback 會恢復舊 unrestricted grants；API 不得在這些 grants 下開放。
 
 1. **先由 owner 停用 Data API，確認已停用，再進行任何恢復 unrestricted grants 的操作。** 暫停寫入／共編，確認備份與第一次 forward 的私有 ACL snapshot 尚在，保留事故時間／aggregate 證據。
-2. 以 postgres 執行 `20261225000100_hotfix_rls.rollback.sql` 完整交易。rollback 在同一交易中**先明確 DROP 本次命名的 Storage policies**，再移除本次 public policies／關閉 RLS，之後才能移除依賴 helpers 並依 snapshot 還原 ACL。不得先 DROP helper，也不得用 `DROP FUNCTION ... CASCADE` 解依賴。未知依賴應使交易失敗，維持 API 停用並人工審查。既有 Storage 讀取／public flag 未改；其他 bucket 設定依原 dump 另行處理。
+2. 先執行 media rollback `20261225000200_storage_media_policies.rollback.sql` 恢復原 lockdown 並移除媒體 helper 依賴，再以 postgres 執行 `20261225000100_hotfix_rls.rollback.sql` 完整交易。rollback 在同一交易中**先明確 DROP 本次命名的 Storage policies**，再移除本次 public policies／關閉 RLS，之後才能移除依賴 helpers 並依 snapshot 還原 ACL。不得先 DROP helper，也不得用 `DROP FUNCTION ... CASCADE` 解依賴。未知依賴應使交易失敗，維持 API 停用並人工審查。保持 Storage private／R2 public 關閉；需要立即鎖回可先執行 storage_media_relock.sql。其他 bucket 設定依原 dump 另行處理。
 3. App 可留新版；API 停用時仍為維護狀態，不承諾正常 app 功能。若回退 build，只使用 owner 審查版本。沒有 snapshot 不猜 grants，依受控備份／dump 還原。
 4. Aggregate 核對歷史資料。回滾不撤銷已完成的 claim，固定 member id／歷史引用保留。snapshot 清理後不可重跑 rollback；先修正、重跑測試、產生新備份，再重新套 forward。
 5. **完成新一輪 SQL caller-role gate 後才能重新啟用 API**，再跑真實 smoke；不能因 rollback SQL 成功便重開服務。
