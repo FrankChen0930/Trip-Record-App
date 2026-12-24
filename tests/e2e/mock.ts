@@ -59,7 +59,14 @@ export const test = base.extend<{ mock: { writes: Write[]; blocked: string[]; ta
       if (url.pathname.startsWith('/mock-put/')) { writes.push({ table: 'object', method: req.method(), body: { bytes: req.postDataBuffer()?.length, contentType: req.headers()['content-type'] }, query: '' }); await route.fulfill({ status: 200 }); return; }
       if (url.pathname.startsWith('/mock-media/')) { await route.fulfill({ contentType: 'image/png', body: png }); return; }
       if (url.pathname.startsWith('/auth/v1/')) { await json(userId ? user : { user: null, session: null }); return; }
-      if (url.pathname.startsWith('/storage/v1/')) { await json({ Key: 'mock-cover' }); return; }
+      if (url.pathname.startsWith('/storage/v1/')) {
+        if (['POST', 'PUT', 'DELETE'].includes(req.method())) {
+          const match = url.pathname.match(/\/trip-covers\/covers\/([0-9a-f-]{36})\//);
+          if (!match || !canTrip(match[1])) { await json({ message: 'RLS_DENIED' }, 403); return; }
+          writes.push({ table: 'cover-storage', method: req.method(), body: { bytes: req.postDataBuffer()?.length }, query: url.pathname });
+        }
+        await json({ Key: 'mock-cover' }); return;
+      }
       if (url.pathname.startsWith('/realtime/')) { await route.abort(); return; }
       if (url.pathname.startsWith('/rest/v1/rpc/')) {
         if (!rpcAvailable) { await json({code:'PGRST202'},404); return; }

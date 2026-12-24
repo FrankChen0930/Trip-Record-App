@@ -16,13 +16,13 @@ export const expensesApi = {
     supabase.from('trip_expenses').select('*').eq('trip_id', tripId).order('created_at', { ascending: false }),
 
   create: (payload: ExpenseInput) =>
-    supabase.from('trip_expenses').insert([payload]),
+    supabase.from('trip_expenses').insert([payload]).select('id'),
 
   update: (id: string, payload: ExpenseInput) =>
-    supabase.from('trip_expenses').update(payload).eq('id', id),
+    supabase.from('trip_expenses').update(payload).eq('id', id).select('id'),
 
   remove: (id: string) =>
-    supabase.from('trip_expenses').delete().eq('id', id),
+    supabase.from('trip_expenses').delete().eq('id', id).select('id'),
 
   // 清帳：記一筆 is_transfer 還款
   insertTransfer: (tripId: string | undefined, debtor: string, creditor: string, amount: number) =>
@@ -34,5 +34,5 @@ export const expensesApi = {
       split_type: 'equal',
       is_transfer: true,
       trip_id: tripId,
-    }]),
+    }]).select('id'),
 };

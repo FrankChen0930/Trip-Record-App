@@ -20,9 +20,9 @@ export const planApi = {
   insertItinerary: (row: Record<string, unknown>) =>
     supabase.from('trip_itinerary').insert([row]).select('id').single(),
   updateItinerary: (id: string, data: Record<string, unknown>) =>
-    supabase.from('trip_itinerary').update(data).eq('id', id),
+    supabase.from('trip_itinerary').update(data).eq('id', id).select('id'),
   removeItinerary: (id: string) =>
-    supabase.from('trip_itinerary').delete().eq('id', id),
+    supabase.from('trip_itinerary').delete().eq('id', id).select('id'),
 
   addBucket: (row: {
     trip_id: string | undefined; category: string; title: string;
@@ -31,18 +31,18 @@ export const planApi = {
   }) =>
     supabase.from('trip_bucket_list').insert([row]).select('id').single(),
   updateBucket: (id: string, data: Record<string, unknown>) =>
-    supabase.from('trip_bucket_list').update(data).eq('id', id),
+    supabase.from('trip_bucket_list').update(data).eq('id', id).select('id'),
   removeBucket: (id: string) =>
-    supabase.from('trip_bucket_list').delete().eq('id', id),
+    supabase.from('trip_bucket_list').delete().eq('id', id).select('id'),
 
   // p10：旅程主要交通工具
   setTripDefaultTransport: (tripId: string | undefined, transport: string) =>
-    supabase.from('trips').update({ default_transport: transport }).eq('id', tripId as string),
+    supabase.from('trips').update({ default_transport: transport }).eq('id', tripId as string).select('id'),
   updateAllItineraryTransport: (tripId: string | undefined, transport: string) =>
-    supabase.from('trip_itinerary').update({ transport_type: transport }).eq('trip_id', tripId as string),
+    supabase.from('trip_itinerary').update({ transport_type: transport }).eq('trip_id', tripId as string).select('id'),
 
   insertAccommodation: (row: AccommodationFields & { trip_id: string | undefined; day: number }) =>
-    supabase.from('trip_accommodations').insert([row]),
+    supabase.from('trip_accommodations').insert([row]).select('id'),
   updateAccommodation: (id: string, data: AccommodationFields) =>
-    supabase.from('trip_accommodations').update(data).eq('id', id),
+    supabase.from('trip_accommodations').update(data).eq('id', id).select('id'),
 };

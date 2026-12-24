@@ -31,14 +31,14 @@ export const itineraryApi = {
   listAccommodations: (tripId: string) =>
     supabase.from('trip_accommodations').select('*').eq('trip_id', tripId),
   create: (payload: ItineraryPayload) =>
-    supabase.from('trip_itinerary').insert([payload]),
+    supabase.from('trip_itinerary').insert([payload]).select('id'),
   update: (id: string, payload: ItineraryPayload) =>
-    supabase.from('trip_itinerary').update(payload).eq('id', id),
+    supabase.from('trip_itinerary').update(payload).eq('id', id).select('id'),
   remove: (id: string) =>
-    supabase.from('trip_itinerary').delete().eq('id', id),
+    supabase.from('trip_itinerary').delete().eq('id', id).select('id'),
   // 營業時間快取寫回（見 useOpeningHours；空陣列＝查過但該地點沒資訊）
   updateOpeningHours: (id: string, opening_hours: { weekdayDescriptions: string[] }) =>
-    supabase.from('trip_itinerary').update({ opening_hours }).eq('id', id),
+    supabase.from('trip_itinerary').update({ opening_hours }).eq('id', id).select('id'),
   upsertTicketStatus: (status: TicketStatusInput) =>
-    supabase.from('trip_member_ticket_status').upsert(status, { onConflict: 'itinerary_id,member_name' }),
+    supabase.from('trip_member_ticket_status').upsert(status, { onConflict: 'itinerary_id,member_name' }).select('id'),
 };

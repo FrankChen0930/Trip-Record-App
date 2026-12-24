@@ -1,4 +1,5 @@
 'use client';
+import QueryError from '@/components/QueryError';
 
 import { useState } from 'react';
 import { useParams } from 'next/navigation';
@@ -127,7 +128,7 @@ export default function MemoPage() {
 
   // 伺服器資料改由 feature hooks 提供
   const { data: tripInfo } = useTrip(tripId);
-  const { data: members = [] } = useMemoMembers(tripId);
+  const { data: members = [], error: rosterError, isLoading: rosterLoading } = useMemoMembers(tripId);
   const { data: memos = [] } = useMemos(tripId);
   const addMemo = useAddMemo(tripId);
   const updateMemo = useUpdateMemo(tripId);
@@ -169,6 +170,7 @@ export default function MemoPage() {
 
   return (
     <div className="min-h-screen flex flex-col font-sans" style={{ background: 'transparent', color: 'var(--color-ink)' }}>
+      {rosterError ? <QueryError error={rosterError} message="成員名冊載入失敗，請重新整理後再試。" /> : rosterLoading ? <p role="status" className="p-4">載入成員名冊中…</p> : null}
       <Sidebar isOpen={isSidebarOpen} onClose={() => setSidebarOpen(false)} currentPage="memo" />
 
       {/* Header */}

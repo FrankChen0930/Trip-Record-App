@@ -1,4 +1,5 @@
 'use client';
+import QueryError from '@/components/QueryError';
 
 import { useState } from 'react';
 import Sidebar from '@/components/Sidebar';
@@ -15,9 +16,9 @@ import { useGroups } from '@/features/groups/hooks/useGroups';
 
 export default function MembersPage() {
   // 伺服器資料改由 feature hooks（TanStack Query）提供
-  // 全名冊只給 PIN 登入比對用；列表顯示一律走 useVisibleMembers（p9 身分組可見性）
+  // 名冊遵守 session 成員所屬群組範圍。
   const { isLoading: loading } = useMembers();
-  const { visible: visibleMembers, isAdmin } = useVisibleMembers();
+  const { visible: visibleMembers, isAdmin, error: rosterError, isLoading: rosterLoading } = useVisibleMembers();
   const { data: groups = [] } = useGroups();
   const addMember = useAddMember();
   const deleteMember = useDeleteMember();
@@ -65,6 +66,7 @@ export default function MembersPage() {
 
   return (
     <div className="min-h-screen relative font-sans" style={{ background: 'transparent', color: 'var(--color-ink)' }}>
+      {rosterError ? <QueryError error={rosterError} message="成員名冊載入失敗，請重新整理後再試。" /> : rosterLoading ? <p role="status">載入成員名冊中…</p> : null}
       <Sidebar isOpen={isSidebarOpen} onClose={() => setSidebarOpen(false)} currentPage="members" />
 
       {/* 頂部導航 */}
@@ -88,7 +90,7 @@ export default function MembersPage() {
         <div className="relative">
           <div className="absolute left-2 top-0 bottom-0 w-[1px] bg-[var(--color-border)] z-0" />
 
-          {loading ? <MemberSkeleton /> : (
+          {rosterError ? null : loading || rosterLoading ? <MemberSkeleton /> : (
             <div className="space-y-6">
               {visibleMembers.length === 0 ? (
                 <div className="empty-state">

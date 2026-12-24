@@ -5,11 +5,11 @@ export const wishlistApi = {
   list: () =>
     supabase.from('wish_places').select('*').order('created_at', { ascending: false }),
   add: (row: Record<string, unknown>) =>
-    supabase.from('wish_places').insert([row]),
+    supabase.from('wish_places').insert([row]).select('id'),
   update: (id: string, data: Record<string, unknown>) =>
-    supabase.from('wish_places').update(data).eq('id', id),
+    supabase.from('wish_places').update(data).eq('id', id).select('id'),
   remove: (id: string) =>
-    supabase.from('wish_places').delete().eq('id', id),
+    supabase.from('wish_places').delete().eq('id', id).select('id'),
 };
 
 // 存活檢查（走自家代理，金鑰在伺服器）

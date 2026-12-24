@@ -569,7 +569,9 @@ export default function PlanPage() {
   };
 
   const handleRemoveItinerary = (id: string) => {
-    removeItinerary.mutate(id);
+    removeItinerary.mutate(id, {
+      onError: (error) => toast('刪除失敗：' + (error instanceof Error ? error.message : '未知錯誤'), 'error'),
+    });
   };
 
   const handleAddBucketItem = async (e: React.FormEvent) => {

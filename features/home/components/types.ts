@@ -17,4 +17,5 @@ export interface HomeLayoutProps {
   onEdit: (trip: Trip) => void;
   onDelete: (id: string) => void;
   onCreate: () => void;
+  canCreateTrip: boolean;
 }

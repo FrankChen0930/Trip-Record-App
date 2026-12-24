@@ -1,10 +1,12 @@
 'use client';
+import QueryError from '@/components/QueryError';
 
 import { useEffect, useState, useRef, useMemo, useSyncExternalStore } from 'react';
 import { useAppTheme } from '@/features/theme/useAppTheme';
 import { useTripPhotoCount, useTripFootprints } from '@/features/trips/hooks/useHomeTripStats';
 import { getTripStatus, localToday, pickFeaturedTrip, timeGreeting, tripTotals } from '@/features/home/tripStats';
 import { filterHomeTrips, homeAvailableGroups } from '@/features/home/tripVisibility';
+import { tripGroupSelection } from '@/features/home/tripGroupSelection';
 import { useDesktopHome } from '@/features/home/useDesktopHome';
 import { HomeSky } from '@/features/home/components/HomeSky';
 import { HomePostcard } from '@/features/home/components/HomePostcard';
@@ -19,7 +21,7 @@ import { useConfirm } from '@/components/ConfirmDialog';
 import { TripCardSkeleton } from '@/components/Skeleton';
 import type { Trip } from '@/lib/types';
 import { useTrips } from '@/features/trips/hooks/useTrips';
-import { useSaveTrip, useDeleteTrip, useUploadCover } from '@/features/trips/hooks/useTripMutations';
+import { useSaveTrip, useDeleteTrip } from '@/features/trips/hooks/useTripMutations';
 import { useGroups, useGroupMembers } from '@/features/groups/hooks/useGroups';
 import { useCurrentMember } from '@/features/members/hooks/useCurrentMember';
 
@@ -30,13 +32,13 @@ const scrollBehavior = (): ScrollBehavior => matchMedia('(prefers-reduced-motion
 
 export default function HomePage() {
   // 伺服器資料改由 feature hooks 提供
-  const { data: trips = [], isLoading: loading } = useTrips();
-  const { data: groups = [] } = useGroups();
-  const { data: groupMembers = [] } = useGroupMembers();
+  const { data: trips = [], isLoading: loading, error: tripsError } = useTrips();
+  const { data: groups = [], error: groupsError, isLoading: groupsLoading } = useGroups();
+  const { data: groupMembers = [], error: groupMembersError, isLoading: groupMembersLoading } = useGroupMembers();
   const saveTrip = useSaveTrip();
   const deleteTrip = useDeleteTrip();
-  const uploadCover = useUploadCover();
-  const isUploading = uploadCover.isPending;
+  const isUploading = saveTrip.isPending;
+  const [coverFile, setCoverFile] = useState<File | null>(null);
 
   const [isSidebarOpen, setSidebarOpen] = useState(false);
   const [isModalOpen, setModalOpen] = useState(false);
@@ -74,8 +76,7 @@ export default function HomePage() {
     return groupMembers.filter(gm => gm.member_id === myId).map(gm => gm.group_id);
   }, [myId, groupMembers]);
 
-  // 群組篩選後的旅程（p9）：admin 看全部；一般成員只看無群組（公開）或自己所屬群組的旅程；
-  // 未驗證身分者看不到旅程（去成員名冊輸入 PIN 或登入）
+  // Admin sees all; other members see their authorized groups.
   const filteredTrips = useMemo(() => filterHomeTrips(trips, { isAdmin, myId, myGroupIds }, activeGroupFilter),
     [trips, myId, isAdmin, myGroupIds, activeGroupFilter]);
 
@@ -103,28 +104,32 @@ export default function HomePage() {
   const availableGroups = useMemo(() => homeAvailableGroups(groups, { isAdmin, myId, myGroupIds }),
     [groups, myId, isAdmin, myGroupIds]);
 
-  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
+  const canCreateTrip = !groupsLoading && !groupMembersLoading && !groupsError && !groupMembersError && (isAdmin || availableGroups.length > 0);
+  const openCreateModal = () => {
+    if (!canCreateTrip) return;
+    closeModal();
+    setSelectedGroupId(tripGroupSelection(isAdmin, availableGroups.map(group => group.id), null));
+    setModalOpen(true);
+  };
+  const handleFileUpload = (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
     if (!file) return;
-    try {
-      const publicUrl = await uploadCover.mutateAsync(file);
-      setCoverUrl(publicUrl);
-      toast('封面圖已上傳', 'success');
-    } catch (error) {
-      toast('圖片上傳失敗：' + (error instanceof Error ? error.message : '未知錯誤'), 'error');
-    }
+    setCoverFile(file);
   };
 
   const handleSaveTrip = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!name || !startDate) { toast('請填寫旅程名稱與開始日期', 'warning'); return; }
+    if (!isAdmin && (!selectedGroupId || !availableGroups.some(group => group.id === selectedGroupId))) {
+      toast('請選擇你所屬的群組；如尚未加入群組，請聯絡管理員。', 'warning'); return;
+    }
     const payload = {
       name, start_date: startDate, end_date: endDate || null,
       cover_url: coverUrl || "https://images.unsplash.com/photo-1464822759023-fed622ff2c3b",
       group_id: selectedGroupId || null,
     };
     try {
-      await saveTrip.mutateAsync({ id: editingId, payload });
+      await saveTrip.mutateAsync({ id: editingId, payload, coverFile, onTripSaved: setEditingId });
       toast(editingId ? '旅程變更已儲存' : '新旅程已開啟！', 'success');
       closeModal();
     } catch (error) {
@@ -134,13 +139,13 @@ export default function HomePage() {
 
   const closeModal = () => {
     setModalOpen(false); setEditingId(null);
-    setName(''); setStartDate(''); setEndDate(''); setCoverUrl(''); setSelectedGroupId(null);
+    setName(''); setStartDate(''); setEndDate(''); setCoverUrl(''); setCoverFile(null); setSelectedGroupId(null);
   };
 
   const openEditModal = (trip: Trip) => {
     setEditingId(trip.id); setName(trip.name); setStartDate(trip.start_date);
     setEndDate(trip.end_date || ''); setCoverUrl(trip.cover_url || '');
-    setSelectedGroupId(trip.group_id || null); setModalOpen(true);
+    setSelectedGroupId(tripGroupSelection(isAdmin, availableGroups.map(group => group.id), trip.group_id || null)); setModalOpen(true);
   };
 
   const handleDeleteTrip = async (id: string) => {
@@ -177,10 +182,10 @@ export default function HomePage() {
   const emptyState = <div className="empty-state">
     <div className="empty-state-icon">🌍</div>
     <h3 className="text-lg font-bold mb-2 text-[var(--color-ink-muted)]">{!myId && !isAdmin ? '請先驗證身分' : activeGroupFilter ? '此群組還沒有旅程' : '還沒有旅程紀錄'}</h3>
-    <p className="text-sm mb-6 text-[var(--color-ink-muted)]">{!myId && !isAdmin ? '到「成員名冊」輸入你的 PIN 碼（或側欄登入）後，就會看到你的旅程' : '點擊右下角的 + 按鈕開始你的冒險！'}</p>
+    <p className="text-sm mb-6 text-[var(--color-ink-muted)]">{!myId && !isAdmin ? '請使用管理員預先指定的信箱登入後查看旅程' : '點擊右下角的 + 按鈕開始你的冒險！'}</p>
   </div>;
   const layoutProps = {
-    trips: filteredTrips, groups, featured, today, totals, controls, emptyState,
+    trips: filteredTrips, groups, featured, today, totals, controls, emptyState, canCreateTrip,
     greeting: mounted ? timeGreeting(new Date().getHours()) : '',
     photos: visibleTripIds.length === 0 ? 0 : photoCount.isPending || photoCount.isError ? '—' as const : photoCount.data,
     points: (footprints.data ?? []).map((point, index) => ({
@@ -188,7 +193,7 @@ export default function HomePage() {
     })),
     registerTrip: (id: string, node: HTMLDivElement | null) => { tripRefs.current[id] = node; },
     onEdit: openEditModal, onDelete: handleDeleteTrip,
-    onCreate: () => { closeModal(); setModalOpen(true); },
+    onCreate: openCreateModal,
   };
 
   return (
@@ -196,12 +201,16 @@ export default function HomePage() {
       <Sidebar isOpen={isSidebarOpen} onClose={() => setSidebarOpen(false)} currentPage="itinerary" />
 
       <div className="home-topbar"><button onClick={() => setSidebarOpen(true)} aria-label="開啟側欄" className="home-menu sidebar-hamburger">☰</button></div>
+      {(tripsError || groupsError || groupMembersError) && <QueryError error={tripsError || groupsError || groupMembersError} message="旅程或群組資料載入失敗，請重新整理後再試。" />}
+      {!isAdmin && !groupsError && !groupMembersError && !groupsLoading && !groupMembersLoading && availableGroups.length === 0 && <p role="status" className="p-4">你尚未加入群組，無法建立旅程。請聯絡管理員。</p>}
+      <p className="px-4 text-xs">未設群組的歷史旅程僅管理員可見。</p>
       {!mounted || loading ? <main className="home-layout" aria-label="載入旅程" aria-busy="true"><div className="grid gap-8 lg:grid-cols-3"><TripCardSkeleton /><TripCardSkeleton /><TripCardSkeleton /></div></main>
+        : (tripsError || groupsError || groupMembersError) ? null
         : theme === 'postcard' ? <HomePostcard {...layoutProps} />
         : theme === 'aurora' ? <HomeAurora {...layoutProps} />
         : <HomeSky {...layoutProps} />}
 
-      <button onClick={() => { closeModal(); setModalOpen(true); }} aria-label="建立旅程" className="fab-button bg-[var(--color-primary)] text-on-primary hover:shadow-[0_8px_40px_var(--color-shadow)]">+</button>
+      <button onClick={openCreateModal} disabled={!canCreateTrip} aria-label="建立旅程" className="fab-button bg-[var(--color-primary)] text-on-primary hover:shadow-[0_8px_40px_var(--color-shadow)]">+</button>
       <button onClick={() => window.scrollTo({ top: 0, behavior: scrollBehavior() })} aria-label="回到頂端" className={`back-to-top ${showBackToTop ? 'visible' : ''}`}>↑</button>
 
       {/* 新增/編輯 Modal */}
@@ -224,14 +233,14 @@ export default function HomePage() {
             </div>
 
             {/* 群組選擇 */}
-            {groups.length > 0 && (
+            {(isAdmin || availableGroups.length > 0) && (
               <div>
-                <label className="text-[11px] font-bold text-[var(--color-ink-muted)] tracking-normal ml-1 mb-2 block">所屬群組（可選）</label>
+                <label className="text-[11px] font-bold text-[var(--color-ink-muted)] tracking-normal ml-1 mb-2 block">所屬群組{isAdmin ? '（可選）' : '（必填）'}</label>
                 <div className="flex flex-wrap gap-2">
-                  <button type="button" onClick={() => setSelectedGroupId(null)}
+                  {isAdmin && <button type="button" onClick={() => setSelectedGroupId(null)}
                     className={`px-3 py-2 rounded-xl text-xs font-bold transition-all ${!selectedGroupId ? 'bg-[var(--color-primary)] text-on-primary shadow-md' : 'bg-[var(--color-surface-muted)] text-[var(--color-ink-muted)]'}`}
-                  >不設群組</button>
-                  {groups.map(g => (
+                  >不設群組</button>}
+                  {availableGroups.map(g => (
                     <button key={g.id} type="button" onClick={() => setSelectedGroupId(g.id)}
                       className={`px-3 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-1 ${
                         selectedGroupId === g.id ? 'text-white shadow-md' : 'bg-[var(--color-surface-muted)] text-[var(--color-ink-muted)]'
@@ -249,7 +258,8 @@ export default function HomePage() {
                 <input type="file" accept="image/*" onChange={handleFileUpload} className="hidden" id="file-upload" />
                 <label htmlFor="file-upload" className="w-full bg-[var(--color-bg-page)] border-2 border-dashed border-[var(--color-border-strong)] p-6 rounded-xl flex flex-col items-center justify-center cursor-pointer hover:bg-[var(--color-primary-soft)] hover:border-[var(--color-primary)] transition-all">
                   {isUploading ? <span className="text-xs animate-pulse font-bold text-[var(--color-primary-strong)]">UPLOADING...</span> :
-                  coverUrl ? <img src={coverUrl} className="h-24 w-full object-cover rounded-2xl" /> :
+                  coverFile ? <p className="text-xs">已選擇：{coverFile.name}（儲存旅程時上傳）</p> :
+                  coverUrl ? <img src={coverUrl} alt="旅程封面預覽" className="h-24 w-full object-cover rounded-2xl" /> :
                   <div className="text-center"><span className="text-2xl block mb-2">📷</span><span className="text-xs text-[var(--color-ink-muted)] font-bold">點擊上傳封面照片</span></div>}
                 </label>
               </div>
@@ -257,7 +267,7 @@ export default function HomePage() {
           </div>
           <div className="flex gap-4 mt-10">
             <button type="button" onClick={closeModal} className="flex-1 py-4 bg-[var(--color-surface-muted)] text-[var(--color-ink)] rounded-xl font-bold text-xs hover:bg-[var(--color-surface-hover)] transition-colors">CANCEL</button>
-            <button type="submit" className="flex-1 py-4 bg-[var(--color-primary)] text-on-primary rounded-xl font-bold text-xs shadow-lg active:scale-95 transition-all hover:bg-[var(--color-primary-strong)]">{editingId ? 'SAVE CHANGES' : 'CREATE ARCHIVE'}</button>
+            <button type="submit" disabled={isUploading || !canCreateTrip} className="flex-1 py-4 bg-[var(--color-primary)] text-on-primary rounded-xl font-bold text-xs shadow-lg active:scale-95 transition-all hover:bg-[var(--color-primary-strong)]">{editingId ? 'SAVE CHANGES' : 'CREATE ARCHIVE'}</button>
           </div>
         </form>
       </Modal>

@@ -1,4 +1,5 @@
 import { isPhotoObjectKey, thumbKeyFor, isVideoPath } from '@/features/photos/lib/keys';
+import { deletePhoto } from '@/features/photos/lib/deletePhoto';
 import { requireMember, requireTrip, authErrorResponse, AccessError } from '@/lib/serverAuth';
 import { checkOrigin } from '@/lib/apiGuard';
 import { NextRequest, NextResponse } from 'next/server';
@@ -18,18 +19,16 @@ export async function DELETE(req: NextRequest) {
     if (!photo) throw new AccessError('PHOTO_FORBIDDEN', 403);
     await requireTrip(auth, photo.trip_id);
     // No uploader column in inferred schema. Dump review must confirm before deployment.
+    let keys: string[] = [];
     if (photo.is_storage) {
       if (!isPhotoObjectKey(photo.storage_path) || !photo.storage_path.startsWith(`trips/${photo.trip_id}/`))
         throw new AccessError('INVALID_PHOTO_KEY', 400);
-      // Retain DB row on R2 error so a retry remains authorized. R2 + Postgres cannot be atomic.
-      const keys = [photo.storage_path, ...(!isVideoPath(photo.storage_path) ? [thumbKeyFor(photo.storage_path)] : [])];
-      // Prevent dangling duplicate references: leave shared objects for controlled cleanup.
-      const { data: refs, error: refsError } = await auth.client.from('trip_photos').select('id').eq('storage_path', photo.storage_path);
-      if (refsError || refs?.length !== 1) throw new AccessError('SHARED_PHOTO_KEY', 409);
-      for (const key of keys) await getR2Client().send(new DeleteObjectCommand({ Bucket: R2_BUCKET, Key: key }));
+      keys = [photo.storage_path, ...(!isVideoPath(photo.storage_path) ? [thumbKeyFor(photo.storage_path)] : [])];
     }
-    const { data: removed, error: deleteError } = await auth.client.from('trip_photos').delete().eq('id', photoId).select('id');
-    if (deleteError || removed?.length !== 1) throw new AccessError('PHOTO_DELETE_FAILED', 409);
+    // Retain DB row on R2 error so a retry remains authorized. R2 + Postgres cannot be atomic.
+    const failure = await deletePhoto(auth.client, photoId, keys,
+      key => getR2Client().send(new DeleteObjectCommand({ Bucket: R2_BUCKET, Key: key })));
+    if (failure) throw new AccessError(failure.code, failure.status);
     return NextResponse.json({ ok: true });
   } catch (error) { return authErrorResponse(error); }
 }

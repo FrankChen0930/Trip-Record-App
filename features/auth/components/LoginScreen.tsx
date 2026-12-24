@@ -117,7 +117,7 @@ export default function LoginScreen() {
         </Card>
 
         <p style={{ color: 'var(--color-ink-muted)' }} className="text-[11px] text-center mt-6 leading-relaxed">
-          首次登入若對應不到成員，會出現認領畫面<br />（選擇自己並輸入 4 位 PIN 即可完成綁定）
+          請使用管理員預先指定的信箱登入。<br />首次登入會以已驗證信箱確認成員資格；如未獲授權，請聯絡管理員。
         </p>
       </div>
     </div>

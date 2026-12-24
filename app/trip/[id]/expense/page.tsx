@@ -1,4 +1,5 @@
 'use client';
+import QueryError from '@/components/QueryError';
 import { useCurrentMember } from '@/features/members/hooks/useCurrentMember';
 
 import { useEffect, useState, useMemo, useSyncExternalStore } from 'react';
@@ -32,7 +33,7 @@ export default function TripExpensePage() {
   // 伺服器資料改由 feature hooks 提供（useExpenses 內含 Realtime 訂閱）
   const { data: tripInfo } = useTrip(tripId);
   // p9：成員名單限定為旅程所屬身分組（代墊人/分攤對象不再列出全站成員）
-  const { data: members } = useTripMembers(tripId);
+  const { data: members, error: rosterError, isLoading: rosterLoading } = useTripMembers(tripId);
   const { data: expenses = [], isLoading: loading } = useExpenses(tripId);
   const saveExpense = useSaveExpense(tripId);
   const deleteExpense = useDeleteExpense(tripId);
@@ -195,6 +196,7 @@ export default function TripExpensePage() {
 
   return (
     <div className="min-h-screen relative motion-reduce:[&_*]:transition-none" style={{ background: 'transparent', color: 'var(--color-ink)' }}>
+      {rosterError ? <QueryError error={rosterError} message="成員名冊載入失敗，請重新整理後再試。" /> : rosterLoading ? <p role="status" className="p-4">載入成員名冊中…</p> : null}
       <Sidebar isOpen={isSidebarOpen} onClose={() => setSidebarOpen(false)} currentPage="expense" />
 
       {/* 沉浸式封面背景 */}

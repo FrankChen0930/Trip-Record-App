@@ -24,7 +24,7 @@ begin
  if exists(select 1 from pg_catalog.pg_policies where schemaname='public' and policyname like 'hotfix\_%' escape '\')
  then raise exception 'HOTFIX_POLICY_COLLISION'; end if;
  if exists(select 1 from pg_catalog.pg_proc p join pg_catalog.pg_namespace n on n.oid=p.pronamespace
- where n.nspname='public' and p.proname in ('app_current_member_id','app_is_active_member','app_is_admin','app_member_group_ids','app_can_access_trip','app_can_read_member','app_list_members','app_claim_member_by_verified_email','app_admin_update_member'))
+ where n.nspname='public' and p.proname in ('app_current_member_id','app_is_active_member','app_is_admin','app_member_group_ids','app_can_access_trip','app_can_read_member','app_list_members','app_claim_member_by_verified_email','app_admin_update_member','app_photo_object_shared'))
  then raise exception 'HOTFIX_FUNCTION_COLLISION'; end if;
  for o in select c.oid,c.relname,c.relkind,c.relowner,c.relacl from pg_catalog.pg_class c join pg_catalog.pg_namespace n on n.oid=c.relnamespace
  where n.nspname='public' and c.relkind in ('r','S') loop
@@ -54,10 +54,10 @@ begin
  foreach scope in array array['',' in schema public'] loop
    foreach kind in array array['r','S','f'] loop
      objtype:=case kind when 'r' then 'tables' when 'S' then 'sequences' else 'functions' end;
-     insert into app_hotfix_1_0.acl_restore(statement) values(format('alter default privileges for role postgres%s revoke all on %s from public,anon',scope,objtype));
+     insert into app_hotfix_1_0.acl_restore(statement) values(format('alter default privileges for role postgres%s revoke all on %s from public,anon%s',scope,objtype,case when kind='S' then ',authenticated' else '' end));
      select d.defaclacl into acl from pg_catalog.pg_default_acl d where d.defaclrole=owner_id and d.defaclobjtype=kind::"char" and d.defaclnamespace=case when scope='' then 0::oid else 'public'::regnamespace::oid end;
      if scope='' then acl:=coalesce(acl,pg_catalog.acldefault(kind::"char",owner_id)); end if;
-     for a in select * from pg_catalog.aclexplode(acl) where grantee in (0,(select oid from pg_catalog.pg_roles where rolname='anon')) loop
+     for a in select * from pg_catalog.aclexplode(acl) where grantee in (0,(select oid from pg_catalog.pg_roles where rolname='anon')) or (kind='S' and grantee=(select oid from pg_catalog.pg_roles where rolname='authenticated')) loop
        insert into app_hotfix_1_0.acl_restore(statement) values(format('alter default privileges for role postgres%s grant %s on %s to %s%s',scope,a.privilege_type,objtype,case when a.grantee=0 then 'public' else quote_ident(pg_catalog.pg_get_userbyid(a.grantee)) end,case when a.is_grantable then ' with grant option' else '' end));
      end loop;
    end loop;
@@ -72,14 +72,26 @@ do $$ declare t record; cols text; begin
  execute format('revoke all (%s) on public.%I from anon,authenticated,public',cols,t.relname);
  end loop;
 end $$;
-revoke all on all sequences in schema public from anon, public;
+revoke all on all sequences in schema public from anon, authenticated, public;
+-- Only sequences owned by reviewed application columns support client inserts.
+do $$ declare s record; begin
+ for s in select distinct seq.oid::regclass as name from pg_catalog.pg_class seq
+ join pg_catalog.pg_namespace ns on ns.oid=seq.relnamespace
+ join pg_catalog.pg_depend d on d.classid='pg_catalog.pg_class'::regclass and d.objid=seq.oid and d.deptype in ('a','i')
+ join pg_catalog.pg_class t on t.oid=d.refobjid and d.refclassid='pg_catalog.pg_class'::regclass
+ join pg_catalog.pg_namespace tn on tn.oid=t.relnamespace
+ join pg_catalog.pg_attribute a on a.attrelid=t.oid and a.attnum=d.refobjsubid and not a.attisdropped
+ where seq.relkind='S' and ns.nspname='public' and tn.nspname='public'
+ and t.relname=any(array['groups','trips','trip_members','group_members','trip_itinerary','trip_accommodations','trip_photos','trip_member_ticket_status','trip_expenses','trip_bucket_list','trip_memos','trip_journals','wish_places'])
+ loop execute format('grant usage on sequence %s to authenticated',s.name); end loop;
+end $$;
 revoke execute on all functions in schema public from anon, public;
 -- Schema-scoped REVOKE alone cannot override global PUBLIC EXECUTE defaults.
 alter default privileges for role postgres revoke all on tables from anon, public;
-alter default privileges for role postgres revoke all on sequences from anon, public;
+alter default privileges for role postgres revoke all on sequences from anon, authenticated, public;
 alter default privileges for role postgres revoke execute on functions from anon, public;
 alter default privileges for role postgres in schema public revoke all on tables from anon, public;
-alter default privileges for role postgres in schema public revoke all on sequences from anon, public;
+alter default privileges for role postgres in schema public revoke all on sequences from anon, authenticated, public;
 alter default privileges for role postgres in schema public revoke execute on functions from anon, public;
 
 -- Fail closed on unreviewed owner-bypass interfaces; never silently publish a partial fix.
@@ -87,7 +99,7 @@ do $$ begin
  if exists(select 1 from pg_catalog.pg_class c join pg_catalog.pg_namespace n on n.oid=c.relnamespace
  where n.nspname='public' and c.relkind in ('v','m')) then raise exception 'HOTFIX_VIEW_REVIEW_REQUIRED'; end if;
  if exists(select 1 from pg_catalog.pg_proc p join pg_catalog.pg_namespace n on n.oid=p.pronamespace
- where n.nspname='public' and p.prosecdef and not exists(select 1 from unnest(array['public.app_current_member_id()','public.app_is_active_member()','public.app_is_admin()','public.app_member_group_ids()','public.app_can_access_trip(uuid)','public.app_can_read_member(uuid)','public.app_list_members()','public.app_claim_member_by_verified_email()','public.app_admin_update_member(uuid,text,text,uuid)']) as a(signature) where p.oid=to_regprocedure(a.signature))
+ where n.nspname='public' and p.prosecdef and not exists(select 1 from unnest(array['public.app_current_member_id()','public.app_is_active_member()','public.app_is_admin()','public.app_member_group_ids()','public.app_can_access_trip(uuid)','public.app_can_read_member(uuid)','public.app_list_members()','public.app_claim_member_by_verified_email()','public.app_admin_update_member(uuid,text,text,uuid)','public.app_photo_object_shared(uuid)']) as a(signature) where p.oid=to_regprocedure(a.signature))
  and has_function_privilege('authenticated',p.oid,'EXECUTE')) then raise exception 'HOTFIX_RPC_REVIEW_REQUIRED'; end if;
 end $$;
 
@@ -129,21 +141,56 @@ language sql stable security definer set search_path = '' as $$
 $$;
 create or replace function public.app_claim_member_by_verified_email() returns text
 language plpgsql security definer set search_path = '' as $$
-declare verified_email text; confirmed timestamptz; candidate uuid; n bigint;
+declare verified_email text; candidate uuid; n bigint;
 begin
  if auth.uid() is null then return 'AUTH_REQUIRED'; end if;
  -- Serialize claims, including duplicate/parallel attempts. No data rewrite.
  lock table public.trip_members in share row exclusive mode;
  if exists(select 1 from public.trip_members m where m.user_id=auth.uid()) then return 'ALREADY_BOUND'; end if;
- select u.email,u.email_confirmed_at into verified_email,confirmed from auth.users u where u.id=auth.uid();
- if verified_email is null or confirmed is null then return 'EMAIL_UNVERIFIED'; end if;
+ -- Trust only the Google provider identity, never user metadata or auto-confirmed email signup.
+ select lower(btrim(i.identity_data->>'email')) into verified_email
+ from auth.identities i where i.user_id=auth.uid() and i.provider='google'
+ and (i.identity_data->>'email_verified')::boolean is true
+ and nullif(btrim(i.identity_data->>'email'),'') is not null;
+ if verified_email is null then return 'EMAIL_UNVERIFIED'; end if;
  select count(*),(array_agg(m.id))[1] into n,candidate from public.trip_members m
- where lower(m.email)=lower(verified_email);
+ where lower(btrim(m.email))=verified_email;
  if n=0 then return 'EMAIL_MISMATCH'; end if;
  if n<>1 then return 'EMAIL_AMBIGUOUS'; end if;
  if exists(select 1 from public.trip_members m where m.id=candidate and m.user_id is not null) then return 'MEMBER_BOUND'; end if;
  update public.trip_members set user_id=auth.uid() where id=candidate and user_id is null;
  return 'CLAIMED';
+end $$;
+-- Boolean-only global reference check, authorized using the requested photo's trip.
+-- Conservative retention: original/thumbnail alias collisions never trigger object deletion.
+create or replace function public.app_photo_object_shared(p_photo uuid) returns boolean
+language plpgsql stable security definer set search_path = '' as $$
+declare photo public.trip_photos%rowtype; shared boolean;
+begin
+ select * into photo from public.trip_photos where id=p_photo;
+ if not found or not public.app_can_access_trip(photo.trip_id) then
+   raise exception 'PHOTO_FORBIDDEN' using errcode='42501';
+ end if;
+ if photo.storage_path is null then return false; end if;
+ with references_expanded as (
+   select p.id,p.storage_path as key from public.trip_photos p where p.storage_path is not null
+   union all
+   select p.id,regexp_replace(p.storage_path,'\.[^/.]+$','') || '_thumb.webp'
+   from public.trip_photos p where p.storage_path is not null and p.storage_path !~* '\.(mp4|mov)$'
+   union all
+   -- objectReferenceKeys(thumbnail) aliases original extensions, including video and mixed case.
+   select p.id,left(p.storage_path,length(p.storage_path)-length('_thumb.webp')) || '.' || e.ext
+   from public.trip_photos p cross join unnest(array['webp','jpg','jpeg','png','gif','mp4','mov']) e(ext)
+   where p.storage_path ~* '_thumb\.webp$'
+ ), keys as (
+   -- Compare extension case variants like objectReferenceKeys; path/base remain case sensitive.
+   select id,regexp_replace(key,'\.[^/.]+$','') as base,lower(substring(key from '\.[^/.]+$')) as ext,key
+   from references_expanded
+ )
+ select exists(select 1 from keys mine join keys other on other.id<>p_photo
+   and (mine.key=other.key or (mine.base=other.base and mine.ext=other.ext))
+   where mine.id=p_photo) into shared;
+ return shared;
 end $$;
 -- Sensitive updates use this admin-only RPC. Email prep may also be done by owner SQL.
 create or replace function public.app_admin_update_member(member uuid, new_email text, new_role text, new_user_id uuid)
@@ -310,4 +357,7 @@ grant execute on function public.app_claim_member_by_verified_email() to authent
 alter function public.app_admin_update_member(uuid,text,text,uuid) owner to postgres;
 revoke all on function public.app_admin_update_member(uuid,text,text,uuid) from public,anon;
 grant execute on function public.app_admin_update_member(uuid,text,text,uuid) to authenticated;
+alter function public.app_photo_object_shared(uuid) owner to postgres;
+revoke all on function public.app_photo_object_shared(uuid) from public,anon;
+grant execute on function public.app_photo_object_shared(uuid) to authenticated;
 commit;

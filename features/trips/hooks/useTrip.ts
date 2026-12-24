@@ -1,3 +1,4 @@
+import { queryError } from '@/lib/queryError';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { tripsApi } from '../api';
 import type { Trip } from '@/lib/types';
@@ -11,8 +12,8 @@ export function useTrip(tripId: string | undefined) {
     // 從首頁進入時先用既有清單補齊封面，避免路由快照只拍到空白圖片；仍照常重新查詢。
     placeholderData: () => queryClient.getQueryData<Trip[]>(['trips'])?.find(trip => trip.id === tripId),
     queryFn: async (): Promise<Trip | null> => {
-      const { data, error } = await tripsApi.get(tripId as string);
-      if (error) throw error;
+      const { data, error, status } = await tripsApi.get(tripId as string);
+      if (error) throw queryError(error, status);
       return data;
     },
   });

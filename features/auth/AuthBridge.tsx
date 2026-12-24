@@ -8,13 +8,14 @@ import { authApi } from './api';
 import { supabase } from '@/lib/supabase/client';
 import { useSessionStore } from '@/stores/session';
 import type { Member } from '@/lib/types';
+import { authorizationFailure } from './authorizationFailure';
 import LoginScreen from './components/LoginScreen';
 
 export function AuthBridge({ children }: { children: React.ReactNode }) {
   const { session, loading } = useSession();
   const pathname = usePathname();
   const queryClient = useQueryClient();
-  const [result, setResult] = useState<{ user: string; member: Member | null; failed: boolean } | null>(null);
+  const [result, setResult] = useState<{ user: string; member: Member | null; failure: 'maintenance' | 'failed' | null } | null>(null);
   const [retry, setRetry] = useState(0);
   const userId = session?.user.id;
   const currentMember = useSessionStore(state => state.member);
@@ -28,17 +29,17 @@ export function AuthBridge({ children }: { children: React.ReactNode }) {
       try {
         const claim = await authApi.claimVerifiedEmail();
         // Pre-RLS deployment: missing RPC is allowed ONLY for existing user_id bindings.
-        if (claim.error && claim.error.code !== 'PGRST202') throw claim.error;
-        const { data, error } = await supabase.from('trip_members')
+        if (claim.error && claim.error.code !== 'PGRST202') throw { ...claim.error, status: claim.status };
+        const { data, error, status } = await supabase.from('trip_members')
           .select('id,nickname,real_name,role,user_id,created_at').eq('user_id', userId).limit(2);
-        if (error) throw error;
+        if (error) throw { ...error, status };
         const member = data?.length === 1 ? data[0] as Member : null;
         if (!cancelled) {
           useSessionStore.getState().setMember(member);
-          setResult({ user: userId, member, failed: false });
+          setResult({ user: userId, member, failure: null });
         }
-      } catch {
-        if (!cancelled) setResult({ user: userId, member: null, failed: true });
+      } catch (error) {
+        if (!cancelled) setResult({ user: userId, member: null, failure: authorizationFailure(error) });
       }
     })();
     return () => { cancelled = true; };
@@ -49,8 +50,8 @@ export function AuthBridge({ children }: { children: React.ReactNode }) {
   if (!session) return <LoginScreen />;
   if (!result || result.user !== userId) return <p role="status" className="p-8">確認成員資格中…</p>;
   if (!result.member) return <div className="min-h-screen flex flex-col items-center justify-center gap-4 p-8" role="alert">
-    <h1 className="text-xl font-bold">{result.failed ? '授權確認失敗' : '尚未獲得授權'}</h1>
-    <p>{result.failed ? '請重試，或聯絡管理員。' : '請聯絡管理員，確認預先指定的登入信箱。'}</p>
+    <h1 className="text-xl font-bold">{result.failure === 'maintenance' ? '服務維護中，請稍後再試' : result.failure ? '授權確認失敗' : '尚未獲得授權'}</h1>
+    <p>{result.failure === 'maintenance' ? '服務恢復後，請按重試或重新整理。' : result.failure ? '請重試，或聯絡管理員。' : '請聯絡管理員，確認預先指定的登入信箱。'}</p>
     <button onClick={() => { setResult(null); setRetry(n => n + 1); }}>重試</button>
     <button onClick={() => void authApi.signOut()}>登出</button>
   </div>;

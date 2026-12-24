@@ -1,4 +1,5 @@
 'use client';
+import QueryError from '@/components/QueryError';
 
 import { useEffect, useState, useRef, useMemo } from 'react';
 import { useParams } from 'next/navigation';
@@ -35,7 +36,7 @@ export default function TripMasterPage() {
   // 伺服器資料改由 feature hooks 提供（useItinerary 內含 Realtime 訂閱）
   const { data: tripInfo } = useTrip(tripId);
   // p9：票券名單限定為旅程所屬身分組的成員
-  const { data: members } = useTripMembers(tripId);
+  const { data: members, error: rosterError, isLoading: rosterLoading } = useTripMembers(tripId);
   const { data: itineraryBundle, isLoading: loading, refetch: refetchItinerary } = useItinerary(tripId);
   const data = useMemo(() => itineraryBundle?.items ?? [], [itineraryBundle]);
   const accommodations = itineraryBundle?.accommodations ?? [];
@@ -185,6 +186,7 @@ export default function TripMasterPage() {
 
   return (
     <div className="min-h-screen relative font-sans overflow-x-clip" style={{ background: 'transparent', color: 'var(--color-ink)' }}>
+      {rosterError ? <QueryError error={rosterError} message="成員名冊載入失敗，請重新整理後再試。" /> : rosterLoading ? <p role="status" className="p-4">載入成員名冊中…</p> : null}
       <Sidebar isOpen={isSidebarOpen} onClose={() => setSidebarOpen(false)} currentPage="itinerary" />
 
       <div className="absolute top-4 left-4 z-[100]">

@@ -5,7 +5,7 @@ import { bootstrap } from './bootstrap.mjs';
 const id = n => `00000000-0000-4000-8000-${String(n).padStart(12,'0')}`;
 const tables = ['groups','trips','trip_members','group_members','trip_itinerary','trip_accommodations','trip_photos','trip_member_ticket_status','trip_expenses','trip_bucket_list','trip_memos','trip_journals','wish_places'];
 const children = tables.slice(4).filter(t=>t!=='wish_places');
-let db, forward, rollback;
+let db, forward, rollback, storage;
 const rows = async (sql, args=[]) => (await db.query(sql,args)).rows;
 const denied = async (sql,args=[]) => assert.rejects(db.query(sql,args),e=>e.code==='42501');
 async function as(role,user,fn) {
@@ -17,7 +17,16 @@ before(async()=>{
   db=await bootstrap();
   forward=await readFile(new URL('../../supabase/hotfix/20261225000100_hotfix_rls.sql',import.meta.url),'utf8');
   rollback=await readFile(new URL('../../supabase/hotfix/20261225000100_hotfix_rls.rollback.sql',import.meta.url),'utf8');
-  await db.exec(`create or replace function auth.uid() returns uuid language sql stable as $$ select (current_setting('request.jwt.claims',true)::jsonb->>'sub')::uuid $$;
+  storage=await readFile(new URL('../../supabase/hotfix/storage_policies_draft.sql',import.meta.url),'utf8');
+  await db.exec(`create schema storage; create table storage.objects(name text primary key,bucket_id text,owner uuid);
+    alter table storage.objects enable row level security;
+    grant usage on schema storage to anon,authenticated; grant all on storage.objects to anon,authenticated;
+    create policy legacy_storage on storage.objects for all to public using(true) with check(true);
+    create table auth.identities(user_id uuid,provider text,identity_data jsonb);
+    create sequence public.legacy_sequence; grant all on sequence public.legacy_sequence to authenticated;
+    create sequence public.itinerary_owned_sequence owned by public.trip_itinerary.day;
+    grant all on sequence public.itinerary_owned_sequence to authenticated;
+    create or replace function auth.uid() returns uuid language sql stable as $$ select (current_setting('request.jwt.claims',true)::jsonb->>'sub')::uuid $$;
     insert into auth.users(id,email,email_confirmed_at) values('${id(999)}','unbound@example.test',now());
     grant usage on schema public,auth to anon,authenticated;
     grant execute on function auth.uid() to anon,authenticated;
@@ -119,12 +128,15 @@ test('wish_places scoped by found_by, legacy null owner admin only',async()=>{
 test('verified exact email only: unverified, mismatch, wildcard, member bound, duplicate, already bound',async()=>{
   for(const [n,email,confirmed] of [[3,'SHARED@example.test',false],[4,'absent@example.test',true],[5,'alpha@example.test',true],[6,'%@example.test',true]])
     await db.query('insert into auth.users(id,email,email_confirmed_at) values($1,$2,$3)',[id(n),email,confirmed?'2026-12-24':null]);
+  for(const [n,email,verified] of [[3,'SHARED@example.test',false],[4,'absent@example.test',true],[5,'alpha@example.test',true],[6,'%@example.test',true]])
+    await db.query("insert into auth.identities values($1,'google',$2)",[id(n),JSON.stringify({email,email_verified:verified})]);
   await db.query(`update auth.users set raw_user_meta_data='{"email_verified":true}'::jsonb,raw_app_meta_data='{"provider":"google"}'::jsonb where id=$1`,[id(3)]);
   const claim=async n=>as('authenticated',n,async()=> (await rows('select app_claim_member_by_verified_email() as reason'))[0].reason);
   assert.equal(await claim(3),'EMAIL_UNVERIFIED');assert.equal(await claim(4),'EMAIL_MISMATCH');assert.equal(await claim(5),'MEMBER_BOUND');assert.equal(await claim(6),'EMAIL_MISMATCH');
   await db.exec('drop index trip_members_email_unique');
   await db.query("insert into trip_members(email) values('shared@example.test')");
   await db.query('update auth.users set email_confirmed_at=now() where id=$1',[id(3)]);
+  await db.query(`update auth.identities set identity_data=identity_data || '{"email_verified":true}' where user_id=$1`,[id(3)]);
   assert.equal(await claim(3),'EMAIL_AMBIGUOUS');
   await db.exec(`delete from trip_members where nickname is null; create unique index trip_members_email_unique on trip_members(lower(email)) where email is not null;`);
   assert.equal(await claim(3),'CLAIMED');assert.equal(await claim(3),'ALREADY_BOUND');
@@ -154,7 +166,7 @@ test('postcheck/preflight execute; rerun is idempotent; rollback restores access
 
 test('helper ownership, volatility and search_path; TRUNCATE and future anon grants denied',async()=>{
   const helpers=await rows("select p.proname,p.prosecdef,p.provolatile,p.proconfig,r.rolname from pg_proc p join pg_namespace n on n.oid=p.pronamespace join pg_roles r on r.oid=p.proowner where n.nspname='public' and p.proname like 'app_%'");
-  assert.equal(helpers.length,9);
+  assert.equal(helpers.length,10);
   for(const h of helpers) {
     assert.equal(h.prosecdef,true);assert.equal(h.rolname,'postgres');assert.ok(h.proconfig.includes('search_path=""'));
     if(!['app_claim_member_by_verified_email','app_admin_update_member'].includes(h.proname)) assert.equal(h.provolatile,'s');
@@ -170,4 +182,107 @@ test('unknown owner-bypass views/RPCs stop the entire migration instead of silen
   await db.exec('create function public.app_unknown_bypass() returns int language sql security definer as $$select 1$$; grant execute on function public.app_unknown_bypass() to authenticated;');
   await assert.rejects(db.exec(forward),/HOTFIX_RPC_REVIEW_REQUIRED/);await db.exec('rollback; drop function public.app_unknown_bypass();');
   await as('anon',null,()=>denied('select id from trips'));
+});
+
+
+test('R3-3 confirmed email signup and unverified Google cannot claim; verified identities serialize one binding',async()=>{
+  for(const n of [701,702,703,704]) await db.query('insert into auth.users(id,email,email_confirmed_at,raw_user_meta_data) values($1,$2,now(),$3)',[id(n),'r3@example.test',{email_verified:true}]);
+  await db.query("insert into trip_members(id,email) values($1,'R3@example.test')",[id(705)]);
+  const claim=n=>as('authenticated',n,async()=>(await rows('select app_claim_member_by_verified_email() reason'))[0].reason);
+  assert.equal(await claim(701),'EMAIL_UNVERIFIED');
+  await db.query("insert into auth.identities values($1,'google',$2)",[id(702),{email:'r3@example.test',email_verified:false}]);
+  assert.equal(await claim(702),'EMAIL_UNVERIFIED');
+  await db.query("update trip_members set email=' R3@example.test ' where id=$1",[id(705)]);
+  for(const n of [703,704]) await db.query("insert into auth.identities values($1,'google',$2)",[id(n),{email:'r3@example.test',email_verified:true}]);
+  await db.query("update auth.users set email='unrelated@example.test',email_confirmed_at=null,raw_user_meta_data='{\"email_verified\":false}' where id=$1",[id(703)]);
+  assert.equal(await claim(703),'CLAIMED');
+  assert.equal(await claim(704),'MEMBER_BOUND');
+  assert.equal(await claim(703),'ALREADY_BOUND');
+  assert.equal((await rows('select user_id from trip_members where id=$1',[id(705)]))[0].user_id,id(703));
+});
+
+test('R3-5 legacy sequence UPDATE revoked; only column-owned application sequences receive USAGE',async()=>{
+  await as('authenticated',999,async()=>{
+    await denied("select setval('public.legacy_sequence',900000)");
+    await denied("select nextval('public.legacy_sequence')");
+    await denied("select setval('public.itinerary_owned_sequence',900000)");
+    assert.equal(Number((await rows("select nextval('public.itinerary_owned_sequence') n"))[0].n),1);
+  });
+});
+
+test('R3-6 global references include hidden cross-trip originals and thumbnail aliases without exposing rows',async()=>{
+  const key=`trips/${id(40)}/day1/r3.JPG`;
+  await db.query('insert into trip_photos(id,trip_id,is_storage,storage_path) values($1,$2,true,$3)',[id(710),id(40),key]);
+  const shared=()=>as('authenticated',2,async()=>(await rows('select app_photo_object_shared($1) shared',[id(710)]))[0].shared);
+  assert.equal(await shared(),false);
+  for(const alias of [key,`trips/${id(40)}/day1/r3_thumb.webp`,`trips/${id(40)}/day1/r3.png`,`trips/${id(40)}/day1/r3.JpG`]) {
+    await db.query('insert into trip_photos(id,trip_id,is_storage,storage_path) values($1,$2,true,$3)',[id(711),id(41),alias]);
+    assert.equal(await shared(),true,alias);
+    await as('authenticated',2,async()=>assert.equal((await rows('select id from trip_photos where id=$1',[id(711)])).length,0));
+    await as('authenticated',2,()=>denied('select app_photo_object_shared($1)',[id(711)]));
+    await db.query('delete from trip_photos where id=$1',[id(711)]);
+  }
+  // A row directly referencing a thumbnail also aliases every historical original extension.
+  await db.query('update trip_photos set storage_path=$1 where id=$2',[`trips/${id(40)}/day1/r3_thumb.webp`,id(710)]);
+  for(const alias of [`trips/${id(40)}/day1/r3.Mp4`,`trips/${id(40)}/day1/r3.MoV`]) {
+    await db.query('insert into trip_photos(id,trip_id,is_storage,storage_path) values($1,$2,false,$3)',[id(711),id(41),alias]);
+    assert.equal(await shared(),true,alias);
+    await db.query('delete from trip_photos where id=$1',[id(711)]);
+  }
+  await as('authenticated',999,()=>denied('select app_photo_object_shared($1)',[id(710)]));
+  await db.query('delete from trip_photos where id=$1',[id(710)]);
+});
+
+test('R3-2 covers require trip access, owner for destructive writes; legacy admin only and old/new UPDATE guarded',async()=>{
+  await db.exec(storage);
+  const a=`covers/${id(40)}/a.jpg`, b=`covers/${id(41)}/b.jpg`, legacy='covers/old.jpg';
+  await db.query("insert into storage.objects values($1,'trip-covers',$2),($3,'trip-covers',$4),($5,'trip-covers',$2)",[a,id(2),b,id(2),legacy]);
+  await as('authenticated',2,async()=>{
+    await denied("insert into storage.objects values($1,'trip-covers',$2)",[`covers/${id(41)}/bad.jpg`,id(2)]);
+    await denied("insert into storage.objects values('covers/not-uuid/file.jpg','trip-covers',auth.uid())");
+    await rows("insert into storage.objects values($1,'trip-covers',auth.uid())",[`covers/${id(40)}/new.jpg`]);
+    assert.equal((await rows('delete from storage.objects where name=$1 returning name',[b])).length,0);
+    assert.equal((await rows('delete from storage.objects where name=$1 returning name',[legacy])).length,0);
+    assert.equal((await rows('update storage.objects set name=name where name=$1 returning name',[b])).length,0);
+    await denied('update storage.objects set name=$1 where name=$2',[`covers/${id(41)}/moved.jpg`,a]);
+    assert.equal((await rows('update storage.objects set name=name where name=$1 returning name',[a])).length,1);
+  });
+  await as('anon',null,async()=>{
+    await denied("insert into storage.objects values($1,'trip-covers',$2)",[`covers/${id(40)}/anon.jpg`,id(2)]);
+    assert.equal((await rows('delete from storage.objects where name=$1 returning name',[a])).length,0);
+  });
+  await db.query('update storage.objects set owner=$1 where name=$2',[id(1),a]);
+  await as('authenticated',2,async()=>assert.equal((await rows('delete from storage.objects where name=$1 returning name',[a])).length,0));
+  await as('authenticated',1,async()=>assert.equal((await rows('delete from storage.objects where name=$1 returning name',[legacy])).length,1));
+});
+
+test('R3-1 forward then storage then rollback succeeds atomically and forward reapplies without CASCADE',async()=>{
+  await db.exec(forward); await db.exec(storage);
+  try { await db.exec(rollback); } catch(e) { await db.exec('rollback'); throw e; }
+  assert.doesNotMatch(rollback,/drop\s+[^;]*\bcascade\b/i);
+  await as('authenticated',999,()=>rows("select setval('public.legacy_sequence',900000)"));
+  assert.equal((await rows("select count(*)::int n from pg_policies where schemaname='storage' and policyname like 'hotfix_cover_%'"))[0].n,0);
+  await db.exec(forward); await db.exec(storage);
+  await as('anon',null,()=>denied('select id from trips'));
+});
+
+
+test('R3-4 postcheck inventories publication replica identity and flags membership tables without altering it',async()=>{
+  await db.exec('create publication supabase_realtime for table public.trip_members,public.groups,public.group_members,public.trip_itinerary;');
+  const inventory=()=>rows("select tablename from pg_publication_tables where pubname='supabase_realtime' order by tablename");
+  const before=await inventory();
+  const sql=await readFile(new URL('../../supabase/hotfix/postcheck_readonly.sql',import.meta.url),'utf8');
+  const results=await db.exec(sql);
+  const report=results.find(r=>r.rows?.some(row=>'recommend_owner_removal' in row));
+  assert.ok(report,'publication inventory must be present');
+  assert.deepEqual(report.rows.filter(r=>r.recommend_owner_removal).map(r=>r.tablename).sort(),['group_members','groups','trip_members']);
+  assert.ok(report.rows.every(r=>r.replica_identity==='d'));
+  for(const field of ['table_name','column_name','sequence_name','function_name']) {
+    const reports=results.filter(r=>r.rows?.some(row=>field in row));
+    assert.ok(reports.length,field);
+    for(const role of ['anon','authenticated','PUBLIC']) assert.ok(reports.some(r=>r.rows.some(row=>row.role===role)),`${field}: ${role}`);
+  }
+  await db.exec(forward);
+  assert.deepEqual(await inventory(),before);
+  await db.exec('drop publication supabase_realtime;');
 });

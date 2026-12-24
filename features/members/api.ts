@@ -13,5 +13,5 @@ export const membersApi = {
     supabase.from('trip_members').insert([payload]).select('id,nickname,real_name,role,user_id,created_at').single(),
 
   remove: (id: string) =>
-    supabase.from('trip_members').delete().eq('id', id),
+    supabase.from('trip_members').delete().eq('id', id).select('id'),
 };

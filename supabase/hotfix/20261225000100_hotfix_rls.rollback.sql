@@ -6,6 +6,20 @@
 -- Restores captured pre-hotfix ACLs, including column/default/function/sequence grants.
 -- Requires private app_hotfix_1_0.acl_restore from the first forward application.
 begin;
+-- Owner MUST disable the Data API before restoring unrestricted grants.
+do $$ begin
+ if to_regclass('storage.objects') is not null then
+  execute 'drop policy if exists hotfix_cover_insert on storage.objects';
+  execute 'drop policy if exists hotfix_cover_update on storage.objects';
+  execute 'drop policy if exists hotfix_cover_delete on storage.objects';
+  execute 'drop policy if exists hotfix_cover_guard_authenticated_insert on storage.objects';
+  execute 'drop policy if exists hotfix_cover_guard_authenticated_update on storage.objects';
+  execute 'drop policy if exists hotfix_cover_guard_authenticated_delete on storage.objects';
+  execute 'drop policy if exists hotfix_cover_guard_anon_insert on storage.objects';
+  execute 'drop policy if exists hotfix_cover_guard_anon_update on storage.objects';
+  execute 'drop policy if exists hotfix_cover_guard_anon_delete on storage.objects';
+ end if;
+end $$;
 drop policy if exists hotfix_allow_all on public.groups;
 drop policy if exists hotfix_guard_all on public.groups;
 drop policy if exists hotfix_allow_select on public.groups;
@@ -153,6 +167,7 @@ drop function if exists public.app_admin_update_member(uuid,text,text,uuid);
 drop function if exists public.app_claim_member_by_verified_email();
 drop function if exists public.app_list_members();
 drop function if exists public.app_can_read_member(uuid);
+drop function if exists public.app_photo_object_shared(uuid);
 drop function if exists public.app_can_access_trip(uuid);
 drop function if exists public.app_member_group_ids();
 drop function if exists public.app_is_admin();
@@ -161,5 +176,6 @@ drop function if exists public.app_current_member_id();
 do $$ declare r record; begin
  for r in select statement from app_hotfix_1_0.acl_restore order by position loop execute r.statement; end loop;
 end $$;
-drop schema app_hotfix_1_0 cascade;
+drop table app_hotfix_1_0.acl_restore;
+drop schema app_hotfix_1_0;
 commit;
