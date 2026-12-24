@@ -14,12 +14,12 @@ function deferred<T = void>() {
 function load(path: string, dependencies: Record<string, unknown> = {}) {
   const source = ts.transpileModule(readFileSync(path, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX } }).outputText;
   const exports: Record<string, (...args: unknown[]) => unknown> = {};
-  new Function('require', 'exports', source)((name: string) => {
+  new Function('require', 'exports', 'process', source)((name: string) => {
     if (name.includes('sessionBoundary')) return boundary;
     if (name === '@/lib/mutationResult') return { requireMutationRows };
     if (name in dependencies) return dependencies[name];
     throw new Error(`Unexpected dependency ${name}`);
-  }, exports);
+  }, exports, { env: { NEXT_PUBLIC_FEATURE_TRAVEL_BOOKINGS: '1' } });
   return exports;
 }
 type Options = { mutationFn: (vars: unknown) => Promise<unknown>; onMutate: (vars: unknown) => Promise<unknown> };
@@ -268,4 +268,57 @@ test('Phase 1 management roster cannot issue its next read after switching accou
   const pending = queries[0].queryFn();
   identity('SIGNED_IN', 'demo-b'); members.resolve([]);
   await assert.rejects(pending, boundary.SessionChangedError); assert.equal(groups, 0);
+});
+
+test('travel save stops member linking and completion after account switch', async () => {
+  identity('SIGNED_IN', 'demo-a');
+  const created = deferred<{ id: string }>();
+  let links = 0, completed = 0;
+  const loaded = hooks('features/travel/hooks.ts', {}, {
+    './api': { travelEnabled: true },
+    '@/features/members/hooks/useCurrentMember': { useCurrentMember: () => ({ myId: 'demo-member' }) },
+    '@/lib/realtimeConfig': {},
+  });
+  const options = loaded.useTravelSave(async (_input: unknown, operation: boundary.SessionOperation) => {
+    const row = await operation.run(() => created.promise);
+    operation.assert(); links++;
+    operation.assert(); completed++;
+    return row;
+  }) as Options;
+  const pending = options.mutationFn('demo-booking');
+  identity('SIGNED_IN', 'demo-b');
+  created.resolve({ id: 'demo-booking' });
+  await assert.rejects(pending, boundary.isSessionChangedError);
+  assert.equal(links, 0);
+  assert.equal(completed, 0);
+});
+
+test('travel API mutations abort stale responses and reject follow-up writes', async () => {
+  for (const method of ['create', 'update', 'addMembers']) {
+    identity('SIGNED_IN', 'demo-a');
+    const response = deferred();
+    let requests = 0;
+    let signal: AbortSignal | undefined;
+    const builder = {
+      insert: () => builder, update: () => builder, upsert: () => builder,
+      select: () => builder, single: () => builder, eq: () => builder,
+      abortSignal: (value: AbortSignal) => { signal = value; return builder; },
+      then: (resolve: (value: unknown) => void) => response.promise.then(resolve),
+    };
+    const api = load('features/travel/api.ts', {
+      '@/lib/supabase/client': { supabase: { from: () => { requests++; return builder; } } },
+    });
+    const travel = api.travelApi as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>;
+    const operation = boundary.captureSessionOperation();
+    const args = method === 'create' ? ['flight_segments', {}, operation]
+      : method === 'update' ? ['flight_segments', 'demo-booking', 1, {}, operation]
+      : ['flight', 'demo-booking', ['demo-member'], operation];
+    const pending = travel[method](...args);
+    identity('SIGNED_IN', 'demo-b');
+    response.resolve({ data: method === 'update' ? [{ id: 'demo-booking' }] : { id: 'demo-booking' }, error: null });
+    await assert.rejects(pending, boundary.isSessionChangedError);
+    assert.equal(signal?.aborted, true);
+    await assert.rejects(travel[method](...args), boundary.isSessionChangedError);
+    assert.equal(requests, 1);
+  }
 });

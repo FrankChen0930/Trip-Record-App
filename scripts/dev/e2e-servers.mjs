@@ -3,6 +3,7 @@ export const e2eServers = [
   { name: 'default', purpose: 'e2e', portKey: 'port', portEnv: 'TRIP_E2E_PORT', flags: {}, testMatch: undefined, device: 'Desktop Chrome' },
   { name: 'phase1-management', purpose: 'e2e-phase1', portKey: 'phase1Port', portEnv: 'TRIP_E2E_PHASE1_PORT', flags: { NEXT_PUBLIC_FEATURE_PHASE1_MEMBERSHIP: '1' }, testMatch: /phase1-management/, device: 'Desktop Chrome' },
   { name: 'currency-mobile', purpose: 'e2e-currency', portKey: 'currencyPort', portEnv: 'TRIP_E2E_CURRENCY_PORT', flags: { NEXT_PUBLIC_FEATURE_MULTI_CURRENCY: '1' }, testMatch: /multi-currency\.spec\.ts/, device: 'iPhone 14' },
+  { name: 'travel-mobile', purpose: 'e2e-travel', portKey: 'travelPort', portEnv: 'TRIP_E2E_TRAVEL_PORT', flags: { NEXT_PUBLIC_FEATURE_TRAVEL_BOOKINGS: '1' }, testMatch: /travel\.spec\.ts/, device: 'iPhone 14' },
 ];
 export const isolationPurposes = ['command', ...e2eServers.map(server => server.purpose)];
 export const defaultFeatureFlags = Object.fromEntries(e2eServers.flatMap(server => Object.keys(server.flags).map(flag => [flag, '0'])));

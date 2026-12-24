@@ -768,6 +768,11 @@ body {
 }
 
 /* 規劃頁縮放把手：保留細線，互動時顯示品牌色握柄。 */
+/* Keep scroll/focus targets clear of the frozen day header and time column.
+   Inner card text is also a scroll target for touch and browser automation. */
+.plan-board-scroll { scroll-padding: 80px 8px 8px 88px; }
+.plan-board-scroll [role="button"],
+.plan-board-scroll h4 span { scroll-margin: 80px 8px 8px 88px; }
 .plan-panels { --plan-map-width: 66.666667%; --plan-bucket-width: 256px; --plan-map-height: 38vh; }
 .plan-map-panel { height: var(--plan-map-height); flex-shrink: 0; }
 .plan-resize-handle {

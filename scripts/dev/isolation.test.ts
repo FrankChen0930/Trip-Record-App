@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, mkdirSync, writeFileSync, rmSync, readdirSync,
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { assertNoEnvFiles, prepareWorkspace, removeIdleWorkspace } from './isolated-workspace.mjs';
+import { assertNoEnvFiles, prepareWorkspace, removeIdleWorkspace, workspaceDirectory } from './isolated-workspace.mjs';
 import { isolatedEnv } from './with-isolated-env.mjs';
 
 const envFiles = ['.env', '.env.local', '.env.development', '.env.development.local', '.env.production', '.env.production.local', '.env.test', '.env.test.local'];
@@ -134,6 +134,32 @@ test('phase1 e2e snapshot has its own bounded namespace and lock', () => {
   } finally {
     off?.release(); on?.release();
     removeIdleWorkspace(root, 'e2e'); removeIdleWorkspace(root, 'e2e-phase1');
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('travel E2E snapshot has an independent lock and cleanup cannot remove the flag-off snapshot', () => {
+  const root = fixture();
+  let legacy;
+  let travel;
+  try {
+    legacy = prepareWorkspace(root, { purpose: 'e2e' });
+    travel = prepareWorkspace(root, { purpose: 'e2e-travel' });
+    assert.notEqual(legacy.directory, travel.directory);
+    assertNoEnvFiles(legacy.directory);
+    assertNoEnvFiles(travel.directory);
+    assert.throws(() => prepareWorkspace(root, { purpose: 'e2e-travel' }), /already in use/);
+    assert.throws(() => workspaceDirectory(root, 'e2e-arbitrary'), /Invalid isolation purpose/);
+    travel.release();
+    removeIdleWorkspace(root, 'e2e-travel');
+    assert.ok(!existsSync(travel.directory));
+    assert.ok(existsSync(legacy.directory));
+    assert.throws(() => removeIdleWorkspace(root, 'e2e'), /already in use/);
+  } finally {
+    travel?.release();
+    legacy?.release();
+    if (travel) rmSync(travel.directory, { recursive: true, force: true });
+    if (legacy) rmSync(legacy.directory, { recursive: true, force: true });
     rmSync(root, { recursive: true, force: true });
   }
 });

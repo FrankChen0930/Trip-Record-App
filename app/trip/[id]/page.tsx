@@ -2,6 +2,8 @@
 
 import { confirmInSession, isSessionChangedError } from '@/features/auth/sessionBoundary';
 import QueryError from '@/components/QueryError';
+import { travelEnabled } from '@/features/travel/api';
+import { TodayCard } from '@/features/travel/TodayCard';
 
 import { useEffect, useState, useRef, useMemo } from 'react';
 import { useParams } from 'next/navigation';
@@ -200,6 +202,7 @@ export default function TripMasterPage() {
       </div>
 
       <TripHero trip={tripInfo} group={groups.find(group => group.id === tripInfo?.group_id)} />
+      {travelEnabled && tripInfo && <TodayCard trip={tripInfo} items={data}/> }
       <DayStrip days={days} activeDay={activeDay} startDate={tripInfo?.start_date} dayZero={showDayZero} items={data} stays={accommodations} onSelect={value => { setActiveDay(value); setDay(value); setHighlightedId(null); }} />
       <main className="detail-body">
         <section className="trip-detail-tiles detail-main">

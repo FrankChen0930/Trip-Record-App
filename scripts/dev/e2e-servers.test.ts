@@ -40,9 +40,9 @@ test('controller and reloaded worker configs preserve every project/server URL a
       (await import(${JSON.stringify(configUrl)} + '?controller')).default,
       (await import(${JSON.stringify(configUrl)} + '?worker')).default,
     ];
-    const cases = [['phase1-management', 'phase1-management.spec.ts'], ['currency-mobile', 'multi-currency.spec.ts']];
+    const cases = [['phase1-management', 'phase1-management.spec.ts'], ['currency-mobile', 'multi-currency.spec.ts'], ['travel-mobile', 'travel.spec.ts']];
     for (const config of configs) {
-      if (config.projects.length !== 5 || config.webServer.length !== 3) process.exit(1);
+      if (config.projects.length !== 6 || config.webServer.length !== 4) process.exit(1);
       for (const [name, file] of cases) {
         const project = config.projects.find(p => p.name === name);
         if (!project.testMatch.test(file)) process.exit(2);
@@ -51,7 +51,7 @@ test('controller and reloaded worker configs preserve every project/server URL a
           if (!base.testIgnore.some(pattern => pattern.test(file))) process.exit(4);
         }
       }
-      if (new Set(config.webServer.map(server => server.url)).size !== 3) process.exit(5);
+      if (new Set(config.webServer.map(server => server.url)).size !== 4) process.exit(5);
     }
     if (JSON.stringify(configs[0].webServer) !== JSON.stringify(configs[1].webServer)) process.exit(6);
   `;

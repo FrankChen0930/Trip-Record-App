@@ -63,3 +63,31 @@ for (const feature of ['itinerary', 'expenses']) {
     });
   }
 }
+
+test('travel public and private queries use shared refresh policy with identity and flag gates', () => {
+  for (const travelEnabled of [false, true]) for (const myId of [undefined, 'demo-member']) {
+    const exports: Record<string, (...args: unknown[]) => unknown> = {};
+    const queries: Array<{ enabled: boolean; queryKey: unknown[] } & typeof travelRefreshOptions> = [];
+    const code = ts.transpileModule(readFileSync('features/travel/hooks.ts', 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText;
+    runInNewContext(code, { exports, require: (name: string) => {
+      if (name === '@tanstack/react-query') return { useQuery: (options: typeof queries[number]) => queries.push(options) };
+      if (name === '@/features/members/hooks/useCurrentMember') return { useCurrentMember: () => ({ myId }) };
+      if (name === '@/lib/realtimeConfig') return { travelRefreshOptions };
+      if (name === './api') return { travelEnabled };
+      if (name === '@/features/auth/useSessionMutation' || name === '@/features/auth/sessionBoundary') return {};
+      throw new Error(`Unexpected import ${name}`);
+    } });
+    exports.useTravel('demo-trip');
+    exports.useTravelPrivate('wallet_item', 'demo-booking');
+    exports.useTravelPrivate('wallet_item', null);
+    assert.equal(queries[0].enabled, travelEnabled && !!myId);
+    assert.equal(queries[1].enabled, travelEnabled && !!myId);
+    assert.equal(queries[2].enabled, false);
+    for (const options of queries) {
+      assert.equal(options.queryKey[1], myId);
+      assert.equal(options.refetchInterval, visibleRefreshInterval);
+      assert.equal(options.refetchOnWindowFocus, 'always');
+      assert.equal(options.refetchIntervalInBackground, false);
+    }
+  }
+});
