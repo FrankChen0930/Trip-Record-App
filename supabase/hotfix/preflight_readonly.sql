@@ -24,4 +24,21 @@ select count(*) filter(where is_storage and (storage_path is null or storage_pat
  count(*) filter(where is_storage and trip_id is not null and storage_path not like 'trips/' || trip_id::text || '/%') as storage_photos_wrong_prefix
 from public.trip_photos;
 select count(*) as duplicate_storage_key_groups from (select storage_path from public.trip_photos where storage_path is not null group by storage_path having count(*)>1) d;
+-- Owned sequences and default references, including unowned/shared nextval sequences.
+select distinct sn.nspname as sequence_schema,seq.relname as sequence_name,
+ tn.nspname as table_schema,t.relname as table_name,a.attname as column_name,
+ case when ad.oid is not null then 'default' else 'owned' end as dependency_kind
+from pg_catalog.pg_class seq
+ join pg_catalog.pg_namespace sn on sn.oid=seq.relnamespace
+ join pg_catalog.pg_depend d on (
+   (d.classid='pg_catalog.pg_class'::regclass and d.refclassid='pg_catalog.pg_class'::regclass and d.objid=seq.oid and d.deptype in ('a','i'))
+   or (d.refclassid='pg_catalog.pg_class'::regclass and d.refobjid=seq.oid and d.classid='pg_catalog.pg_attrdef'::regclass)
+ )
+ left join pg_catalog.pg_attrdef ad on d.classid='pg_catalog.pg_attrdef'::regclass and ad.oid=d.objid
+ join pg_catalog.pg_class t on t.oid=case when ad.oid is not null then ad.adrelid else d.refobjid end
+ join pg_catalog.pg_namespace tn on tn.oid=t.relnamespace
+ join pg_catalog.pg_attribute a on a.attrelid=t.oid and a.attnum=case when ad.oid is not null then ad.adnum else d.refobjsubid end and not a.attisdropped
+ where seq.relkind='S' and tn.nspname='public'
+ and t.relname=any(array['groups','trips','trip_members','group_members','trip_itinerary','trip_accommodations','trip_photos','trip_member_ticket_status','trip_expenses','trip_bucket_list','trip_memos','trip_journals','wish_places'])
+order by sequence_schema,sequence_name,table_name,column_name,dependency_kind;
 commit;

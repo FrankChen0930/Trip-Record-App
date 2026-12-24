@@ -57,12 +57,12 @@ test('R3-8: denied itinerary deletion has a user-visible error handler', () => {
   assert.match(page, /removeItinerary\.mutate\(id,\s*\{\s*onError:[\s\S]*?toast\(/);
 });
 
-test('R3-8: transport bulk update cannot report success when only the trip update succeeds', async () => {
+test('R3-8: transport bulk update cannot report success when the batch returns an error', async () => {
   const hooks = loadModule('./hooks/usePlanMutations.ts', {
     '@tanstack/react-query': { useQueryClient: () => ({}), useMutation: (options: unknown) => options },
     '../api': { planApi: {
       setTripDefaultTransport: async () => ({ data: [{ id: 'trip' }], error: null }),
-      updateAllItineraryTransport: async () => ({ data: [], error: null }),
+      updateAllItineraryTransport: async () => ({ data: [], error: { message: '權限不足' } }),
     } }, '@/lib/mutationResult': { requireMutationRows },
   });
   const options = hooks.useSetDefaultTransport('trip' as never) as { mutationFn: (vars: unknown) => Promise<unknown> };
@@ -86,4 +86,27 @@ test('R3-8: failed bucket removal compensates the insert and rejects the assignm
   const options = hooks.useAssignBucket('trip' as never) as { mutationFn: (vars: unknown) => Promise<unknown> };
   await assert.rejects(options.mutationFn({ bucketItem: { id: 'bucket', title: '合成景點' }, day: 1, time: '09:00' }), /權限/);
   assert.equal(insertedPresent, false);
+});
+
+
+test('R4-5 transport batch accepts zero or many rows, propagates errors and still rejects a missing trip', async () => {
+  let tripResult = { data: [{ id: 'trip' }], error: null as null | { message: string } };
+  let batchResult = { data: [] as { id: string }[], error: null as null | { message: string } };
+  const hooks = loadModule('./hooks/usePlanMutations.ts', {
+    '@tanstack/react-query': { useQueryClient: () => ({}), useMutation: (options: unknown) => options },
+    '../api': { planApi: {
+      setTripDefaultTransport: async () => tripResult,
+      updateAllItineraryTransport: async () => batchResult,
+    } }, '@/lib/mutationResult': { requireMutationRows },
+  });
+  const options = hooks.useSetDefaultTransport('trip' as never) as { mutationFn: (vars: unknown) => Promise<unknown> };
+  const vars = { transport: '步行', applyToExisting: true };
+  await assert.doesNotReject(options.mutationFn(vars));
+  batchResult = { data: [{ id: 'item-a' }, { id: 'item-b' }], error: null };
+  await assert.doesNotReject(options.mutationFn(vars));
+  batchResult = { data: [], error: { message: 'batch denied' } };
+  await assert.rejects(options.mutationFn(vars), /batch denied/);
+  tripResult = { data: [], error: null };
+  batchResult = { data: [], error: null };
+  await assert.rejects(options.mutationFn(vars), /權限/);
 });

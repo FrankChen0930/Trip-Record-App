@@ -25,13 +25,19 @@ join pg_catalog.pg_attribute a on a.attrelid=c.oid and a.attnum>0 and not a.atti
 cross join (values ('anon'),('authenticated'),('PUBLIC')) r(role)
 cross join (values ('SELECT'),('INSERT'),('UPDATE'),('REFERENCES')) p(privilege)
 where n.nspname='public' and c.relkind='r' order by c.relname,a.attname,r.role,p.privilege;
-select c.relname as sequence_name,r.role,p.privilege,
+select n.nspname as sequence_schema,c.relname as sequence_name,r.role,p.privilege,
  case when r.role='PUBLIC' then exists(select 1 from pg_catalog.aclexplode(coalesce(c.relacl,pg_catalog.acldefault('S',c.relowner))) a where a.grantee=0 and a.privilege_type=p.privilege)
  else has_sequence_privilege(r.role,c.oid,p.privilege) end as granted
 from pg_catalog.pg_class c join pg_catalog.pg_namespace n on n.oid=c.relnamespace
 cross join (values ('anon'),('authenticated'),('PUBLIC')) r(role)
 cross join (values ('USAGE'),('SELECT'),('UPDATE')) p(privilege)
-where n.nspname='public' and c.relkind='S' order by c.relname,r.role,p.privilege;
+where c.relkind='S' and (n.nspname='public' or exists(
+ select 1 from pg_catalog.pg_depend d join pg_catalog.pg_attrdef ad on ad.oid=d.objid
+ join pg_catalog.pg_class t on t.oid=ad.adrelid join pg_catalog.pg_namespace tn on tn.oid=t.relnamespace
+ where d.classid='pg_catalog.pg_attrdef'::regclass and d.refclassid='pg_catalog.pg_class'::regclass
+ and d.refobjid=c.oid and tn.nspname='public'
+ and t.relname=any(array['groups','trips','trip_members','group_members','trip_itinerary','trip_accommodations','trip_photos','trip_member_ticket_status','trip_expenses','trip_bucket_list','trip_memos','trip_journals','wish_places'])
+)) order by n.nspname,c.relname,r.role,p.privilege;
 select p.proname as function_name,pg_catalog.pg_get_function_identity_arguments(p.oid) as arguments,r.role,
  case when r.role='PUBLIC' then exists(select 1 from pg_catalog.aclexplode(coalesce(p.proacl,pg_catalog.acldefault('f',p.proowner))) a where a.grantee=0 and a.privilege_type='EXECUTE')
  else has_function_privilege(r.role,p.oid,'EXECUTE') end as execute_granted
@@ -49,4 +55,21 @@ select pt.pubname,pt.schemaname,pt.tablename,c.relreplident as replica_identity,
 from pg_catalog.pg_publication_tables pt join pg_catalog.pg_namespace n on n.nspname=pt.schemaname
 join pg_catalog.pg_class c on c.relnamespace=n.oid and c.relname=pt.tablename
 where pt.pubname='supabase_realtime' order by pt.schemaname,pt.tablename;
+-- Owned sequences and default references, including unowned/shared nextval sequences.
+select distinct sn.nspname as sequence_schema,seq.relname as sequence_name,
+ tn.nspname as table_schema,t.relname as table_name,a.attname as column_name,
+ case when ad.oid is not null then 'default' else 'owned' end as dependency_kind
+from pg_catalog.pg_class seq
+ join pg_catalog.pg_namespace sn on sn.oid=seq.relnamespace
+ join pg_catalog.pg_depend d on (
+   (d.classid='pg_catalog.pg_class'::regclass and d.refclassid='pg_catalog.pg_class'::regclass and d.objid=seq.oid and d.deptype in ('a','i'))
+   or (d.refclassid='pg_catalog.pg_class'::regclass and d.refobjid=seq.oid and d.classid='pg_catalog.pg_attrdef'::regclass)
+ )
+ left join pg_catalog.pg_attrdef ad on d.classid='pg_catalog.pg_attrdef'::regclass and ad.oid=d.objid
+ join pg_catalog.pg_class t on t.oid=case when ad.oid is not null then ad.adrelid else d.refobjid end
+ join pg_catalog.pg_namespace tn on tn.oid=t.relnamespace
+ join pg_catalog.pg_attribute a on a.attrelid=t.oid and a.attnum=case when ad.oid is not null then ad.adnum else d.refobjsubid end and not a.attisdropped
+ where seq.relkind='S' and tn.nspname='public'
+ and t.relname=any(array['groups','trips','trip_members','group_members','trip_itinerary','trip_accommodations','trip_photos','trip_member_ticket_status','trip_expenses','trip_bucket_list','trip_memos','trip_journals','wish_places'])
+order by sequence_schema,sequence_name,table_name,column_name,dependency_kind;
 commit;

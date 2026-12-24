@@ -11,7 +11,9 @@ const denied = async (sql,args=[]) => assert.rejects(db.query(sql,args),e=>e.cod
 async function as(role,user,fn) {
   await db.exec(`set role ${role}`);
   await db.query("select set_config('request.jwt.claims',$1,false)",[JSON.stringify({sub:user? id(user):null})]);
-  try { return await fn(); } finally { await db.exec('reset role'); }
+  try { return await fn(); } finally {
+    try { await db.exec('reset role'); } catch { await db.exec('rollback; reset role'); }
+  }
 }
 before(async()=>{
   db=await bootstrap();
@@ -24,6 +26,13 @@ before(async()=>{
     create policy legacy_storage on storage.objects for all to public using(true) with check(true);
     create table auth.identities(user_id uuid,provider text,identity_data jsonb);
     create sequence public.legacy_sequence; grant all on sequence public.legacy_sequence to authenticated;
+    create schema sequence_fixture;
+    grant usage on schema sequence_fixture to authenticated;
+    create sequence sequence_fixture.memo_default_sequence;
+    grant all on sequence sequence_fixture.memo_default_sequence to authenticated;
+    alter table public.trip_memos alter column sort_order set default nextval('sequence_fixture.memo_default_sequence');
+    create sequence public.accommodation_default_sequence;
+    alter table public.trip_accommodations alter column day set default nextval('public.accommodation_default_sequence');
     create sequence public.itinerary_owned_sequence owned by public.trip_itinerary.day;
     grant all on sequence public.itinerary_owned_sequence to authenticated;
     create or replace function auth.uid() returns uuid language sql stable as $$ select (current_setting('request.jwt.claims',true)::jsonb->>'sub')::uuid $$;
@@ -152,6 +161,8 @@ test('postcheck/preflight execute; rerun is idempotent; rollback restores access
   assert.equal((await rows("select count(*)::int n from pg_tables where schemaname='public' and rowsecurity"))[0].n,13);
   const before=await rows('select id,pin,user_id from trip_members order by id');
   await db.exec(rollback);
+  assert.equal((await rows("select has_sequence_privilege('authenticated','sequence_fixture.memo_default_sequence','UPDATE') granted"))[0].granted,true);
+  assert.equal((await rows("select has_sequence_privilege('authenticated','public.accommodation_default_sequence','USAGE') granted"))[0].granted,false);
   await as('anon',null,async()=>{
     assert.equal((await rows('select id from trips')).length,4);
     for(const t of tables) {
@@ -201,7 +212,7 @@ test('R3-3 confirmed email signup and unverified Google cannot claim; verified i
   assert.equal((await rows('select user_id from trip_members where id=$1',[id(705)]))[0].user_id,id(703));
 });
 
-test('R3-5 legacy sequence UPDATE revoked; only column-owned application sequences receive USAGE',async()=>{
+test('R3-5 legacy sequence UPDATE revoked; column-owned application sequences receive only USAGE',async()=>{
   await as('authenticated',999,async()=>{
     await denied("select setval('public.legacy_sequence',900000)");
     await denied("select nextval('public.legacy_sequence')");
@@ -285,4 +296,98 @@ test('R3-4 postcheck inventories publication replica identity and flags membersh
   await db.exec(forward);
   assert.deepEqual(await inventory(),before);
   await db.exec('drop publication supabase_realtime;');
+});
+
+
+test('R4-1 member and admin can INSERT RETURNING trips without a same-table snapshot lookup', async()=>{
+  for(const user of [2,1]) {
+    await as('authenticated',user,async()=>{
+      const [trip]=await rows('insert into trips(name,group_id) values($1,$2) returning id',['R4 synthetic',id(10)]);
+      assert.ok(trip.id);
+      assert.equal((await rows('delete from trips where id=$1 returning id',[trip.id])).length,1);
+    });
+  }
+});
+
+test('R4-1 INSERT RETURNING covers all 13 tables, including every app insert/select and ticket upsert',async()=>{
+  // Roll back fixtures so later historical row-count assertions remain independent.
+  await db.exec('begin');
+  try {
+    for(const user of [1,2]) await as('authenticated',user,async()=>{
+      assert.equal((await rows("insert into trips(name,group_id) values('R4 synthetic',$1) returning id",[id(10)])).length,1);
+      if(user===1) {
+        const [group]=await rows("insert into groups(name) values('R4 synthetic') returning id");
+        const [member]=await rows("insert into trip_members(nickname) values('R4 synthetic') returning id,nickname,real_name,role,user_id,created_at");
+        assert.ok(member.id);
+        assert.equal((await rows('insert into group_members(group_id,member_id) values($1,$2) returning id',[group.id,member.id])).length,1);
+      }
+      // Existing parent: child SELECT checks must not re-read the newly inserted child.
+      for(const t of children) {
+        const ticket=t==='trip_member_ticket_status';
+        const extra=t==='trip_bucket_list'?',title':t==='trip_memos'?',content':t==='trip_journals'?',day,content':ticket?',member_name':'';
+        const vals=t==='trip_bucket_list'?",'R4 synthetic'":t==='trip_memos'?",'R4 synthetic'":t==='trip_journals'?`,${800+user},'R4 synthetic'`:ticket?`, 'R4 synthetic ${user}'`:'';
+        const returning=t==='trip_memos'?'*':'id';
+        assert.equal((await rows(`insert into ${t}(${ticket?'itinerary_id':'trip_id'}${extra}) values($1${vals}) returning ${returning}`,[ticket?id(50):id(40)])).length,1,t);
+      }
+      assert.equal((await rows("insert into wish_places(title,found_by) values('R4 synthetic',$1) returning id",[id(user===1?20:21)])).length,1);
+      assert.equal((await rows("insert into trip_member_ticket_status(itinerary_id,member_name) values($1,$2) on conflict(itinerary_id,member_name) do update set is_ready=true returning id",[id(50),`R4 synthetic ${user}`])).length,1);
+    });
+  } finally { await db.exec('rollback; reset role'); }
+});
+
+test('R4-2 malformed Google verification values fail closed without aborting valid identity claims',async()=>{
+  for(const [index,value] of ['not-a-boolean',1,{},[],null,'yes','t','1',false].entries()) {
+    const user=800+index;
+    await db.query('insert into auth.users(id) values($1)',[id(user)]);
+    await db.query("insert into auth.identities values($1,'google',$2)",[id(user),{email:'r4@example.test',email_verified:value}]);
+    await as('authenticated',user,async()=>assert.equal((await rows('select app_claim_member_by_verified_email() reason'))[0].reason,'EMAIL_UNVERIFIED'));
+  }
+  await db.query("insert into trip_members(id,email) values($1,'r4@example.test')",[id(820)]);
+  await db.query("insert into auth.identities values($1,'google',$2)",[id(800),{email:'r4@example.test',email_verified:'TRUE'}]);
+  await as('authenticated',800,async()=>assert.equal((await rows('select app_claim_member_by_verified_email() reason'))[0].reason,'CLAIMED'));
+});
+
+test('R4-3 unowned default sequence permits INSERT but never SELECT or setval; unrelated sequence stays denied',async()=>{
+  await as('authenticated',2,async()=>{
+    const [row]=await rows('insert into trip_accommodations(trip_id) values($1) returning id,day',[id(40)]);
+    assert.ok(row.day>0);
+    await rows('delete from trip_accommodations where id=$1',[row.id]);
+    await denied("select setval('public.accommodation_default_sequence',99999)");
+    await denied('select last_value from public.accommodation_default_sequence');
+    await denied("select nextval('public.legacy_sequence')");
+    const [memo]=await rows("insert into trip_memos(trip_id,content) values($1,'R4 synthetic') returning id,sort_order",[id(40)]);
+    assert.ok(memo.sort_order>0);
+    await rows('delete from trip_memos where id=$1',[memo.id]);
+    await denied("select setval('sequence_fixture.memo_default_sequence',99999)");
+    await denied('select last_value from sequence_fixture.memo_default_sequence');
+  });
+  for(const file of ['preflight_readonly.sql','postcheck_readonly.sql']) {
+    const results=await db.exec(await readFile(new URL(`../../supabase/hotfix/${file}`,import.meta.url),'utf8'));
+    assert.ok(results.some(result=>result.rows.some(row=>row.sequence_name==='accommodation_default_sequence' && row.table_name==='trip_accommodations' && row.column_name==='day' && row.dependency_kind==='default')),file);
+    assert.ok(results.some(result=>result.rows.some(row=>row.sequence_schema==='sequence_fixture' && row.sequence_name==='memo_default_sequence' && row.table_name==='trip_memos' && row.dependency_kind==='default')),file);
+  }
+});
+
+test('R4-4 photo writes reject cross-trip keys and prefix lookalikes while preserving valid, null and external rows',async()=>{
+  const own=`trips/${id(40)}/day1/r4.jpg`;
+  const hidden=`trips/${id(41)}/day1/r4.jpg`;
+  const [other]=await rows('insert into trip_photos(trip_id,is_storage,storage_path) values($1,true,$2) returning id',[id(41),hidden]);
+  await as('authenticated',2,async()=>{
+    for(const key of [`trips/${id(41)}/day1/r4.jpg`,`trips/${id(40)}-suffix/r4.jpg`,'legacy/r4.jpg','']) {
+      await denied('insert into trip_photos(trip_id,is_storage,storage_path) values($1,true,$2)',[id(40),key]);
+      // A forged is_storage=false alone must not permit an arbitrary object key.
+      await denied('insert into trip_photos(trip_id,is_storage,storage_path) values($1,false,$2)',[id(40),key]);
+    }
+    const [photo]=await rows('insert into trip_photos(trip_id,is_storage,storage_path) values($1,true,$2) returning id',[id(40),own]);
+    await denied('update trip_photos set storage_path=$1 where id=$2',[`trips/${id(41)}/r4.jpg`,photo.id]);
+    await denied('update trip_photos set trip_id=$1 where id=$2',[id(42),photo.id]);
+    await denied('update trip_photos set is_storage=false,storage_path=$1 where id=$2',[hidden,photo.id]);
+    assert.equal((await rows('select app_photo_object_shared($1) shared',[photo.id]))[0].shared,false);
+    await rows('delete from trip_photos where id=$1',[photo.id]);
+    for(const [isStorage,key] of [[true,null],[false,null],[false,'https://example.test/r4.jpg']]) {
+      const [external]=await rows('insert into trip_photos(trip_id,is_storage,storage_path,url) values($1,$2,$3,$4) returning id',[id(40),isStorage,key,'https://example.test/r4.jpg']);
+      await rows('delete from trip_photos where id=$1',[external.id]);
+    }
+  });
+  await rows('delete from trip_photos where id=$1',[other.id]);
 });

@@ -4,6 +4,7 @@
 -- VERIFY AGAINST pg_dump --schema-only BEFORE APPLYING
 -- EMERGENCY ONLY: restores confirmed pre-hotfix unrestricted CRUD; reopens the security hole.
 -- Restores captured pre-hotfix ACLs, including column/default/function/sequence grants.
+-- R4: snapshot also covers sequences referenced by defaults outside public; no new helpers/policies added.
 -- Requires private app_hotfix_1_0.acl_restore from the first forward application.
 begin;
 -- Owner MUST disable the Data API before restoring unrestricted grants.

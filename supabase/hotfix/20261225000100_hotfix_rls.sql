@@ -26,9 +26,20 @@ begin
  if exists(select 1 from pg_catalog.pg_proc p join pg_catalog.pg_namespace n on n.oid=p.pronamespace
  where n.nspname='public' and p.proname in ('app_current_member_id','app_is_active_member','app_is_admin','app_member_group_ids','app_can_access_trip','app_can_read_member','app_list_members','app_claim_member_by_verified_email','app_admin_update_member','app_photo_object_shared'))
  then raise exception 'HOTFIX_FUNCTION_COLLISION'; end if;
- for o in select c.oid,c.relname,c.relkind,c.relowner,c.relacl from pg_catalog.pg_class c join pg_catalog.pg_namespace n on n.oid=c.relnamespace
- where n.nspname='public' and c.relkind in ('r','S') loop
-   target := format('public.%I',o.relname);
+ for o in select c.oid,n.nspname as schema_name,c.relname,c.relkind,c.relowner,c.relacl from pg_catalog.pg_class c join pg_catalog.pg_namespace n on n.oid=c.relnamespace
+ where (n.nspname='public' and c.relkind in ('r','S')) or c.oid in (select distinct seq.oid from pg_catalog.pg_class seq
+ join pg_catalog.pg_depend d on (
+   (d.classid='pg_catalog.pg_class'::regclass and d.refclassid='pg_catalog.pg_class'::regclass and d.objid=seq.oid and d.deptype in ('a','i'))
+   or (d.refclassid='pg_catalog.pg_class'::regclass and d.refobjid=seq.oid and d.classid='pg_catalog.pg_attrdef'::regclass)
+ )
+ left join pg_catalog.pg_attrdef ad on d.classid='pg_catalog.pg_attrdef'::regclass and ad.oid=d.objid
+ join pg_catalog.pg_class t on t.oid=case when ad.oid is not null then ad.adrelid else d.refobjid end
+ join pg_catalog.pg_namespace tn on tn.oid=t.relnamespace
+ join pg_catalog.pg_attribute col on col.attrelid=t.oid and col.attnum=case when ad.oid is not null then ad.adnum else d.refobjsubid end and not col.attisdropped
+ where seq.relkind='S' and tn.nspname='public'
+ and t.relname=any(array['groups','trips','trip_members','group_members','trip_itinerary','trip_accommodations','trip_photos','trip_member_ticket_status','trip_expenses','trip_bucket_list','trip_memos','trip_journals','wish_places'])
+) loop
+   target := format('%I.%I',o.schema_name,o.relname);
    kind := case when o.relkind='S' then 'sequence' else 'table' end;
    insert into app_hotfix_1_0.acl_restore(statement) values(format('revoke all on %s %s from public,anon,authenticated',kind,target));
    for a in select * from pg_catalog.aclexplode(coalesce(o.relacl,pg_catalog.acldefault(case when o.relkind='S' then 'S'::"char" else 'r'::"char" end,o.relowner))) where grantee in (0,(select oid from pg_catalog.pg_roles where rolname='anon'),(select oid from pg_catalog.pg_roles where rolname='authenticated')) loop
@@ -73,17 +84,23 @@ do $$ declare t record; cols text; begin
  end loop;
 end $$;
 revoke all on all sequences in schema public from anon, authenticated, public;
--- Only sequences owned by reviewed application columns support client inserts.
+-- Only sequences owned by, or referenced in defaults of, reviewed columns support client inserts.
 do $$ declare s record; begin
  for s in select distinct seq.oid::regclass as name from pg_catalog.pg_class seq
- join pg_catalog.pg_namespace ns on ns.oid=seq.relnamespace
- join pg_catalog.pg_depend d on d.classid='pg_catalog.pg_class'::regclass and d.objid=seq.oid and d.deptype in ('a','i')
- join pg_catalog.pg_class t on t.oid=d.refobjid and d.refclassid='pg_catalog.pg_class'::regclass
+ join pg_catalog.pg_depend d on (
+   (d.classid='pg_catalog.pg_class'::regclass and d.refclassid='pg_catalog.pg_class'::regclass and d.objid=seq.oid and d.deptype in ('a','i'))
+   or (d.refclassid='pg_catalog.pg_class'::regclass and d.refobjid=seq.oid and d.classid='pg_catalog.pg_attrdef'::regclass)
+ )
+ left join pg_catalog.pg_attrdef ad on d.classid='pg_catalog.pg_attrdef'::regclass and ad.oid=d.objid
+ join pg_catalog.pg_class t on t.oid=case when ad.oid is not null then ad.adrelid else d.refobjid end
  join pg_catalog.pg_namespace tn on tn.oid=t.relnamespace
- join pg_catalog.pg_attribute a on a.attrelid=t.oid and a.attnum=d.refobjsubid and not a.attisdropped
- where seq.relkind='S' and ns.nspname='public' and tn.nspname='public'
+ join pg_catalog.pg_attribute col on col.attrelid=t.oid and col.attnum=case when ad.oid is not null then ad.adnum else d.refobjsubid end and not col.attisdropped
+ where seq.relkind='S' and tn.nspname='public'
  and t.relname=any(array['groups','trips','trip_members','group_members','trip_itinerary','trip_accommodations','trip_photos','trip_member_ticket_status','trip_expenses','trip_bucket_list','trip_memos','trip_journals','wish_places'])
- loop execute format('grant usage on sequence %s to authenticated',s.name); end loop;
+ loop
+   execute format('revoke all on sequence %s from public,anon,authenticated',s.name);
+   execute format('grant usage on sequence %s to authenticated',s.name);
+ end loop;
 end $$;
 revoke execute on all functions in schema public from anon, public;
 -- Schema-scoped REVOKE alone cannot override global PUBLIC EXECUTE defaults.
@@ -150,7 +167,7 @@ begin
  -- Trust only the Google provider identity, never user metadata or auto-confirmed email signup.
  select lower(btrim(i.identity_data->>'email')) into verified_email
  from auth.identities i where i.user_id=auth.uid() and i.provider='google'
- and (i.identity_data->>'email_verified')::boolean is true
+ and lower(i.identity_data->>'email_verified') = 'true'
  and nullif(btrim(i.identity_data->>'email'),'') is not null;
  if verified_email is null then return 'EMAIL_UNVERIFIED'; end if;
  select count(*),(array_agg(m.id))[1] into n,candidate from public.trip_members m
@@ -223,9 +240,9 @@ create policy hotfix_guard_delete on public.groups as restrictive for delete to 
 alter table public.trips enable row level security;
 grant select,insert,update,delete on public.trips to authenticated;
 drop policy if exists hotfix_allow_select on public.trips;
-create policy hotfix_allow_select on public.trips for select to authenticated using (public.app_can_access_trip(id));
+create policy hotfix_allow_select on public.trips for select to authenticated using (public.app_is_active_member() and (public.app_is_admin() or group_id in (select public.app_member_group_ids())));
 drop policy if exists hotfix_guard_select on public.trips;
-create policy hotfix_guard_select on public.trips as restrictive for select to authenticated using (public.app_can_access_trip(id));
+create policy hotfix_guard_select on public.trips as restrictive for select to authenticated using (public.app_is_active_member() and (public.app_is_admin() or group_id in (select public.app_member_group_ids())));
 drop policy if exists hotfix_allow_insert on public.trips;
 create policy hotfix_allow_insert on public.trips for insert to authenticated with check (public.app_is_active_member() and (public.app_is_admin() or group_id in (select public.app_member_group_ids())));
 drop policy if exists hotfix_guard_insert on public.trips;
@@ -291,9 +308,9 @@ create policy hotfix_guard_all on public.trip_accommodations as restrictive for 
 alter table public.trip_photos enable row level security;
 grant select,insert,update,delete on public.trip_photos to authenticated;
 drop policy if exists hotfix_allow_all on public.trip_photos;
-create policy hotfix_allow_all on public.trip_photos for all to authenticated using (public.app_can_access_trip(trip_id)) with check (public.app_can_access_trip(trip_id));
+create policy hotfix_allow_all on public.trip_photos for all to authenticated using (public.app_can_access_trip(trip_id)) with check (public.app_can_access_trip(trip_id) and (storage_path is null or storage_path like 'trips/' || trip_id::text || '/%' or (is_storage is false and storage_path ~* '^https?://')));
 drop policy if exists hotfix_guard_all on public.trip_photos;
-create policy hotfix_guard_all on public.trip_photos as restrictive for all to authenticated using (public.app_can_access_trip(trip_id)) with check (public.app_can_access_trip(trip_id));
+create policy hotfix_guard_all on public.trip_photos as restrictive for all to authenticated using (public.app_can_access_trip(trip_id)) with check (public.app_can_access_trip(trip_id) and (storage_path is null or storage_path like 'trips/' || trip_id::text || '/%' or (is_storage is false and storage_path ~* '^https?://')));
 alter table public.trip_member_ticket_status enable row level security;
 grant select,insert,update,delete on public.trip_member_ticket_status to authenticated;
 drop policy if exists hotfix_allow_all on public.trip_member_ticket_status;

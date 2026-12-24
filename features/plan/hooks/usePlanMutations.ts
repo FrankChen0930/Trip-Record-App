@@ -83,8 +83,8 @@ export function useSetDefaultTransport(tripId: string | undefined) {
       const result = await planApi.setTripDefaultTransport(tripId, vars.transport);
       requireMutationRows(result);
       if (vars.applyToExisting) {
-        const result = await planApi.updateAllItineraryTransport(tripId, vars.transport);
-        requireMutationRows(result);
+        const { error } = await planApi.updateAllItineraryTransport(tripId, vars.transport);
+        if (error) throw new Error(error.message);
       }
     },
     onSuccess: () => {

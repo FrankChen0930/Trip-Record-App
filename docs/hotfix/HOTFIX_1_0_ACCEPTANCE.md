@@ -1,4 +1,4 @@
-# Hotfix 1.0 acceptance — Review R3 (2026-12-25)
+# Hotfix 1.0 acceptance — Review R4 (2026-12-25)
 
 本次只在 `hotfix/1.0-security` 本機修正及驗證。未讀取真實 `.env*`、未連線正式／cloud 服務、未部署／套正式 SQL、未 commit。PGlite、API fakes 與 Playwright mock 均使用合成資料；瀏覽器服務僅 localhost。先前 dependency batch 不變，本次未重新執行網路 audit。
 
@@ -12,12 +12,39 @@
 | 2 封面 | `R3-2` SQL：INSERT 需 path trip access；UPDATE/DELETE 需 admin 或 trip access + owner UID，原／新位置都受限；legacy 非 admin 拒絕。mock browser：新 trip 回傳 id 後才上傳 `covers/<trip UUID>/<random UUID>.<ext>`。 | Storage schema／舊 policies／bucket public flag 與實際 SDK owner 欄位需核對。讀取未改，public covers 匿名可讀。 |
 | 3 Claim | `R3-3`：confirmed email-signup 無 Google identity 拒絕、未驗證 Google 拒絕、verified Google 成功、同 email 第二個 UID 拒絕、已綁定拒絕。email lower/trim，忽略 auth.users email／confirmed timestamp／metadata；原 admin binding RPC 保留。 | Auth provider／signup／email confirmations checklist 必驗。只有 Google 的產品建議停用 Email provider／email-password signup；勿誤關全域 Google 首次建帳。未測真實多連線競爭，SQL table lock 序列化。 |
 | 4 Realtime DELETE | `R3-4`：postcheck 列出 publication table names／replica identity 並標示 trip_members／groups／group_members；forward 不改 publication。 | owner 已接受 DELETE primary keys／事件時間可能送給任何 authenticated subscriber；Phase 1 改 server-filtered broadcast。建議 owner 另審移除名冊三表，未執行。需 hostile subscriber smoke。 |
-| 5 Sequences | `R3-5`：舊 authenticated UPDATE／USAGE 撤銷；unbound `setval(legacy_sequence,…)` 拒絕。僅 pg_depend 指向 13 表欄位的 sequence 取得 USAGE；不給 SELECT／UPDATE。postcheck 列出三種角色的 grants。 | dump 核對其他 object creators 的 defaults／sequence RPC；USAGE 本身仍可消耗序號。 |
+| 5 Sequences | `R3-5`：舊 authenticated UPDATE／USAGE 撤銷；unbound `setval(legacy_sequence,…)` 拒絕。13 表欄位擁有或 default 參照的 sequence 取得 USAGE；不給 SELECT／UPDATE。postcheck 列出三種角色的 grants。 | dump 核對其他 object creators 的 defaults／sequence RPC；USAGE 本身仍可消耗序號。 |
 | 6 Photo delete | `R3-6` PGlite：boolean-only SECURITY DEFINER RPC 先檢查 caller 可存取 photo trip，再查所有 trips 的 original／thumbnail aliases，含混合副檔名大小寫與直接 thumbnail 引用；無權 caller 拒絕。route fakes：shared 保留物件仍刪 row、false 才刪 R2、RPC error／非 boolean fail closed。 | 非原子：reference check 後仍可能新增引用；R2／DB 部分失敗需重試／受控清理。真實 R2 未測。 |
 | 7 Trip group | `R3-7` unit + browser：member 預設首個本人 group；create/edit 不提供 no-group；無 group 顯示說明並禁建。admin 保留 no-group。 | NULL-group 歷史旅程 admin-only，owner 確認相容性。 |
 | 8 Error honesty | `R3-8` unit + browser：roster error 可見、零列 trip UPDATE 顯示權限錯誤且保留表單；trips／itinerary／expenses／members／wish_places mutations 回傳 IDs 並檢查受影響 rows。 | retained restrictive policies 仍可拒絕合法操作；需真實 PostgREST smoke。NULL-owner wishes admin-only。 |
 | 9 Deployment／maintenance | `R3-9` unit + browser：404／503／network 顯示「服務維護中，請稍後再試」，與未授權／permission 分開，可 retry 恢復；保留缺 RPC PGRST202 的限定相容路徑。部署文件含 SET LOCAL caller role + 合成 JWT claims SQL gate 與停 API 優先 rollback。 | 停 API 時無正常 DB 功能；正式 owner SQL／enable／smoke 仍未執行。 |
 | 10 Login text | `R3-10`：登入文字改管理員預先指定 email 流程，無 PIN 認領承諾；unit + browser 驗證。 | 需與實際 Auth providers 設定一致。 |
+
+## Review R4 disposition
+
+| Finding | Disposition | 回歸證據 |
+|---|---|---|
+| R4-1 High | Fixed locally | trips 的兩個 SELECT policies 改用列上 group_id + active member/admin 判斷。`R4-1 ...` PGlite 測試涵蓋 member/admin 建旅程 RETURNING，以及全部 13 表的 INSERT RETURNING；memo 回傳全欄、member 回傳 app 指定安全欄、ticket INSERT 與 conflict UPDATE 分支均驗證。 |
+| R4-2 Medium | Fixed locally | 改用 `lower(identity_data->>'email_verified') = 'true'`；malformed／數值／object／array／null／false 及 PostgreSQL 寬鬆布林別名均不認領，同 caller 另有有效 Google identity 時正常認領。 |
+| R4-3 Medium | Fixed locally | 以 pg_attrdef → pg_depend 找 default 參照的 sequence，保留 owned/identity sequence；僅授 authenticated USAGE。public 未擁有 sequence 及跨 schema default INSERT 均成功，SELECT/setval 仍拒絕，無關 sequence 不授權。preflight/postcheck 列 sequence schema/name、table/column 與 owned/default 來源；postcheck 顯示有效 ACL。rollback/reapply 驗證原 sequence ACL 還原。 |
+| R4-4 Low | Fixed locally | trip_photos 的 permissive/restrictive WITH CHECK 均限制 `trips/<trip_id>/` 前綴，允許 NULL 或 `is_storage=false` 的 HTTP(S) URL。INSERT/UPDATE 拒絕已存在他組 key、相似前綴與 legacy key；單改 is_storage=false 不能繞過。合法 key、NULL 與外部 URL 仍可寫入。歷史異常資料未重寫，原 read/delete 路徑保留。 |
+| R4-5 Low | Fixed locally | 預設交通的 trip 單列更新仍要求回傳 id；整趟 itinerary batch 接受零列與多列，仍傳遞實際 DB error。`R4-5 ...` unit test 驗證上述四種結果。 |
+
+SELECT policy 稽核涵蓋全部其他 12 表：groups/group_members 直接以 row id/group_id + caller membership/admin 判斷；trip_members 的 app_can_read_member 對 admin INSERT 不依賴新列可見性，其他分支使用 caller id／既有 group_members；trip_itinerary、trip_accommodations、trip_photos、trip_expenses、trip_bucket_list、trip_memos、trip_journals 以 row.trip_id 查既有 parent；ticket 以 row.itinerary_id 查既有 itinerary/trip；wish_places 直接比 row.found_by 與 caller member id。未發現另一個需要回查剛插入同列才能通過的 SELECT policy。全部 app INSERT/UPSERT 接 `.select()` 的表均有 RETURNING 測試，另加 photos/journals，完整涵蓋 13 表。
+
+R4-1 至 R4-5 皆先加入同名回歸測試並觀察 RED，再修正至 GREEN。原 R3 批次測試把合法零列視為權限錯誤，與 R4-5 新規格衝突；保留拒絕／不套用時成功的斷言，將 batch stub 改為真正的 DB error；單列零列拒絕、其他原測試斷言均保留。未新增正式 DB objects，rollback 沿用既有 policy/helper 移除流程；ACL snapshot 擴充包含跨 schema default sequences，rollback 註解同步說明。
+
+## Exact checks（本批 R4）
+
+| Exact command | Exit／結果 |
+|---|---|
+| `npm run typecheck` | 0；無 TypeScript 診斷。 |
+| `npx eslint features/plan/hooks/usePlanMutations.ts features/plan/mutations.test.ts tests/db/hotfix-rls.test.mjs` | 0；變更的 JS/TS 檔案零 errors／warnings，無新增 error。SQL／Markdown 不在 ESLint 支援範圍。 |
+| `npm test` | 0；96 tests／96 pass／0 fail。 |
+| `npm run test:db` | 0；28 tests／28 pass／0 fail（含 R4 SQL regression tests）。 |
+| `npm run test:scripts` | 0；18 tests／18 pass／0 fail。 |
+| `LD_LIBRARY_PATH=/home/frank/.local/share/trip-record-pwlibs/root/usr/lib/x86_64-linux-gnu npm run test:e2e && npm run test:e2e:clean` | 0；102 cases：94 正常通過、4 既有 expected failures、4 既有 skipped；CLI 98 passed／4 skipped（7.8m），無非預期失敗。清理 exit 0，已移除 Playwright artifacts／server snapshots。 |
+| `node scripts/dev/with-isolated-env.mjs -- npm run build` | 0；隔離 snapshot 的 Next 16.5.3 webpack 編譯、TypeScript、15/15 static pages／build traces 完成。 |
+| `git diff --check` | 0。 |
 
 ## Review R3 disposition
 
@@ -34,7 +61,7 @@
 | R3-9 Medium | Fixed locally + owner release gate | API-disabled ordering + maintenance/retry browser regression。 |
 | R3-10 Low | Fixed locally | 預先指定 email 登入文案。 |
 
-## Exact checks（本批）
+## Exact checks（前批 R3，保留紀錄）
 
 | Exact command | Exit／結果 |
 |---|---|
