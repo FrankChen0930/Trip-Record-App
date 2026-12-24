@@ -8,6 +8,8 @@ import { PGlite } from '@electric-sql/pglite';
 // JS modules are executed directly by Node's test runner.
 // @ts-expect-error no declaration needed for this runtime module
 import { sanitize, errorClassifier, buildReport, TABLES, markdown } from './report.mjs';
+// @ts-expect-error runtime JS module
+import { waitForPostgres, classifyReadiness, diagnosticSummary, sanitizeDiagnosticText } from './readiness.mjs';
 type Metrics = { tables: {name: string; rows: number; fingerprint: string; rls_enabled: boolean}[]; primary_keys: number; invalid_indexes: number; foreign_keys: {name: string; validated: boolean; orphan_rows: number}[]; external_fk_references: number; sequences: {position_ok: boolean}[] };
 const file = (path: string) => readFile(new URL(path, import.meta.url), 'utf8');
 
@@ -49,7 +51,12 @@ pg_restore: warning: errors ignored on restore: 4
 test('compose and runner enforce project isolation and bounded resources', async () => {
   const compose = await file('../../docker/drill/compose.yaml');
   assert.doesNotMatch(compose,/^\s*ports:|privileged:|docker\.sock|restart:\s*(always|unless-stopped)/m);
-  for (const pattern of [/name: trip-record-drill/, /restart: "no"/, /mem_limit: 2g/, /memswap_limit: 2g/, /cpus: 2/, /pids_limit: 512/, /read_only: true/, /cap_drop: \[ALL\]/, /no-new-privileges:true/, /internal: true/, /max-size: 10m/, /max-file: "2"/, /size=4g/, /listen_addresses=/]) assert.match(compose,pattern);
+  for (const pattern of [/name: trip-record-drill/, /restart: "no"/, /mem_limit: 2g/, /memswap_limit: 2g/, /cpus: 2/, /pids_limit: 512/, /read_only: true/, /cap_drop: \[ALL\]/, /no-new-privileges:true/, /internal: true/, /max-size: 10m/, /max-file: "2"/, /size=1g/, /shm_size: 128m/, /PGDATA: \/var\/lib\/postgresql\/data\s*\n/, /cap_add: \[CHOWN, SETUID, SETGID, FOWNER, DAC_OVERRIDE\]/, /log_min_messages=warning/, /log_error_verbosity=terse/, /log_statement=none/, /log_min_error_statement=panic/, /log_line_prefix=/, /listen_addresses=/]) assert.match(compose,pattern);
+  const pgdata = /PGDATA: (\S+)/.exec(compose)![1];
+  const dataMount = new RegExp(`- ${pgdata}:rw,size=(\\d+)g,mode=0700`).exec(compose);
+  assert.ok(dataMount,'PGDATA must be the tmpfs mount point');
+  const memoryGiB = Number(/mem_limit: (\d+)g/.exec(compose)![1]);
+  assert.ok(Number(dataMount[1]) <= memoryGiB,'data tmpfs must fit within memory');
   const shell = await file('./drill.sh');
   const runner = await file('./runner.mjs');
   for (const source of [shell,runner]) {
@@ -139,4 +146,80 @@ test('TOC inspection drains the full stream after an early reader close', async 
   async function* brokenDecrypt() {yield Buffer.from('synthetic');throw new Error('synthetic integrity failure');}
   const reader=new Writable({write(_chunk,_encoding,done){done();}});
   await assert.rejects(inspectAndDrain(Readable.from(brokenDecrypt()),reader),/synthetic integrity failure/);
+});
+
+
+type FakeOptions = { state?: Record<string, unknown>; probes?: number[]; final?: number[]; inspectStatus?: number; queryStatus?: number };
+async function fakeReadiness(options: FakeOptions = {}) {
+  let clock = 0, probes = 0, queries = 0, inspections = 0, finals = 0;
+  const calls: string[][] = [];
+  const result = await waitForPostgres({container:'abc123',now:()=>clock,timeoutMs:9000,
+    sleep:async (ms: number)=>{clock+=ms;},
+    docker:async (args: string[])=>{
+      calls.push(args);
+      if(args[0]==='inspect') {
+        inspections++;
+        return {status:options.inspectStatus ?? 0,output:JSON.stringify(options.state ?? {Status:'running',Running:true,OOMKilled:false})};
+      }
+      if(args.includes('sh')) return {status:options.final?.[finals++] ?? 0,output:''};
+      if(args.includes('pg_isready')) return {status:options.probes?.[probes++] ?? 0,output:''};
+      if(args.includes('psql')) {queries++;return {status:options.queryStatus ?? 0,output:'1\n'};}
+      throw new Error('unexpected fake command');
+    }});
+  return {result,clock,probes,queries,inspections,calls};
+}
+
+test('readiness fails fast on exited, dead, restarting and OOM containers', async () => {
+  for(const Status of ['exited','dead','restarting']) {
+    const r=await fakeReadiness({state:{Status,Running:false,ExitCode:1}});
+    assert.equal(r.result.category,'CONTAINER_EXITED');
+    assert.equal(r.inspections,1);assert.equal(r.clock,0);assert.equal(r.probes,0);
+  }
+  assert.equal((await fakeReadiness({state:{Status:'exited',Running:false,OOMKilled:true}})).result.category,'OOM_KILLED');
+});
+
+test('readiness waits for final PID 1 and consecutive successes plus select 1', async () => {
+  const r=await fakeReadiness({final:[1,1,0,0,0,0],probes:[0,2,0,0]});
+  assert.equal(r.result.category,'READY');
+  assert.equal(r.probes,4);assert.equal(r.inspections,6);assert.equal(r.queries,1);
+  for(const args of r.calls.filter(a=>a.includes('pg_isready'))) {
+    assert.deepEqual(args,['exec','-u','postgres','abc123','pg_isready','-h','/var/run/postgresql','-U','postgres','-d','postgres','-q']);
+  }
+  const failedQuery=await fakeReadiness({queryStatus:1});
+  assert.equal(failedQuery.result.category,'TIMEOUT_RUNNING');
+  assert.equal(failedQuery.clock,9000);
+});
+
+test('readiness distinguishes exec failure, pg_isready statuses and bounded running timeout', async () => {
+  for(const status of [125,126,127,137]) {
+    assert.equal((await fakeReadiness({probes:[status]})).result.category,'EXEC_FAILED');
+  }
+  assert.equal((await fakeReadiness({inspectStatus:1})).result.category,'EXEC_FAILED');
+  const broken = await waitForPostgres({container:'abc123',docker:async()=>{throw new Error('output_limit');}});
+  assert.equal(broken.category,'EXEC_FAILED');
+  for(const [code,meaning] of [[1,'rejecting_or_starting'],[2,'no_response'],[3,'no_attempt']] as const) {
+    const r=await fakeReadiness({probes:Array(20).fill(code)});
+    assert.equal(r.result.pg_isready_exit,code);assert.equal(r.result.pg_isready_meaning,meaning);
+    assert.equal(r.result.category,code===2?'SOCKET_NOT_READY':'TIMEOUT_RUNNING');
+    assert.equal(r.clock,9000);
+  }
+});
+
+test('diagnostics classify data permissions and initdb without exposing sensitive inspect fields', () => {
+  const state={Status:'exited',Running:false,ExitCode:1,OOMKilled:false,Error:'',StartedAt:'2026-12-25T00:00:00Z',FinishedAt:'2026-12-25T00:00:02Z'};
+  const logs='initdb: error: could not access directory "/var/lib/postgresql/data": Permission denied';
+  assert.equal(classifyReadiness(state,logs),'PERMISSION_DENIED_DATA_DIR');
+  assert.equal(classifyReadiness(state,'initdb: error: initialization failed'),'INITDB_FAILED');
+  const d=diagnosticSummary({State:{...state,Health:{Status:'unhealthy',FailingStreak:2,Log:[{Output:'private row'}]}},Config:{Image:'postgres:17.6',Env:['SECRET=private'],User:''},HostConfig:{Tmpfs:{'/var/lib/postgresql/data':'rw,size=1g'},CapAdd:['CHOWN']},RestartCount:0},logs+'\nERROR: invalid input syntax: PRIVATE_ROW_WITHOUT_MARKER');
+  assert.doesNotMatch(JSON.stringify(d),/PRIVATE_ROW_WITHOUT_MARKER/);
+  assert.equal(d.category,'PERMISSION_DENIED_DATA_DIR');assert.equal(d.state.duration_ms,2000);
+  assert.equal(d.image,'postgres:17.6');assert.equal(d.restart_count,0);
+  assert.doesNotMatch(JSON.stringify(d),/private|Env|Output/);
+});
+
+test('diagnostic sanitizer removes passwords, emails, URLs, tokens, keys and SQL details; bounds lines', () => {
+  const dirty=['password=abc','SECRET abc','key=abc','token abc','alice@example.test','postgres://user:abc@host/db','https://private.test','DETAIL: row value','STATEMENT: insert into x','safe startup warning'].join('\n');
+  assert.equal(sanitizeDiagnosticText(dirty),'safe startup warning');
+  assert.equal(sanitizeDiagnosticText(Array.from({length:100},(_,i)=>`line ${i}`).join('\n')).split('\n').length,60);
+  assert.equal(sanitizeDiagnosticText('x'.repeat(9000)).length,2048);
 });

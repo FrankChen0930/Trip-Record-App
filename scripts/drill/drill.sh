@@ -43,9 +43,13 @@ case "${1:-}" in
    sudo -n docker compose --env-file /dev/null -f "$COMPOSE" -p trip-record-drill down -v --remove-orphans
    printf 'PASS | project teardown\n'
    ;;
+ diagnose)
+   authenticate
+   exec node "$ROOT/scripts/drill/runner.mjs" diagnose
+   ;;
  status)
    authenticate
    sudo -n docker compose --env-file /dev/null -f "$COMPOSE" -p trip-record-drill ps -a
    ;;
- *) printf 'Usage: bash scripts/drill/drill.sh {preflight|synthetic [--keep]|real PATH [--keep]|teardown|status}\n'; exit 2 ;;
+ *) printf 'Usage: bash scripts/drill/drill.sh {preflight|synthetic [--keep]|real PATH [--keep]|teardown|status|diagnose}\n'; exit 2 ;;
 esac

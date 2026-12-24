@@ -7,6 +7,7 @@ import { homedir, tmpdir } from 'node:os';
 import { pipeline } from 'node:stream/promises';
 import { checkDumpChecksum } from '../backup/dump-inspect.mjs';
 import { inspectAndDrain } from './stream.mjs';
+import { waitForPostgres, diagnosticSummary, sanitizeDiagnosticText } from './readiness.mjs';
 import { buildReport, errorClassifier, markdown, sanitize } from './report.mjs';
 const root=resolve(dirname(fileURLToPath(import.meta.url)),'../..');
 const composeFile=join(root,'docker/drill/compose.yaml');
@@ -23,16 +24,19 @@ function child(command,args,extra={}) {
   });
   return p;
 }
-async function run(command,args,{input='',limit=16*1024*1024}={}) {
+async function run(command,args,{input='',limit=16*1024*1024,timeoutMs=0,mergeStderr=false}={}) {
   const p=child(command,args); let output='',manifestMissing=false;
+  const timeout=timeoutMs ? setTimeout(()=>p.kill('SIGKILL'),timeoutMs) : null;
   p.stdout.on('data',b=>{output+=b.toString();if(output.length>limit) p.kill();});
-  p.stderr.on('data',b=>{if(/manifest unknown|manifest.*not found/.test(b.toString())) manifestMissing=true;});
+  p.stderr.on('data',b=>{if(mergeStderr) {output+=b.toString();if(output.length>limit)p.kill();} if(/manifest unknown|manifest.*not found/.test(b.toString())) manifestMissing=true;});
   p.stdin.end(input);
   const status=await p.done;
+  clearTimeout(timeout);
   if(output.length>limit) throw new Error('output_limit');
   return {status,output,manifestMissing};
 }
 const docker=(...args)=>run('sudo',['-n','docker',...args]);
+const readinessDocker=(args,timeoutMs=5000)=>run('sudo',['-n','docker',...args],{timeoutMs});
 const compose=(...args)=>docker('compose','--env-file',join(scratch,'compose-vars'),'-f',composeFile,'-p',project,...args);
 function must(result,label) {if(result.status!==0) throw new Error(label);return result.output.trim();}
 async function disk(estimated=true) {
@@ -118,14 +122,40 @@ async function start() {
   delete process.env.DRILL_IMAGE;
   await writeFile(join(scratch,'compose-vars'),'DRILL_IMAGE='+image+'\n',{mode:0o600,flag:'wx'});
   owned=true;must(await compose('up','-d','pg'),'container_start');
-  container=must(await compose('ps','-q','pg'),'container_id');
+  container=must(await compose('ps','-a','-q','pg'),'container_id');
   if(!/^[a-f0-9]{12,64}$/.test(container)) throw new Error('container_id');
-  let ready=false;
-  for(let i=0;i<60;i++) {
-    if((await docker('exec',container,'pg_isready','-U','postgres')).status===0) {ready=true;break;}
-    await new Promise(r=>setTimeout(r,1000));
+  const readiness=await waitForPostgres({docker:readinessDocker,container});
+  if(readiness.category!=='READY') {
+    await diagnose(readiness);
+    throw new Error('postgres_readiness');
   }
-  if(!ready) throw new Error('postgres_readiness');
+}
+async function diagnose(readiness={}) {
+  // Collect before cleanup; Docker inspect output stays in memory and is projected.
+  let summary;
+  try {
+    const inspected=await readinessDocker(['inspect',container]);
+    if(inspected.status!==0) throw new Error('inspect_failed');
+    const info=JSON.parse(inspected.output)[0];
+    let logs={status:1,output:''};
+    try {logs=await run('sudo',['-n','docker','logs','--tail','60',container],{mergeStderr:true,timeoutMs:5000,limit:1024*1024});} catch { /* Keep state even when logs exceed the bound. */ }
+    summary=diagnosticSummary(info,logs.output,readiness);
+    summary.logs_available=logs.status===0;
+  } catch {
+    summary={category:readiness.category ?? 'EXEC_FAILED',diagnostic_collection_failed:true};
+  }
+  // Apply the text filter to every projected string as well as logs.
+  summary=JSON.parse(JSON.stringify(summary,(_key,value)=>typeof value==='string'?sanitizeDiagnosticText(value):value));
+  console.log('DIAGNOSTIC | '+JSON.stringify({...summary,logs:undefined}));
+  try {
+    const destination=join(homedir(),'trip-record-backups','restore-drill');
+    await mkdir(destination,{recursive:true,mode:0o700});
+    const stat=await lstat(destination);
+    if(!stat.isDirectory() || stat.isSymbolicLink())throw new Error('diagnostic_directory');
+    const name='diagnostics-'+new Date().toISOString().replace(/[:.]/g,'-')+'-'+randomBytes(4).toString('hex')+'.json';
+    await writeFile(join(destination,name),JSON.stringify(summary,null,2)+'\n',{mode:0o600,flag:'wx'});
+    console.log('Diagnostic: '+join(destination,name));
+  } catch {console.log('FAIL | diagnostic_write; teardown will continue');}
 }
 async function cleanup() {
   if(finalizing)return;
@@ -146,6 +176,12 @@ async function cleanup() {
 async function main() {
   const [action,...args]=process.argv.slice(2);
   if(action==='disk') {console.log('PASS | '+JSON.stringify(await disk()));return;}
+  if(action==='diagnose') {
+    if(args.length)throw new Error('usage');
+    container=must(await docker('ps','-aq','--filter','label=com.docker.compose.project='+project,'--filter','label=com.docker.compose.service=pg'),'project_check');
+    if(!/^[a-f0-9]{12,64}$/.test(container))throw new Error('existing_container_required');
+    await diagnose();return;
+  }
   if(!['synthetic','real'].includes(action)) throw new Error('usage');
   keep=args.includes('--keep');
   const positional=args.filter(a=>a!=='--keep');
