@@ -6,8 +6,9 @@ import { context, members, NOW, sharedTrip } from './fixtures.ts';
 import type { Invitation, Member } from './types.ts';
 const unbound: Member = { id: 'demo-unbound', nickname: 'Alice', status: 'unbound', platformRole: 'member' };
 const account = { id: 'demo-binding-account', email: 'alice@example.test', emailVerified: true, provider: 'google' as const, suspended: false };
-const invitation: Invitation = { id: 'demo-bind-invite', name: '', target: { type: 'group', groupId: sharedTrip.groupId }, mode: 'email_bound', bindingMemberId: unbound.id, boundEmail: account.email, tokenHash: 'a'.repeat(64), expiresAt: '2027-01-12T00:00:00Z', maxUses: 1, usedCount: 1, version: 1, note: '', createdByMemberId: members[7].id };
-const proof = { type: 'email_bound' as const, invitation, successfullyAccepted: true };
+const invitation: Invitation = { id: 'demo-bind-invite', name: '', target: { type: 'group', groupId: sharedTrip.groupId }, mode: 'email_bound', bindingMemberId: unbound.id, boundEmail: account.email, tokenHash: 'a'.repeat(64), expiresAt: '2027-01-12T00:00:00Z', maxUses: 1, usedCount: 1, version: 1, note: '', createdByMemberId: context('Admin').member!.id };
+const targetMemberships = [{ groupId: sharedTrip.groupId, memberId: unbound.id, role: 'member' as const }];
+const proof = { actor: context('Admin'), targetMemberships, type: 'email_bound' as const, invitation, successfullyAccepted: true };
 test('A04 unbound member can share expenses; directed binding preserves fixed ID and external history', () => {
   const history = { payerId: unbound.id, amount: 0, ticketMemberId: unbound.id };
   assert.ok(canIncludeInExpenses(unbound));
@@ -25,9 +26,18 @@ test('A04 verified matching accepted email invitation or authorized admin confir
   assert.equal(bindMember(unbound, { ...account, emailVerified: false }, [], proof, NOW).ok, false);
   assert.equal(bindMember(unbound, account, [], { ...proof, successfullyAccepted: false }, NOW).ok, false);
   const actor = { ...context('Admin'), memberships: [...context('Admin').memberships, { groupId: sharedTrip.groupId, memberId: unbound.id, role: 'member' as const }] };
-  assert.ok(bindMember(unbound, account, [], { type: 'admin_confirmation', actor, groupId: sharedTrip.groupId, confirmed: true }, NOW).ok);
-  assert.equal(bindMember(unbound, account, [], { type: 'admin_confirmation', actor: context('乙'), groupId: sharedTrip.groupId, confirmed: true }, NOW).ok, false);
+  assert.ok(bindMember(unbound, account, [], { type: 'admin_confirmation', targetMemberships, actor, groupId: sharedTrip.groupId, confirmed: true }, NOW).ok);
+  assert.equal(bindMember(unbound, account, [], { type: 'admin_confirmation', targetMemberships, actor: context('乙'), groupId: sharedTrip.groupId, confirmed: true }, NOW).ok, false);
 });
 test('A04 PIN, nickname claim and local identity switch explicitly disabled', () => {
   for (const method of ['pin', 'nickname', 'local_identity_switch'] as const) assert.deepEqual(legacyClaim(method), { ok: false, reason: 'disabled', method });
+});
+
+test('R6 binding proofs recheck privileged roles and current creator authority', () => {
+ const privileged = { ...unbound, platformRole: 'owner' as const };
+ assert.equal(bindMember(privileged, account, [], proof, NOW).ok, false);
+ const ownerProof = { ...proof, actor: context('Owner'), invitation: { ...invitation, createdByMemberId: context('Owner').member!.id, confirmPrivilegedBinding: true } };
+ assert.equal(bindMember(privileged, account, [], ownerProof, NOW).ok, true);
+ assert.equal(bindMember(privileged, account, [], { ...ownerProof, actor: { ...ownerProof.actor, member: { ...ownerProof.actor.member!, status: 'suspended' } } }, NOW).ok, false);
+ assert.equal(bindMember(unbound, account, [], { ...proof, targetMemberships: [...targetMemberships, {groupId:'demo-other-group',memberId:unbound.id,role:'admin'}] }, NOW).ok, false);
 });

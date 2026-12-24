@@ -122,7 +122,7 @@ test('A03 application reject, expiry and withdrawal are explicit terminal transi
 test('A04 invitations cannot rebind account or claim legacy unbound member through quick/review', () => {
   assert.equal(acceptInvitation(invite(), identity, { ...state, members: [{ ...members[0], accountId: identity.account.id }] }, NOW, 'demo-app').ok, false);
   assert.equal(acceptInvitation(invite(), identity, { ...state, members: [identity.member] }, NOW, 'demo-app').ok, false);
-  assert.ok(acceptInvitation(invite(targets[0], 'email_bound', { bindingMemberId: identity.member.id }), identity, { ...state, members: [identity.member] }, NOW, 'demo-app').ok);
+  assert.ok(acceptInvitation(invite(targets[0], 'email_bound', { bindingMemberId: identity.member.id }), identity, { ...state, bindingCreator: context('Admin'), members: [identity.member], memberships: [{groupId: sharedTrip.groupId, memberId:identity.member.id,role:'member'}] }, NOW, 'demo-app').ok);
 });
 test('A03 tokens use injectable 32-byte CSPRNG and SHA-256 digest only', async () => {
   const raw = generateInviteToken(bytes => bytes.fill(7));
@@ -153,9 +153,21 @@ test('A02 A03 existing active member applying to another group keeps original qu
 
 test('A04 directed binding activates legacy member even when their target group relation already exists', () => {
   const i = invite(targets[0], 'email_bound', { bindingMemberId: identity.member.id });
-  const legacy = { ...state, members: [identity.member], memberships: [{ groupId: i.target.groupId, memberId: identity.member.id, role: 'member' as const }] };
+  const legacy = { ...state, bindingCreator: context('Admin'), members: [identity.member], memberships: [{ groupId: i.target.groupId, memberId: identity.member.id, role: 'member' as const }] };
   const result = acceptInvitation(i, identity, legacy, NOW, 'demo-app'); assert.ok(result.ok);
   assert.equal(result.value.kind, 'joined'); assert.equal(result.value.membership, undefined);
   assert.deepEqual(result.value.activateMember, { memberId: identity.member.id, accountId: identity.account.id });
   assert.equal(result.value.conditionalUpdate!.nextUsedCount, 1);
+});
+
+test('R6 invitation binding validates target roles at create and accept', () => {
+ const target = { ...identity.member, platformRole: 'owner' as const };
+ const input = { id:'demo-binding',target:targets[0],mode:'email_bound' as const,bindingMemberId:target.id,boundEmail:identity.account.email,tokenHash:'a'.repeat(64) };
+ const current = {...snapshot,members:[target],memberships:[]};
+ assert.equal(createInvitation(context('Admin'),input,current).ok,false);
+ assert.equal(createInvitation(context('Owner'),input,current).ok,false);
+ const created=createInvitation(context('Owner'),{...input,confirmPrivilegedBinding:true},current); assert.ok(created.ok);
+ const who={...identity,member:target};
+ assert.equal(acceptInvitation(created.value,who,{...state,members:[target],bindingCreator:context('Owner')},NOW,'demo-app').ok,true);
+ assert.equal(acceptInvitation(created.value,who,{...state,members:[target],bindingCreator:context('Admin')},NOW,'demo-app').ok,false);
 });

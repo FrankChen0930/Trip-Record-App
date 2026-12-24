@@ -8,7 +8,7 @@
 
 - `trip_members.platform_role` 只有 `owner/member`，預設 member。舊 `role=admin` **不自動升級**。`group_members.role` 為群組 admin/member，只有 Owner 的 RPC 可任命。
 - `trip_members.status` 為 unbound/active/suspended/archived；首次 migration 依 user_id 有無回填 active/unbound。停權覆蓋群組、同行、申請狀態與原有 hotfix helpers。待審放在申請，不改動已加入帳號狀態。
-- 所有既有旅程 `legacy_group_edit=true`，保留群組共編；新旅程 false、visibility 預設 group_shared。**明確 private 仍拒絕非同行者**。legacy 旗標不會建立任何同行關係，也不授予主辦人權限。
+- 所有既有旅程 `legacy_group_edit=true`，但僅遷移當下 `trip.group_id → group_members` 的固定 `legacy_trip_access` 快照保留原有存取；新旅程 false、visibility 預設 group_shared。**明確 private 仍拒絕非同行者**。legacy 旗標不會建立任何同行關係，也不授予主辦人權限。
 - organizer nullable；舊旅程不推測主辦人。新旅程要求建立者為所屬群組成員，資料庫自填主辦人並在同一筆交易建立同行關係。一般 authenticated 不能偽造 organizer、group 或 legacy flag。
 - 三種目標 group／group_trip／trip 與 quick／review／email_bound 都實作。預設審核、7 天、10 席；email_bound 必須一席。trip-only 不加入群組，group-only 不加入歷史同行。Owner／該群組 admin 可邀請新使用者；主辦人只能用 review/email_bound 邀請指定的可見既有 active 成員，無全站搜尋。
 - 所有取得資格都檢查受信任 `auth.identities` 的 Google provider、已驗證 Email；不信任 JWT 可自訂的 user_metadata。一般新申請不先建立 member。批准／快速接受後建立新的 member UUID；僅 email_bound 且明確 binding_member_id 才能綁定舊 UUID。**不因相同 Email 自動認領**，也不使用 PIN。
@@ -17,7 +17,7 @@
 - preview 只回目標種類、模式、期限、是否有席，需登入，不透露群組／旅程名稱、ID、信箱或備註，不耗席。呼叫 accept 是本人明確接受的介面；不可由 render／preview 自動呼叫。
 - 接受、批准、撤銷一律先鎖邀請列；member 建立／綁定再鎖 member table。group+trip、receipt、席次、member、audit 同交易，失敗全數回復。最後一席以鎖與 used_count check 保護；receipt 唯一邀請／帳號防重複。已有完整關係不再耗席；receipt 不會恢復已撤銷的同行關係。
 - 批准再次確認有效期、撤銷、席次、Google 身分、目標 group/trip、當前審核權與建立者權限。撤銷不撤回既有資格；待審批准被拒絕。重複 accept 回 already_joined；重複批准回 APPLICATION_NOT_PENDING。
-- group admin 可審核該群組／其旅程；主辦人可建立指定既有成員邀請，但審核與撤銷交由 Owner／群組 admin（§1.1 管理表）。退出群組即失去旁觀權，獨立同行關係保留；removeGroupMember 回傳仍可存取的該群組旅程 ID，另有 removeParticipant 明確撤銷。
+- group admin 可審核該群組／其旅程；主辦人可建立指定既有成員邀請，但審核與撤銷交由 Owner／群組 admin（§1.1 管理表）。退出群組即失去旁觀權，獨立同行關係保留；removeGroupMember 只回傳呼叫者可讀的該群組旅程 ID，並一律附不含數量的通用提示，不透露隱藏私人旅程的存在；另有 removeParticipant 明確撤銷。
 
 ## Schema
 
@@ -26,23 +26,24 @@
 | trip_members 新增 | platform_role、status；原 id／user_id／帳務文字不重寫 |
 | group_members 新增 | role 預設 member；pair unique 沿用 baseline，正式 constraint 尚待逐欄核對 |
 | trips 新增 | visibility、organizer_member_id、legacy_group_edit |
+| legacy_trip_access | trip/member PK、source=legacy_group_snapshot、created_at；首次遷移固定，不隨入群增長；無 client grants |
 | trip_participants | trip/member 複合 PK；kind=group_member/cross_group/one_off/unbound；added_by、created_at |
-| invitations | token_hash unique；target、group/trip、mode、expiry、max/used、created_by、revoked_at、note；bound_email、binding_member_id、existing_member_id 僅 RPC 內部可見 |
-| invite_applications | invite/user unique；applicant member nullable；pending/approved/rejected/expired/withdrawn；決策者與時間 |
+| invitations | token_hash unique；target、group/trip、mode、expiry、max/used、created_by、revoked_at、note；bound_email、binding_member_id、existing_member_id、privileged_binding_confirmed 僅 RPC 內部可見 |
+| invite_applications | invite/user unique；applicant member nullable；applicant_display_name、applicant_masked_email 僅限 reviewer RPC；pending/approved/rejected/expired/withdrawn；決策者與時間 |
 | invitation_receipts | invite/user PK，儲存成功接受的 member UUID；無原始 token |
 | audit_logs | actor member、action、target type/id、空 metadata、時間；僅 Owner 可讀，client 無寫入／修改／刪除權 |
 | itinerary/bucket/photos 新增 | phase1_shared=false；需主辦人明確發布，舊內容不自動發布；直接 client 修改已發布內容會取消發布 |
 | app_phase1 私有 schema | helper、trigger、hotfix 函式／policy 定義快照、首次回填與 active marker；無 client USAGE／EXECUTE |
 
-新表全部 RLS、anon 無權、無 client 寫入，SELECT 具 permissive＋restrictive fence。申請者只能讀本人狀態欄位；管理員透過限欄 queue RPC 取得其管理範圍。invitations 的 token_hash／Email／note 不在一般 SELECT grant 或列表 RPC。
+新表全部 RLS、anon 無權、無 client 寫入；開放 client SELECT 的表具 permissive＋restrictive fence，legacy_trip_access 完全不開放 client SELECT。申請者只能讀本人狀態欄位；管理員透過限欄 queue RPC 取得其管理範圍。invitations 的 token_hash／Email／note 不在一般 SELECT grant 或列表 RPC。
 
 保留未知既有 policies，只替換指定 hotfix policies；restrictive fence 抵擋寬鬆 permissive policies。現存 view／BYPASSRLS／服務角色等仍需正式 catalog review。覆寫 hotfix 的 `app_is_admin` 為平台 Owner；舊自動 Email claim 改回 INVITATION_REQUIRED，舊任意綁定 RPC 拒絕。群組角色、綁定、成員新增不接受直接 client 寫入。
 
 ## 權限表與分享欄位
 
-**普通 Owner 無旅程讀寫 bypass**；維護模式不在本批。helpers 為 SECURITY DEFINER、空 search_path，所有表／函式引用具 schema，只有對外 RPC／布林 helpers 授予 authenticated EXECUTE。
+**普通 Owner 無旅程讀寫 bypass**；Owner 讀寫維護工作階段不在本批（R6 DB 回退封鎖另述）。helpers 為 SECURITY DEFINER、空 search_path，所有表／函式引用具 schema，只有對外 RPC／布林 helpers 授予 authenticated EXECUTE。
 
-`app_trip_role` 回 organizer/participant/spectator/none。`app_can_read_trip` 表示可取得摘要；`app_can_edit_trip` 表示同行或 legacy 群組共編（private 除外）；`app_can_manage_trip` 僅主辦人。保留的 `app_can_access_trip` 改成 edit 語義，避免旁觀資格擴大媒體修改權。若存在 storage.objects，額外 restrictive `phase1_media_pending` 持續封鎖 trip-covers／trip-photos，因既有 media helper 仍含舊全站 admin 例外；不改 emergency lockdown，也不重寫 hotfix。媒體批次須先以新同行／文件模型取代 helper，再另行 review 此 fence。此 fence 會讓舊 hotfix 指紋重跑拒絕，這是刻意的順序保護；不可關閉 drift check。
+`app_trip_role` 回 organizer/participant/spectator/none。`app_can_read_trip` 表示可取得摘要；`app_can_edit_trip` 表示同行或 legacy 快照共編（private 除外）；`app_can_manage_trip` 僅主辦人。保留的 `app_can_access_trip` 改成 edit 語義，避免旁觀資格擴大媒體修改權。若存在 storage.objects，額外 restrictive `phase1_media_pending` 持續封鎖 trip-covers／trip-photos，因既有 media helper 仍含舊全站 admin 例外；不改 emergency lockdown，也不重寫 hotfix。媒體批次須先以新同行／文件模型取代 helper，再另行 review 此 fence。此 fence 會讓舊 hotfix 指紋重跑拒絕，這是刻意的順序保護；不可關閉 drift check。
 
 RLS 不能做逐列欄位遮罩。新旅程 raw `trips`／child rows 不直接開給 spectator；只經 `app_trip_summaries`／`app_trip_shared_content` 明確投影，符合 §1.2 欄位排除。
 
@@ -59,9 +60,9 @@ RLS 不能做逐列欄位遮罩。新旅程 raw `trips`／child rows 不直接�
 | journals | 新旅程暫拒絕，缺作者及私密分類 | 不可 | 不可 |
 | 同行名單 | 同行可見必要 nickname/kind；增刪限主辦人 | 不可 | 不可 |
 
-private 無旁觀摘要或分享內容。group_shared 明確發布也不回 note、map_url、ticket_link、booking_url、私人備註、原始 JSON、Email、相片 URL/key 或未發布資料。unknown item_type／category 採拒絕。封面暫回 null，album 只有索引；媒體批次實作簽名與分類前，不能聲稱相簿／封面功能完成。既有 legacy_group_edit 旅程仍保留 hotfix 群組共編／原有 child 可讀寫，這是 coordinator 核准的過渡例外；Owner 審查後應清除此旗標。
+private 無旁觀摘要或分享內容。group_shared 明確發布也不回 note、map_url、ticket_link、booking_url、私人備註、原始 JSON、Email、相片 URL/key 或未發布資料。unknown item_type／category 採拒絕。封面暫回 null，album 只有索引；媒體批次實作簽名與分類前，不能聲稱相簿／封面功能完成。既有 legacy_group_edit 旅程只為固定快照成員保留 hotfix 原有 child 可讀寫，且須仍在原群組、旅程非 private。此快照只保留遷移時既有成員的 production 行為，不是同行回填；之後入群者僅依 §1.2 旁觀 allowlist，不取得帳務、票券、private 或編輯權。主辦人／Owner 可經 app_set_legacy_group_edit 關閉開關。
 
-原 schema 不足以區分支出作者、票券本人、共用 memo、私人日記、相片上傳者。因此新旅程支出寫入／票券存取／journals／相片 metadata 更新及刪除採較窄權限；相片發布由主辦 RPC 留 audit。這些是待補欄位／整合，**不是將規格中的協作或本人權限刪除**。`lib/authz` 保留完整目標規格，SQL adapter 在資訊不足時進一步拒絕；兩側都已加入明確 legacy flag 與測試，群組關係不會變成同行。
+原 schema 不足以區分支出作者、票券本人、共用 memo、私人日記、相片上傳者。因此新旅程支出寫入／票券存取／journals／相片 metadata 更新及刪除採較窄權限；相片發布由主辦 RPC 留 audit。這些是待補欄位／整合，**不是將規格中的協作或本人權限刪除**。`lib/authz` 保留完整目標規格，SQL adapter 在資訊不足時進一步拒絕；兩側都已加入明確 legacy flag、固定快照與測試，群組關係不會變成同行。
 
 ## RPC 契約與 typed client
 
@@ -69,7 +70,7 @@ private 無旁觀摘要或分享內容。group_shared 明確發布也不回 note
 
 | RPC | 輸入／輸出及權限 |
 |---|---|
-| app_create_invitation | p_target={type,groupId,tripId?}、mode=review、expires_at?、max_uses?、note?、bound_email?、binding_member_id?、existing_member_id? → {id,token}；token 不得持久化或進 analytics |
+| app_create_invitation | p_target={type,groupId,tripId?}、mode=review、expires_at?、max_uses?、note?、bound_email?、binding_member_id?、existing_member_id?、confirm_privileged_binding=false → {id,token}；token 不得持久化或進 analytics |
 | app_preview_invitation | p_token → {targetType,mode,expiresAt,available}；登入後最少資訊，不消耗席次 |
 | app_accept_invitation | p_token → {status: joined/already_joined, memberId} 或 {status,applicationId}；本人顯式操作 |
 | app_approve_application | p_id → joined/already_joined；Owner／對應群組 admin |
@@ -77,8 +78,9 @@ private 無旁觀摘要或分享內容。group_shared 明確發布也不回 note
 | app_batch_approve_applications | p_ids（最多100）→ [{id,ok,result? ,error?}]；逐筆 savepoint，錯誤只回白名單 symbolic code |
 | app_revoke_invitation | p_id → void；鎖列，禁止後續加入／批准 |
 | app_list_invitations | → 管理範圍或自己建立的限欄列表，無 hash／note／Email |
-| app_list_invite_applications | p_invitation → id/status/nickname/created_at/decided_at；群組範圍檢查 |
+| app_list_invite_applications | p_invitation → id/status/nickname/ masked_email/created_at/decided_at；群組範圍檢查 |
 | app_my_applications | → 本人 id/invitation_id/status/created_at/decided_at；pending 資格不影響原平台權限 |
+| app_set_legacy_group_edit | p_trip／p_enabled → void；主辦人／Owner，只切換開關、不改快照 |
 | app_current_membership | → 本人 id/nickname/status/platformRole/groups[{groupId,role}] 或 null |
 | app_list_trip_participants | p_trip → member_id/nickname/kind；主辦／同行 |
 | app_trip_summaries / app_trip_shared_content | → 上述明確投影；limited 不回分享內容 |
@@ -107,7 +109,9 @@ Owner 待辦（不由 worker 執行）：
 4. payer／participants／split_details／ticket member_name 保留原值；同名、改名、自訂零元與不明資料不猜人、不合併。無群組旅程保持 restricted；unknown wish 以 restrictive owner fence 拒絕，含平常的 Owner；個人收藏只限 found_by 本人。
 5. 完成媒體、帳務作者、票券本人／授權、共用筆記與日記作者分離，才解除對應的新旅程拒絕。
 
-Rollback 是**保留資料的權限回退**：先凍結受影響寫入，還原快照中的 hotfix 函式與指定 policies，撤掉 Phase 1 trigger、對外 RPC 權限與新表 client 權限；所有新增欄位、participants、applications、receipts、audit 均保留。不刪資料、不回復 PIN／匿名權限，不承諾刪除所有 DDL。回退後 hotfix 本身的既有舊 admin 語義會恢復，須保持 Data API 關閉並由 Owner 評估；**這不代表安全正式上線方案**。保留 marker 供重套用，不允許 rollback 期間繼續建立未分類資料。若要完全移除 DDL，需另行授權與資料保全計畫。
+Rollback 是**保留資料且維持封鎖的權限回退**：第一步保存 authenticated ACL 並撤銷 public／anon／authenticated 對全部 public 表（含 column ACL）的權限及 public 函式 EXECUTE，同時對每張表安裝 restrictive maintenance fence；之後才還原指定 hotfix definitions、移除 Phase 1 policies／triggers。所有資料表原名保留，僅卸除政策與入口，不刪除／改名資料；快照、participants、applications、receipts、audit、停權狀態與新增欄位均保留。Storage restrictive media lockdown 保留。回退交易完成後仍在 DB 維護封鎖，不能把 Data API 關閉當成唯一保障。
+
+解鎖是獨立 Owner 操作：先審查並重新套用 Phase 1 forward，再執行 `supabase/phase1/maintenance_unlock.sql` 恢復保存的 authenticated ACL、移除 maintenance fences。未重套用即拋出 REAPPLY_PHASE1_REQUIRED；重套用本身也不恢復 RPC EXECUTE。解鎖後由 Phase 1 的 active/status helper 繼續拒絕原已 suspended／archived 者，private、邀請認領與快照語義不退回 hotfix 舊規則。anon 及 media restrictive fences 不解鎖。本腳本僅供隔離演練，正式 schema／ACL 仍需核實與獨立核准。
 
 ## 驗收與限制
 
@@ -176,3 +180,67 @@ npm run test:e2e:clean
 ```
 
 前者 exit 0：138 項，134 passed、4 skipped、0 unexpected、0 flaky，三個 Chromium 專案、單一 worker，約 6.8 分鐘。4 skipped 為套件既有平台條件，沒有為本批新增 skip 或 expected failure。由於受限沙箱已確認子程序 EPERM，此唯一 E2E 在較寬鬆本機環境執行，仍沿用既有 env-excluding／外網拒絕 wrapper 與 synthetic mock；不是正式 OAuth／DB／Storage／R2 驗證。後者 exit 0，Playwright 產物與此 checkout 的隔離 E2E workspace 均已清理。最後 tracked diff 與新增 owned files 的空白檢查通過。
+
+
+## R6 修正與選用雙 session 演練
+
+對應規格 §1.1／§1.3、A04／A06：未綁定 Owner 或持有任何群組 admin 的身分，僅平台 Owner 可使用 `p_confirm_privileged_binding=true` 明確確認後綁定。SQL 保存確認旗標，create 與 accept 重新檢查目標角色、建立者目前 active Owner 資格；一般 group admin 僅可綁定本群組 plain member，其他群組仍有關係者採較窄拒絕。任命 admin 必須是 active 且已綁定帳號。lib/authz 與 typed API 同步，沒有新增 UI。
+
+對應 §1.3：apply 時從 verified Google `auth.identities.identity_data.full_name/name` 保存最長 100 字 display name；無名稱即 null，不以 Email 預設姓名。同時保存 `首字***@domain`，只由對應 invitation 的 reviewer RPC 回傳 nickname（display snapshot）與 masked_email；申請者本人和其他人沒有識別欄位 SELECT 權限，無全站名冊。這不代表後續 Google 暱稱／頭像 UI 已完成。
+
+PGlite 一個 backend 的排隊競爭只驗證順序結果。新增 `scripts/drill/concurrency-invite.sh`，不由 npm test 執行；**本次未執行，不宣稱 A03 真正並行已通過**。Owner 可在已存在、無公開 port 的隔離 drill PostgreSQL 容器執行：
+
+```bash
+sudo -v
+bash scripts/drill/concurrency-invite.sh
+```
+
+腳本僅以 `sudo docker exec` 的 Unix socket 操作，拒絕缺少／多個 drill 容器及 published ports，不拉 image、不用任何 dotenv、dump 或外部 DB URL。建立獨立 synthetic DB，最後刪除該次 DB 與兩個暫存 log；不更動原 drill DB。每個案例啟動兩個 psql sessions，A 先鎖 invitation，觀察 PgSleep barrier 後才讓 B 進入，交易／statement timeout 限制 15 秒。預期六列 PASS：accept/accept 與 approve/approve 只能一席成功（B=INVITE_FULL）；revoke/accept、revoke/approve 的 B=INVITE_REVOKED；accept/revoke 保留已接受的一席但封鎖後續；expiry 在鎖等待後 B=INVITE_EXPIRED、零耗席。這驗證真實共享 PostgreSQL 的鎖交錯，但不窮舉所有排程或代替正式服務驗收。
+
+R6 失敗先行證據：加入五組回歸後，原實作在 binding、snapshot、private ID、applicant name、rollback 各重現失敗；修正後另補票券／帳務快照保留與關閉、全部 public 表撤權、舊 claim RPC 拒絕、重套用仍封鎖、停權解鎖後拒絕。實際指令結果見下方 R6 驗證紀錄。
+
+R6 的 domain parity 另同步 `lib/authz/binding.ts` 與 `invitation.ts`：binding proof 必須帶目前建立者身分與完整目標群組關係；create／accept 模擬也重新檢查角色與 Owner confirmation，缺少 trusted snapshot 即拒絕。admin 任命純函式要求明確 active bound target；既有 permission matrix 補上目標，不減少矩陣案例。測試包含 Owner／跨群 admin／停權建立者與缺省確認的拒絕。
+
+R6 修改檔案（20，保留未提交）：
+
+```text
+supabase/phase1/20261226000100_phase1_membership.sql
+supabase/phase1/20261226000100_phase1_membership.rollback.sql
+supabase/phase1/maintenance_unlock.sql
+lib/authz/types.ts
+lib/authz/policy.ts
+lib/authz/policy.test.ts
+lib/authz/permission-matrix.test.ts
+lib/authz/binding.ts
+lib/authz/binding.test.ts
+lib/authz/invitation.ts
+lib/authz/invitation.test.ts
+features/invitations/api.ts
+features/invitations/api.test.ts
+features/invitations/errors.ts
+features/memberships/api.ts
+tests/db/phase1-membership.test.mjs
+scripts/drill/concurrency-invite.sh
+docs/phases/phase-1/MEMBERSHIP_INVITATIONS.md
+docs/phases/phase-1/MIGRATION_DESIGN.md
+docs/phases/phase-1/REVIEW_R6_MEMBERSHIP.md
+```
+
+R6 最終驗證（本機、synthetic、無網路安裝）：
+
+| 精確命令 | 實際結果 |
+|---|---|
+| `npm run typecheck` | exit 0 |
+| 下列 `npm_config_offline=true npx eslint ...` | exit 0，0 diagnostics |
+| `npm test` | 最終 exit 0，46 tests／46 pass／0 fail／0 skip（Node reporter 檔案隔離計數）；中途將任命 helper 改為明確 target 時，曾有矩陣呼叫未同步的 45 pass／1 fail，已修正呼叫並完整重跑，沒有刪除／跳過案例 |
+| `npm run test:db` | 最終 exit 0，63 tests／63 pass／0 fail／0 skip；batch A 22 cases |
+| `npm run test:scripts` | 受限沙箱 exit 1，65 pass／4 fail，子程序 stdout 空；最小 synthetic spawnSync 重現 error=EPERM。相同原命令以較寬鬆本機權限重跑 exit 0，69 pass／0 fail／0 skip；測試未放寬 |
+| `node --test --test-isolation=none tests/db/phase1-membership.test.mjs` | 修正前新增 R6 五組各失敗；最終針對性驗證 exit 0，22 pass／0 fail |
+| `bash -n scripts/drill/concurrency-invite.sh` | exit 0，僅語法檢查，未執行 Docker／psql 演練 |
+| `git diff --check` | exit 0 |
+
+```bash
+npm_config_offline=true npx eslint features/invitations/api.ts features/invitations/api.test.ts features/invitations/errors.ts features/memberships/api.ts lib/authz/policy.ts lib/authz/policy.test.ts lib/authz/types.ts lib/authz/permission-matrix.test.ts lib/authz/binding.ts lib/authz/binding.test.ts lib/authz/invitation.ts lib/authz/invitation.test.ts tests/db/phase1-membership.test.mjs
+```
+
+本批沒有 UI 修改，依指示不執行 E2E。未執行 concurrency-invite.sh、未存取正式服務／真實 dotenv、未套用正式 SQL、未 commit／push／merge。未完成項：Owner 的真實雙 session 演練、production schema／ACL 逐項核實、後續 Auth／媒體／Realtime／UI 整合與正式安全複審；不能把此修正當作上線核准。

@@ -48,8 +48,8 @@ test('A05 organizer removes others photos only with audit flag; own removal allo
   assert.ok(p.canRemovePhoto(context('乙'), members[1].id).allow);
 });
 test('A06 only Owner appoints admins/creates groups; group membership needed even for Owner trip creation', () => {
-  assert.ok(p.canAppointGroupAdmin(context('Owner')).allow);
-  assert.equal(p.canAppointGroupAdmin(context('Admin')).allow, false);
+  assert.ok(p.canAppointGroupAdmin(context('Owner'), context('丙').member!).allow);
+  assert.equal(p.canAppointGroupAdmin(context('Admin'), context('丙').member!).allow, false);
   assert.equal(p.canCreateTripInGroup(context('Owner'), sharedTrip.groupId).allow, false);
   assert.ok(p.canCreateTripInGroup(context('丙'), sharedTrip.groupId).allow);
   assert.equal(p.canCreateTripInGroup(context('己'), sharedTrip.groupId).allow, false);
@@ -138,7 +138,7 @@ test('A02 suspension, archival and unbound status override existing participatio
 });
 
 test('legacy group co-editing is an explicit compatibility flag, never a participant or private-doc grant', () => {
-  const legacy = context('丙', { ...sharedTrip, legacyGroupEdit: true });
+  const legacy = context('丙', { ...sharedTrip, legacyGroupEdit: true, legacySnapshotMemberIds: [context('丙').member!.id] });
   assert.equal(p.isParticipant(legacy), false);
   assert.equal(p.canEditItinerary(legacy).allow, true);
   assert.equal(p.canReadTripField(legacy, 'expenses').allow, true);
@@ -147,4 +147,14 @@ test('legacy group co-editing is an explicit compatibility flag, never a partici
   assert.equal(p.canEditItinerary({ ...legacy, trip: { ...legacy.trip, visibility: 'private' } }).allow, false);
   assert.equal(p.canEditItinerary({ ...legacy, member: { ...legacy.member!, status: 'suspended' } }).allow, false);
   assert.equal(p.canEditItinerary(context('丙')).allow, false);
+});
+
+test('R6 later joiners and unbound admin appointments are denied', () => {
+ const c = context('丙', { ...sharedTrip, legacyGroupEdit: true, legacySnapshotMemberIds: [] });
+ assert.equal(p.canEditItinerary(c).allow, false);
+ assert.equal(p.canReadTripField(c, 'expenses').allow, false);
+ const target = { ...context('丙').member!, status: 'unbound' as const, accountId: undefined };
+ assert.equal(p.canAppointGroupAdmin(context('Owner'), target).allow, false);
+ assert.equal(p.canBindMember(context('Owner'), {...target, platformRole:'owner'}, [], sharedTrip.groupId).allow, false);
+ assert.equal(p.canBindMember(context('Owner'), {...target, platformRole:'owner'}, [], sharedTrip.groupId, true).allow, true);
 });

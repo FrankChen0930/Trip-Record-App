@@ -8,6 +8,7 @@ export interface CreateInvitation {
   note?: string;
   boundEmail?: string;
   bindingMemberId?: string;
+  confirmPrivilegedBinding?: boolean;
   /** Organizer invitations must name a visible active member, and use review/email_bound. */
   existingMemberId?: string;
 }
@@ -19,7 +20,7 @@ export type ApplicationResult = { status: ApplicationStatus; applicationId: stri
 export type AcceptResult = JoinResult | ApplicationResult;
 export type ApproveResult = JoinResult;
 export type BatchApproval = { id: string; ok: true; result: ApproveResult } | { id: string; ok: false; error: string };
-export interface ApplicationSummary { id: string; status: ApplicationStatus; nickname: string | null; created_at: string; decided_at: string | null }
+export interface ApplicationSummary { id: string; status: ApplicationStatus; nickname: string | null; masked_email: string | null; created_at: string; decided_at: string | null }
 export interface InvitationSummary { id: string; targetType: InviteTarget['type']; groupId: string; tripId: string | null; mode: InviteMode; expiresAt: string; maxUses: number; usedCount: number; revokedAt: string | null; createdAt: string }
 export interface OwnApplication { id: string; invitation_id: string; status: ApplicationStatus; created_at: string; decided_at: string | null }
 export function createInvitationsApi(client: MembershipRpcClient) {
@@ -30,6 +31,7 @@ export function createInvitationsApi(client: MembershipRpcClient) {
       p_target: input.target, p_mode: input.mode ?? 'review', p_expires_at: input.expiresAt ?? null,
       p_max_uses: input.maxUses ?? null, p_note: input.note ?? null, p_bound_email: input.boundEmail ?? null,
       p_binding_member_id: input.bindingMemberId ?? null, p_existing_member_id: input.existingMemberId ?? null,
+      p_confirm_privileged_binding: input.confirmPrivilegedBinding ?? false,
     }),
     preview: (token: string) => membershipRpc<InvitationPreview>(client, 'app_preview_invitation', { p_token: token }),
     /** Explicit user acceptance only; never call from preview/render effects. */

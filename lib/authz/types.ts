@@ -13,6 +13,7 @@ export interface Trip {
   id: Id; groupId: Id; organizerMemberId: Id; name: string; visibility: Visibility; lifecycle: Lifecycle;
   /** Reviewed hotfix compatibility only. Never infer a participant from this flag. */
   legacyGroupEdit?: boolean;
+  legacySnapshotMemberIds?: readonly Id[];
   startLocalDate: string; endLocalDate: string; startTimezone: string; endTimezone: string;
   manualLifecycle?: 'completed' | 'archived' | 'wrap_up'; version: number; reopenRecords: readonly ReopenRecord[];
 }
@@ -21,7 +22,7 @@ export type InviteTarget = { type: 'group'; groupId: Id } | { type: 'group_trip'
 export type InviteMode = 'quick' | 'review' | 'email_bound';
 export interface Invitation {
   id: Id; name: string; target: InviteTarget; mode: InviteMode; tokenHash: string; createdByMemberId: Id;
-  expiresAt: string; maxUses: number; usedCount: number; version: number; revokedAt?: string; note: string; boundEmail?: string; existingAccountId?: Id; bindingMemberId?: Id;
+  expiresAt: string; maxUses: number; usedCount: number; version: number; revokedAt?: string; note: string; boundEmail?: string; existingAccountId?: Id; bindingMemberId?: Id; confirmPrivilegedBinding?: boolean;
 }
 export type ApplicationStatus = 'pending' | 'approved' | 'rejected' | 'expired' | 'withdrawn';
 export interface InviteApplication { id: Id; invitationId: Id; accountId: Id; memberId: Id; status: ApplicationStatus; createdAt: string }

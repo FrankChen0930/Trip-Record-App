@@ -310,14 +310,101 @@ test('typed read RPCs return only authorized membership, participant and audit f
  assert.ok((await as(1,()=>rows('select * from app_list_audit_logs(10)'))).length<=10);
  await as(108,()=>error('select * from app_list_audit_logs(10)',[],'OWNER_REQUIRED'));
 });
+test('R6 privileged unbound binding requires explicit Owner confirmation at create and accept; appointment requires active binding',async()=>{
+ for(const n of [400,401,402,403]) {
+  await db.query("insert into trip_members(id,nickname) values($1,'合成待綁定')",[id(n)]);
+  await db.query('insert into group_members(group_id,member_id) values($1,$2)',[id(10),id(n)]);
+ }
+ await db.query("update trip_members set platform_role='owner' where id=$1",[id(400)]);
+ await db.query("insert into group_members(group_id,member_id,role) values($1,$2,'admin')",[id(11),id(401)]);
+ for(const n of [400,401]) {
+  await assert.rejects(invite('group','email_bound',{actor:108,email:`person${n+10}@example.test`,binding:n}),e=>e.message==='BINDING_CONFLICT');
+  await assert.rejects(invite('group','email_bound',{email:`person${n+10}@example.test`,binding:n}),e=>e.message==='BINDING_CONFLICT');
+  await identity(n+10);
+  const i=await as(1,()=>value("select app_create_invitation($1,'email_bound',null,null,null,$2,$3,null,true)",[{type:'group',groupId:id(10)},`person${n+10}@example.test`,id(n)]));
+  assert.equal((await accept(n+10,i)).memberId,id(n));
+ }
+ const i=await invite('group','email_bound',{actor:108,email:'person412@example.test',binding:402});
+ await identity(412);
+ await db.query("insert into group_members(group_id,member_id,role) values($1,$2,'admin')",[id(11),id(402)]);
+ await as(412,()=>error('select app_accept_invitation($1)',[i.token],'BINDING_CONFLICT'));
+ const j=await invite('group','email_bound',{actor:108,email:'person413@example.test',binding:403});
+ await identity(413); await db.query("update trip_members set platform_role='owner' where id=$1",[id(403)]);
+ await as(413,()=>error('select app_accept_invitation($1)',[j.token],'BINDING_CONFLICT'));
+ await as(1,()=>error('select app_set_group_admin($1,$2,true)',[id(10),id(402)],'ACTIVE_BOUND_MEMBER_REQUIRED'));
+});
+test('R6 migration snapshot excludes later joiners and switch revokes historical rights',async()=>{
+ await member(420,10);
+ const [ticket]=await rows("insert into trip_itinerary(trip_id,item_type,location) values($1,'ticket','合成歷史票券') returning id",[id(40)]);
+ await db.query("insert into trip_member_ticket_status(itinerary_id,member_name) values($1,'合成歷史同行者')",[ticket.id]);
+ await as(2,async()=>{
+  assert.ok((await rows('select * from trip_expenses where trip_id=$1',[id(40)])).length>0);
+  assert.ok((await rows('select * from trip_member_ticket_status where itinerary_id=$1',[ticket.id])).length>0);
+ });
+ await as(420,async()=>{
+  assert.equal(await value('select app_can_edit_trip($1)',[id(40)]),false);
+  assert.equal((await rows('select * from trip_expenses where trip_id=$1',[id(40)])).length,0);
+  assert.equal((await rows('select * from trip_member_ticket_status where itinerary_id=$1',[ticket.id])).length,0);
+ });
+ await as(2,()=>value('select app_can_edit_trip($1)',[id(40)])).then(x=>assert.equal(x,true));
+ await as(1,()=>value('select app_set_legacy_group_edit($1,false)',[id(40)]));
+ await as(2,async()=>{
+  assert.equal(await value('select app_can_edit_trip($1)',[id(40)]),false);
+  assert.equal((await rows('select * from trip_expenses where trip_id=$1',[id(40)])).length,0);
+  assert.equal((await rows('select * from trip_member_ticket_status where itinerary_id=$1',[ticket.id])).length,0);
+ });
+});
+test('R6 removal hides private trip IDs with unconditional count-free hint',async()=>{
+ await member(421,10);
+ await db.query("insert into trips(id,name,group_id,organizer_member_id,visibility) values($1,'合成隱藏',$2,$3,'private')",[id(422),id(10),id(101)]);
+ await db.query("insert into trip_participants(trip_id,member_id,kind) values($1,$2,'group_member')",[id(422),id(421)]);
+ const r=await as(108,()=>value('select app_remove_group_member($1,$2)',[id(10),id(421)]));
+ assert.deepEqual(r,{remainingTripIds:[],hint:'同行資格需由對應主辦人另行確認與撤銷'});
+});
+test('R6 verified Google applicant name and masked email are reviewer-only',async()=>{
+ await identity(430,'applicant@example.test');
+ await db.query("update auth.identities set identity_data=identity_data || '{\"full_name\":\"合成申請者\"}'::jsonb where user_id=$1",[id(430)]);
+ const i=await invite('group','review'); await accept(430,i);
+ const [a]=await as(108,()=>rows('select * from app_list_invite_applications($1)',[i.id]));
+ assert.equal(a.nickname,'合成申請者'); assert.equal(a.masked_email,'a***@example.test');
+ await as(105,()=>error('select * from app_list_invite_applications($1)',[i.id],'INVITE_FORBIDDEN'));
+ await member(431,11,'admin');
+ await as(431,()=>error('select * from app_list_invite_applications($1)',[i.id],'INVITE_FORBIDDEN'));
+ await identity(432,'nameless@example.test'); await accept(432,i);
+ const nameless=(await as(108,()=>rows('select * from app_list_invite_applications($1)',[i.id]))).find(r=>r.id!==a.id);
+ assert.equal(nameless.nickname,null); assert.equal(nameless.masked_email,'n***@example.test');
+ for(const n of [105,430]) await as(n,()=>assert.rejects(db.query('select applicant_display_name,applicant_masked_email from invite_applications'),e=>e.code==='42501'));
+});
 test('rollback retains data, closes Phase1 entry points and reapply preserves new trip flags',async()=>{
+ await as(102,()=>value('select app_can_edit_trip($1)',[id(200)])).then(x=>assert.equal(x,true));
+ await as(1,()=>value("select app_set_member_status($1,'suspended')",[id(102)]));
  const counts=await rows('select (select count(*) from invitations) invites,(select count(*) from trip_participants) participants,(select count(*) from audit_logs) logs');
+ const preserved=await rows('select * from legacy_trip_access order by trip_id,member_id');
  await db.exec(rollback);
+ assert.deepEqual(await rows('select * from legacy_trip_access order by trip_id,member_id'),preserved);
+ for(const n of [1,108,101]) await as(n,async()=>{
+  await assert.rejects(db.query('select id from trips'),e=>e.code==='42501');
+  await assert.rejects(db.query('select id from trip_members'),e=>e.code==='42501');
+  const tables=await rows("select tablename from pg_tables where schemaname='public'");
+  for(const {tablename} of tables) await assert.rejects(db.query(`select * from public.${tablename}`),e=>e.code==='42501');
+  await assert.rejects(db.query('select app_claim_member_by_verified_email()'),e=>e.code==='42501');
+ });
+ const unlock=await readFile(new URL('../../supabase/phase1/maintenance_unlock.sql',import.meta.url),'utf8');
+ await assert.rejects(db.exec(unlock),e=>e.message==='REAPPLY_PHASE1_REQUIRED');
+ await db.exec('rollback');
  assert.equal(await value("select count(*) from pg_policies where tablename='trip_itinerary' and policyname='phase1_future_fence'"),1);
  await as(108,()=>assert.rejects(db.query('select app_trip_role($1)',[id(200)]),e=>e.code==='42501'));
  await as(108,()=>assert.rejects(db.query('select id from invitations'),e=>e.code==='42501'));
  assert.deepEqual(await rows('select (select count(*) from invitations) invites,(select count(*) from trip_participants) participants,(select count(*) from audit_logs) logs'),counts);
  await db.exec(forward);
+ await as(101,()=>assert.rejects(db.query('select * from app_trip_summaries()'),e=>e.code==='42501'));
+ await db.exec(unlock);
+ await as(102,async()=>{
+  assert.equal(await value('select app_is_active_member()'),false);
+  assert.deepEqual(await rows('select id from trips'),[]);
+  assert.deepEqual(await rows('select * from app_trip_summaries()'),[]);
+ });
+ await as(108,()=>value('select app_can_read_trip($1)',[id(202)])).then(x=>assert.equal(x,false));
  assert.equal(await value('select legacy_group_edit from trips where id=$1',[id(200)]),false);
  await as(101,()=>value('select app_trip_role($1)',[id(200)])).then(x=>assert.equal(x,'organizer'));
 });

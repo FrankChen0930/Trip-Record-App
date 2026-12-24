@@ -3,13 +3,13 @@ import { platformAccess, isParticipant, organizer, organizerAuthority } from './
 export { platformAccess, isParticipant } from './identity.ts';
 import type { AuthzContext, InviteTarget, McpGrant, McpScope, MaintenanceSession, PrivateDocument, TripAction } from './types.ts';
 import { lifecycleAllows } from './lifecycle.ts';
-export const REASONS = ['allowed', 'unauthenticated', 'platform_inactive', 'not_related', 'field_private', 'participant_required', 'organizer_required', 'document_grant_required', 'group_admin_required', 'owner_required', 'group_member_required', 'lifecycle_locked', 'audit_required', 'maintenance_read', 'maintenance_write', 'mcp_denied', 'grant_denied', 'confirmation_required'] as const;
+export const REASONS = ['binding_conflict', 'active_bound_member_required', 'allowed', 'unauthenticated', 'platform_inactive', 'not_related', 'field_private', 'participant_required', 'organizer_required', 'document_grant_required', 'group_admin_required', 'owner_required', 'group_member_required', 'lifecycle_locked', 'audit_required', 'maintenance_read', 'maintenance_write', 'mcp_denied', 'grant_denied', 'confirmation_required'] as const;
 export type Reason = typeof REASONS[number];
 export interface Decision { allow: boolean; reason: Reason; auditRequired?: boolean }
 const yes = (reason: Reason = 'allowed'): Decision => ({ allow: true, reason });
 const no = (reason: Reason): Decision => ({ allow: false, reason });
 const inGroup = (c: AuthzContext, groupId = c.trip.groupId): boolean => !!c.member && c.memberships.some(g => g.groupId === groupId && g.memberId === c.member!.id);
-const legacyEditor = (c: AuthzContext): boolean => c.trip.legacyGroupEdit === true && c.trip.visibility !== 'private' && inGroup(c);
+const legacyEditor = (c: AuthzContext): boolean => c.trip.legacyGroupEdit === true && c.trip.visibility !== 'private' && inGroup(c) && !!c.member && (c.trip.legacySnapshotMemberIds ?? []).includes(c.member.id);
 const owner = (c: AuthzContext): boolean => c.member?.platformRole === 'owner';
 const readActions: readonly TripAction[] = ['view_list', 'read_summary', 'read_field', 'read_private_doc'];
 function maintenance(c: AuthzContext, action: TripAction): Decision | undefined {
@@ -88,7 +88,19 @@ export function canCreateGroup(c: AuthzContext): Decision {
   const base = platformAccess(c);
   return !base.allow ? base : c.channel === 'mcp' ? no('mcp_denied') : owner(c) ? yes() : no('owner_required');
 }
-export const canAppointGroupAdmin = canCreateGroup;
+export function canAppointGroupAdmin(c: AuthzContext, target: import('./types.ts').Member): Decision {
+  const base = canCreateGroup(c);
+  return !base.allow ? base : (target.status !== 'active' || !target.accountId) ? no('active_bound_member_required') : base;
+}
+export function canBindMember(c: AuthzContext, target: import('./types.ts').Member, roles: readonly import('./types.ts').GroupMembership[], groupId: string, confirmed = false): Decision {
+  const base = canManageGroup(c, groupId);
+  if (!base.allow) return base;
+  if (target.status !== 'unbound' || target.accountId) return no('binding_conflict');
+  const memberships = roles.filter(g => g.memberId === target.id);
+  const privileged = target.platformRole === 'owner' || memberships.some(g => g.role === 'admin');
+  if (privileged && !(owner(c) && confirmed)) return no('binding_conflict');
+  return owner(c) || (memberships.some(g => g.groupId === groupId && g.role === 'member') && memberships.every(g => g.groupId === groupId)) ? yes() : no('binding_conflict');
+}
 export function canCreateTripInGroup(c: AuthzContext, groupId: string): Decision {
   const base = platformAccess(c);
   return !base.allow ? base : c.channel === 'mcp' ? no('mcp_denied') : inGroup(c, groupId) ? yes() : no('group_member_required');

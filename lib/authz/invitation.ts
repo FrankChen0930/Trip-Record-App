@@ -1,17 +1,17 @@
 /** DRAFT — NOT RECONCILED WITH PRODUCTION SCHEMA. No persistence or raw-token storage. */
 import type { AuthzContext, Group, GroupMembership, Id, Invitation, InviteApplication, InviteMode, InviteTarget, Member, PlatformAccount, Trip, TripParticipant } from './types.ts';
-import { canInvite, canApproveApplication } from './policy.ts';
+import { canInvite, canApproveApplication, canBindMember } from './policy.ts';
 export type InviteError = 'invalid_input' | 'admin_grant_forbidden' | 'authority_denied' | 'target_invalid' | 'expired' | 'revoked' | 'full' | 'identity_required' | 'explicit_accept_required' | 'wrong_email' | 'inactive' | 'application_not_pending' | 'application_mismatch';
 export type Result<T> = { ok: true; value: T } | { ok: false; reason: InviteError };
 const fail = (reason: InviteError): Result<never> => ({ ok: false, reason });
 const ok = <T>(value: T): Result<T> => ({ ok: true, value });
-export interface TargetSnapshot { groups: readonly Group[]; trips: readonly Trip[] }
+export interface TargetSnapshot { groups: readonly Group[]; trips: readonly Trip[]; members?: readonly Member[]; memberships?: readonly GroupMembership[] }
 function targetValid(target: InviteTarget, snapshot: TargetSnapshot): boolean {
   return snapshot.groups.some(g => g.id === target.groupId) && (target.type === 'group' || snapshot.trips.some(t => t.id === target.tripId && t.groupId === target.groupId));
 }
 export interface CreateInvitationInput {
   id: Id; name?: string; target: InviteTarget; mode?: InviteMode; tokenHash: string; expiresAt?: string;
-  maxUses?: number; note?: string; boundEmail?: string; platformRole?: string; groupRole?: string; existingAccountId?: Id; bindingMemberId?: Id;
+  maxUses?: number; note?: string; boundEmail?: string; platformRole?: string; groupRole?: string; existingAccountId?: Id; bindingMemberId?: Id; confirmPrivilegedBinding?: boolean;
 }
 export function createInvitation(actor: AuthzContext, input: CreateInvitationInput, snapshot: TargetSnapshot): Result<Invitation> {
   if ((input.platformRole && input.platformRole !== 'member') || (input.groupRole && input.groupRole !== 'member')) return fail('admin_grant_forbidden');
@@ -22,9 +22,13 @@ export function createInvitation(actor: AuthzContext, input: CreateInvitationInp
   if (!Number.isFinite(now)) return fail('invalid_input');
   const expiresAt = input.expiresAt ?? new Date(now + 7 * 86400_000).toISOString();
   if (input.bindingMemberId && (mode !== 'email_bound' || !input.bindingMemberId.trim())) return fail('invalid_input');
+  if (input.bindingMemberId) {
+    const target = snapshot.members?.find(m => m.id === input.bindingMemberId);
+    if (!target || !snapshot.memberships || !canBindMember(actor, target, snapshot.memberships, input.target.groupId, input.confirmPrivilegedBinding).allow) return fail('authority_denied');
+  }
   const maxUses = input.maxUses ?? (mode === 'email_bound' ? 1 : 10);
   if (!input.id.trim() || !/^[a-f0-9]{64}$/i.test(input.tokenHash) || !['quick', 'review', 'email_bound'].includes(mode) || !['group', 'group_trip', 'trip'].includes(input.target.type) || !(Date.parse(expiresAt) > now) || !Number.isSafeInteger(maxUses) || maxUses < 1 || (mode === 'email_bound' && (maxUses !== 1 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(input.boundEmail ?? '')))) return fail('invalid_input');
-  return ok({ id: input.id, name: input.name?.trim() ?? '', target: { ...input.target }, mode, tokenHash: input.tokenHash.toLowerCase(), createdByMemberId: actor.member!.id, expiresAt, maxUses, usedCount: 0, version: 0, note: input.note ?? '', ...(input.bindingMemberId ? { bindingMemberId: input.bindingMemberId } : {}), ...(input.existingAccountId ? { existingAccountId: input.existingAccountId } : {}), ...(mode === 'email_bound' ? { boundEmail: input.boundEmail!.trim().toLowerCase() } : {}) });
+  return ok({ id: input.id, name: input.name?.trim() ?? '', target: { ...input.target }, mode, tokenHash: input.tokenHash.toLowerCase(), createdByMemberId: actor.member!.id, expiresAt, maxUses, usedCount: 0, version: 0, note: input.note ?? '', ...(input.bindingMemberId ? { bindingMemberId: input.bindingMemberId, confirmPrivilegedBinding: input.confirmPrivilegedBinding === true } : {}), ...(input.existingAccountId ? { existingAccountId: input.existingAccountId } : {}), ...(mode === 'email_bound' ? { boundEmail: input.boundEmail!.trim().toLowerCase() } : {}) });
 }
 function validity(invite: Invitation, now: string, checkSeats = true): InviteError | undefined {
   if (invite.revokedAt) return 'revoked';
@@ -38,6 +42,7 @@ export function previewInvitation(invite: Invitation, now: string) {
   return { available: !error, reason: error ?? 'available', mode: invite.mode };
 }
 export interface JoinState extends TargetSnapshot {
+  bindingCreator?: AuthzContext;
   memberships: readonly GroupMembership[]; participants: readonly TripParticipant[];
   receipts: readonly { invitationId: Id; accountId: Id; memberId: Id }[];
   applications: readonly InviteApplication[]; members: readonly Member[];
@@ -74,6 +79,11 @@ function prepare(invite: Invitation, identity: InviteIdentity, state: JoinState,
   const existingMember = state.members.find(m => m.id === identity.member.id);
   if (invite.bindingMemberId && invite.bindingMemberId !== identity.member.id) return fail('identity_required');
   if (existingMember && !existingMember.accountId && (invite.mode !== 'email_bound' || invite.bindingMemberId !== existingMember.id)) return fail('identity_required');
+  if (invite.bindingMemberId && !existingMember) return fail('identity_required');
+  if (invite.bindingMemberId && existingMember && !existingMember.accountId) {
+    const creator = state.bindingCreator;
+    if (!creator || creator.member?.id !== invite.createdByMemberId || !canBindMember({ ...creator, now }, existingMember, state.memberships, invite.target.groupId, invite.confirmPrivilegedBinding).allow) return fail('authority_denied');
+  }
   if (invite.mode === 'email_bound' && (invite.maxUses !== 1 || identity.account.email.trim().toLowerCase() !== invite.boundEmail?.toLowerCase())) return fail('wrong_email');
   if (alreadyJoined(invite, identity, state)) return ok({ kind: 'already_joined' });
   const seats = validity(invite, now);

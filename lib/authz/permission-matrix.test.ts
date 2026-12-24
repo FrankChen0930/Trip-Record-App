@@ -14,7 +14,7 @@ function actual(c: AuthzContext, action: MatrixAction) {
     remove_own: () => p.canRemovePhoto(c, c.member?.id ?? ''), remove_others: () => p.canRemovePhoto(c, 'demo-other', true),
     participants: () => p.canManageParticipants(c), visibility: () => p.canChangeVisibility(c), delete_reopen: () => p.canDeleteOrReopenTrip(c),
     doc_own: () => p.canReadPrivateDoc(c, { tripId: c.trip.id, ownerMemberId: c.member?.id ?? '', grantedMemberIds: [] }),
-    manage_group: () => p.canManageGroup(c, c.trip.groupId), create_group: () => p.canCreateGroup(c), appoint_admin: () => p.canAppointGroupAdmin(c), create_trip: () => p.canCreateTripInGroup(c, c.trip.groupId),
+    manage_group: () => p.canManageGroup(c, c.trip.groupId), create_group: () => p.canCreateGroup(c), appoint_admin: () => p.canAppointGroupAdmin(c, context('丙').member!), create_trip: () => p.canCreateTripInGroup(c, c.trip.groupId),
   };
   return functions[action]().allow;
 }

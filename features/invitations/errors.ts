@@ -13,6 +13,7 @@ export const RPC_MESSAGES = {
   ORGANIZER_REQUIRED: '此操作僅限旅程主辦人。',
   TRIP_FORBIDDEN: '你沒有修改此旅程的權限。',
   EXISTING_MEMBER_REQUIRED: '此邀請僅限指定的既有成員。',
+  ACTIVE_BOUND_MEMBER_REQUIRED: '請先完成成員帳號綁定並確認帳號已啟用。',
   BINDING_CONFLICT: '成員身分已綁定其他帳號，請聯絡管理員。',
   TARGET_INVALID: '邀請目標已變更，請聯絡管理員。',
   APPLICATION_NOT_PENDING: '申請已處理，請重新整理。',

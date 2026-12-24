@@ -23,6 +23,7 @@ test('typed API forwards RPC names, safe defaults, explicit accept, and per-item
   assert.equal(calls[0].name, 'app_create_invitation');
   assert.equal(calls[0].args?.p_mode, 'review');
   assert.equal(calls[0].args?.p_max_uses, null);
+  assert.equal(calls[0].args?.p_confirm_privileged_binding, false);
   await api.preview('synthetic-token');
   assert.ok(!calls.some(c => c.name === 'app_accept_invitation'));
   await api.accept('synthetic-token');
@@ -30,6 +31,8 @@ test('typed API forwards RPC names, safe defaults, explicit accept, and per-item
   assert.deepEqual(await api.batchApprove(['demo-a']), [{ id: 'demo-a', ok: false, error: 'INVITE_FULL' }]);
   await createMembershipsApi(client).setGroupAdmin('demo-group', 'demo-member', true);
   assert.deepEqual(calls.at(-1), { name: 'app_set_group_admin', args: { p_group: 'demo-group', p_member: 'demo-member', p_admin: true } });
+  await api.create({ target: { type: 'group', groupId: 'demo-group' }, mode: 'email_bound', bindingMemberId: 'demo-member', confirmPrivilegedBinding: true });
+  assert.equal(calls.at(-1)?.args?.p_confirm_privileged_binding, true);
 });
 test('RPC failure throws a safe typed error with no raw database payload', async () => {
   const client: MembershipRpcClient = { async rpc() { return { data: null, error: { code: 'P0001', message: 'INVITE_FULL' } }; } };
