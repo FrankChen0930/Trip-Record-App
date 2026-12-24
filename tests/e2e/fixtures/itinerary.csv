@@ -1,0 +1,3 @@
+day,start_time,end_time,location,transport,note
+1,09:00,10:00,Synthetic CSV museum,walk,Fixture museum
+2,12:00,13:00,Synthetic CSV lunch,walk,Fixture lunch
