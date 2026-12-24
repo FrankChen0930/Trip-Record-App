@@ -75,25 +75,43 @@ All queries use `sudo docker exec` and the container Unix socket. With this scop
 `POSTGRES_HOST_AUTH_METHOD=trust` avoids any persisted database password or env
 file. This is disposable local trust, not a production authentication recipe.
 
-The root filesystem is read-only. PGDATA is a **4 GiB maximum tmpfs**, with
+The root filesystem is read-only. PGDATA is a **1 GiB maximum tmpfs**, with
 separate 16 MiB Unix socket and 64 MiB `/tmp` tmpfs mounts. There is no persistent
 data volume. Memory is limited to 2 GiB with memswap_limit also 2 GiB (container swap disabled),
-CPUs to 2 and PIDs to 512; the 4 GiB tmpfs
+CPUs to 2 and PIDs to 512; shared memory is explicitly 128 MiB. The 1 GiB tmpfs
 is a ceiling, not a reservation. PostgreSQL processes and memory-backed data share
-the memory budget and can OOM before reaching 4 GiB. Both target databases coexist
+the memory budget and can OOM before reaching its tmpfs ceiling. Both target databases coexist
 so faithful ACLs remain inspectable; a source DB also exists in synthetic mode.
 A larger backup may exceed this deliberately conservative envelope and must FAIL,
 not silently increase resource limits. Stopping/removing the container loses data.
 `restart: "no"` prevents an automatic restart after daemon/WSL restart.
 
+PGDATA equals the tmpfs mount point `/var/lib/postgresql/data`. The previous
+configuration placed it in `data/pgdata` under a root-owned mode-0700 tmpfs.
+Given the official entrypoint behavior described in the incident (mkdir/chmod
+PGDATA, chown its tree and the socket directory, then gosu postgres), that leaves
+the parent untraversable to postgres. Using the mount point directly lets the
+entrypoint fix the mount's ownership without assuming a postgres UID/GID.
+The configuration defect is confirmed by local code reading; attribution of the
+owner's failure remains a hypothesis until the owner reruns with diagnostics.
+The official image entrypoint source was not available locally, and the worker
+performed no network lookup or Docker execution to independently read that source.
+
 Capabilities are dropped except CHOWN, SETUID, SETGID, FOWNER and DAC_OVERRIDE.
-These allow the official root entrypoint to prepare tmpfs ownership/permissions
-and switch to postgres. `no-new-privileges` is enabled. Static tests verify the
+CHOWN and FOWNER cover ownership/mode changes to PGDATA and the socket directory;
+DAC_OVERRIDE permits the root traversal, and SETUID/SETGID permit gosu to drop to
+postgres. Gosu drops existing privileges; it does not require a setuid privilege
+gain, so no-new-privileges is compatible with that transition. The writable
+PGDATA, socket directory and /tmp cover the expected entrypoint writes with a
+read-only root filesystem. These are source-behavior assessments, pending runtime
+confirmation on the owner installation. `no-new-privileges` is enabled. Static tests verify the
 configured restrictions; **the owner synthetic run must establish that these caps
 are sufficient on Engine 29.10.2.** No runtime capability test has been performed
 by the worker. A startup failure is evidence to investigate, not permission to
 add broad capabilities. Docker json-file logs are capped at 10 MiB × 2 files;
-statement logging and error-statement logging are disabled to avoid row/SQL leakage.
+statement logging is disabled (`none`), error-statement logging is restricted to
+`panic`, and `log_min_messages=warning`, `log_error_verbosity=terse` and a PID-only
+line prefix retain startup warnings without DETAIL or ordinary failing SQL.
 Do not paste raw PostgreSQL/pg_restore logs into coordinator discussions.
 
 Windows D: has approximately 77 GiB free. The shared total budget is about 27 GiB
@@ -186,6 +204,49 @@ Missing external coverage always remains explicit even when the aggregate passes
 
 ## Troubleshooting and retained inspection
 
+
+Readiness has a 90-second deadline with per-command timeouts. Each iteration checks
+container state and stops immediately on exited/dead/restarting or OOM. Probes run
+as postgres against `/var/run/postgresql`, database postgres: pg_isready exit 0
+means accepting, 1 rejecting/starting, 2 no response and 3 no attempt. Other statuses
+(including sudo/exec errors) are EXEC_FAILED. Readiness first waits for PID 1 to
+become the final postgres process, then requires two consecutive successful probes
+and `psql -c 'select 1'`. This excludes the temporary initialization server.
+
+Before teardown, a readiness failure prints `DIAGNOSTIC |` with category and summary
+fields, and attempts a mode-0600 file at
+`~/trip-record-backups/restore-drill/diagnostics-<timestamp>-<random>.json`.
+It contains only projected Docker state/configuration (no environment values,
+healthcheck output, mount source paths or SQL), and at most 60 bounded log lines.
+The sanitizer drops lines containing password, secret, key=, token, email/@, URLs,
+DETAIL, STATEMENT, CONTEXT or COPY. Remaining log lines are mapped to fixed
+startup messages; unrecognized messages are omitted so unmarked row values cannot
+escape. Logs remain private; send back **only the
+category line and JSON summary fields**: state (status, exit code, OOM, sanitized
+error, timestamps, duration and health summary), restart_count, image, config,
+pg_isready_exit/meaning and logs_available. Do not send the `logs` array or raw
+Docker logs. An inability to write diagnostics does not suppress automatic teardown.
+
+| Category | Interpretation / next check |
+|---|---|
+| PERMISSION_DENIED_DATA_DIR | Startup logs identify permission denied at PGDATA; confirm mount point and ownership. |
+| INITDB_FAILED | Other initdb initialization failure; owner reviews sanitized startup evidence privately. |
+| OOM_KILLED | Docker reports OOMKilled; inspect memory budget and fixture size. |
+| CONTAINER_EXITED | Container stopped, died or is restarting; use exit code and sanitized state error. |
+| SOCKET_NOT_READY | Running container has no response from the Unix socket at the deadline; also the neutral category for state-only diagnose without readiness probes. |
+| EXEC_FAILED | Docker inspect/exec or sudo could not run reliably; check owner authentication and executable availability. |
+| TIMEOUT_RUNNING | Container remained running but stable probes plus SQL did not complete within the deadline. |
+
+For an existing retained container, run:
+
+```bash
+bash scripts/drill/drill.sh diagnose
+```
+
+This subcommand collects the same sanitized state/config/log projection without
+querying database data or removing the container. It writes a new diagnostic JSON.
+It requires exactly one project/service-scoped container; no arbitrary ID is accepted.
+
 - **sudo prompt / credentials expired:** preflight uses `sudo -n true` then prompts
   once with `sudo -v` if needed. Subsequent calls are noninteractive to avoid corrupting
   archive streams. For a long job, refresh sudo in another terminal. If cleanup fails,
@@ -219,19 +280,21 @@ path. None is changed by these scripts.
 
 ## Worker offline verification (2026-12-25)
 
-The five `scripts/drill/drill.test.ts` tests pass, including recursive sanitizing,
-streamed error classification, early-closing TOC-reader drain, Compose/script
-static restrictions, and execution
-of verification SQL against a PGlite synthetic database. The SQL test exercises
-real baseline/seed loading, fingerprints, RLS, NULL-aware simple/composite FK orphan
-checks, sequence comparisons and verdict boundaries. This is not Docker/PG17
-entrypoint execution.
+Readiness fake-runner tests cover early exit/dead/restarting, OOM, temporary init
+server exclusion, flapping probes, SQL failure, exec failure and deadline behavior.
+Sanitizer tests cover credentials, emails, URLs, sensitive SQL markers and bounded
+logs; static checks cover isolation, minimal capabilities, PGDATA at the mount point,
+1 GiB data tmpfs below the 2 GiB memory limit, shared memory and log settings.
+Existing SQL/PGlite and stream tests remain in place. These checks do not execute
+the official image entrypoint. Docker synthetic and runtime capability verification
+remain owner-only; no real backup was decrypted by the worker.
 
-`npm run test:scripts`: 44 passed / 3 failed / 47 total. The failures are existing
-`scripts/backup/recovery.test.ts:160` (empty child schema-mode stdout) and
-`scripts/dev/isolation.test.ts:27,58` (empty child JSON stdout). Running only those
-two existing test files, without drill tests, reproduces the same three failures
-(16 passed / 3 failed / 19 total). Their files were not changed by this worker.
-ESLint for scripts/drill, shell syntax, JS syntax and the repository TypeScript
-check pass. Docker synthetic, real restore and runtime capability testing remain
-pending owner execution; no real backup was decrypted by the worker.
+Validation results for this change: all 10 drill tests pass. `npm run test:scripts`
+reports 62 passed / 4 failed / 66 total. The failures are in unchanged files:
+`scripts/backup/preflight-errors.test.ts:86`, `scripts/backup/recovery.test.ts:160`,
+and `scripts/dev/isolation.test.ts:27,58`; each receives empty child-process
+output. Running only those three files reproduces all four failures (20 passed /
+4 failed), without loading drill tests. ESLint for scripts/drill, `bash -n` for
+drill.sh and `tsc --noEmit -p tsconfig.check.json` pass. Compose 5.8.1 parsing,
+entrypoint execution, capability sufficiency and Docker synthetic success remain
+unverified until the owner runs `bash scripts/drill/drill.sh synthetic`.
