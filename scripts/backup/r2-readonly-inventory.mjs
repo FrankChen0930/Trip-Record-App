@@ -11,22 +11,23 @@
 // Usage (WSL interactive terminal):
 //   node scripts/backup/r2-readonly-inventory.mjs \
 //     [--credentials ~/.config/trip-record-backup/r2-credentials.gpg] [--out ~/trip-record-backups/r2] [--samples 8]
-import { spawn, execFileSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { randomInt } from 'node:crypto';
 import { mkdirSync, writeFileSync, createWriteStream, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { S3Client, ListObjectsV2Command, GetObjectCommand } from '@aws-sdk/client-s3';
+import { ListObjectsV2Command, GetObjectCommand } from '@aws-sdk/client-s3';
 
 const RESERVE_BYTES = 50 * 1024 ** 3; // keep at least 50 GiB free on Windows D:
-const REQUIRED = ['R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY', 'R2_ENDPOINT', 'R2_BUCKET_NAME'];
+import { connectR2, defaultCredentials } from './r2-credentials.mjs';
+export { parseCredentials } from './r2-credentials.mjs';
 const fail = (msg) => { console.error(`STOP | ${msg}`); process.exit(1); };
 const gib = (n) => `${(n / 1024 ** 3).toFixed(2)} GiB`;
 const mib = (n) => `${(n / 1024 ** 2).toFixed(2)} MiB`;
 
 export function parseArgs(argv) {
   const opts = {
-    credentials: join(homedir(), '.config/trip-record-backup/r2-credentials.gpg'),
+    credentials: defaultCredentials,
     out: join(homedir(), 'trip-record-backups/r2'),
     samples: 8,
   };
@@ -38,69 +39,6 @@ export function parseArgs(argv) {
     else fail(`Unknown option ${flag}`);
   }
   return opts;
-}
-
-// Strict KEY=VALUE parser: no shell semantics, no expansion. Values are never echoed.
-export function parseCredentials(text) {
-  const values = {};
-  for (const raw of text.split('\n')) {
-    const line = raw.replace(/\r$/, '').trim();
-    if (!line || line.startsWith('#')) continue;
-    const m = /^(?:export\s+)?([A-Z][A-Z0-9_]*)=(.*)$/.exec(line);
-    if (!m) throw new Error('Credentials file has a line that is not KEY=VALUE');
-    let value = m[2].trim();
-    if ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'"))) value = value.slice(1, -1);
-    if (m[1] in values) throw new Error(`Duplicate key ${m[1]}`);
-    values[m[1]] = value;
-  }
-  for (const key of REQUIRED) if (!values[key]) throw new Error(`Missing ${key}`);
-  const extra = Object.keys(values).filter((k) => !REQUIRED.includes(k));
-  if (extra.length) throw new Error(`Unexpected keys: ${extra.join(', ')}`);
-  let url;
-  try { url = new URL(values.R2_ENDPOINT); } catch { throw new Error('R2_ENDPOINT is not a URL'); }
-  if (url.protocol !== 'https:' || !url.hostname.endsWith('.r2.cloudflarestorage.com')) throw new Error('R2_ENDPOINT must be https://<account>.r2.cloudflarestorage.com');
-  if (url.pathname !== '/' && url.pathname !== '') throw new Error('R2_ENDPOINT must not include a bucket path');
-  if (!/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/.test(values.R2_BUCKET_NAME)) throw new Error('R2_BUCKET_NAME invalid');
-  return values;
-}
-
-function readPassphrase(prompt) {
-  return new Promise((resolvePass, reject) => {
-    const input = process.stdin;
-    if (!input.isTTY || !process.stderr.isTTY) return reject(new Error('Run in an interactive WSL terminal (no pipes)'));
-    process.stderr.write(prompt);
-    input.setRawMode(true);
-    input.resume();
-    let buf = '';
-    const done = (err) => { input.setRawMode(false); input.pause(); input.removeListener('data', onData); process.stderr.write('\n'); if (err) reject(err); else resolvePass(buf); };
-    const onData = (chunk) => {
-      for (const ch of chunk.toString('utf8')) {
-        if (ch === '\u0003') return done(new Error('Cancelled'));
-        if (ch === '\r' || ch === '\n') return buf ? done() : done(new Error('Empty passphrase'));
-        if (ch === '\u007f' || ch === '\b') buf = buf.slice(0, -1);
-        else buf += ch;
-      }
-    };
-    input.on('data', onData);
-  });
-}
-
-function gpgDecrypt(file, passphrase) {
-  return new Promise((resolveText, reject) => {
-    const child = spawn('gpg', ['--no-options', '--batch', '--no-tty', '--quiet', '--no-symkey-cache',
-      '--pinentry-mode', 'loopback', '--passphrase-fd', '3', '--decrypt', file], { stdio: ['ignore', 'pipe', 'ignore', 'pipe'] });
-    const chunks = [];
-    child.stdout.on('data', (c) => chunks.push(c));
-    child.on('error', () => reject(new Error('gpg could not be started')));
-    child.on('close', (code) => {
-      const buf = Buffer.concat(chunks);
-      const text = buf.toString('utf8');
-      buf.fill(0);
-      for (const c of chunks) c.fill(0);
-      if (code === 0) resolveText(text); else reject(new Error('gpg decryption failed (wrong passphrase or damaged file)'));
-    });
-    child.stdio[3].end(`${passphrase}\n`);
-  });
 }
 
 export function classify(key) {
@@ -176,19 +114,7 @@ async function main() {
   if (freeBytes === null) fail('Cannot read free space of Windows D: (/mnt/d). Is it mounted?');
   if (freeBytes <= RESERVE_BYTES) fail(`Windows D: has only ${gib(freeBytes)} free; 50 GiB must stay free.`);
 
-  let creds;
-  {
-    const passphrase = await readPassphrase('R2 憑證檔 GPG 密語（輸入時不顯示）：').catch((e) => fail(e.message));
-    const text = await gpgDecrypt(opts.credentials, passphrase).catch((e) => fail(e.message));
-    try { creds = parseCredentials(text); } catch (e) { fail(`Credentials format: ${e.message}`); }
-  }
-  const bucket = creds.R2_BUCKET_NAME;
-  const client = new S3Client({
-    region: 'auto', endpoint: creds.R2_ENDPOINT, forcePathStyle: true, maxAttempts: 3,
-    credentials: { accessKeyId: creds.R2_ACCESS_KEY_ID, secretAccessKey: creds.R2_SECRET_ACCESS_KEY },
-    requestChecksumCalculation: 'WHEN_REQUIRED', responseChecksumValidation: 'WHEN_REQUIRED',
-  });
-  creds.R2_SECRET_ACCESS_KEY = ''; creds.R2_ACCESS_KEY_ID = '';
+  const { client, bucket } = await connectR2(opts.credentials);
 
   const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z');
   const dir = join(opts.out, `inventory-${stamp}`);
@@ -208,12 +134,13 @@ async function main() {
         objects.push(rec);
         manifest.write(`${JSON.stringify(rec)}\n`);
       }
+      if (res.IsTruncated && (!res.NextContinuationToken || res.NextContinuationToken === token)) throw new Error('Pagination stopped');
       token = res.IsTruncated ? res.NextContinuationToken : undefined;
       if (pages % 5 === 0) process.stderr.write(`  已列出 ${objects.length} 個物件…\n`);
     } while (token);
-  } catch (e) {
+  } catch {
     manifest.end();
-    fail(`ListObjectsV2 failed (${e.name ?? 'error'}${e.$metadata?.httpStatusCode ? `, HTTP ${e.$metadata.httpStatusCode}` : ''}). Check endpoint/bucket and that the token has Object Read on this bucket.`);
+    fail('ListObjectsV2 failed; check bucket-scoped Object Read credentials.');
   }
   await new Promise((r) => manifest.end(r));
 
@@ -260,7 +187,8 @@ async function main() {
   console.log(`完整備份約需 Get ${operations.fullBackupGetsEstimate} 次（Class B，每月 1,000 萬次免費）＋ List ${operations.fullBackupListCallsEstimate} 次；R2 下載流量免費。`);
   console.log('預估在免費額度內（實際以帳單為準；本月其他用量無法由唯讀憑證得知）。');
   console.log(`\n私人輸出（含物件 key，勿上傳或貼到對話）：${dir}`);
+  client.destroy();
   console.log('PASS | 唯讀盤點完成。');
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) main().catch((e) => fail(e?.message ?? 'Unexpected error'));
+if (import.meta.url === `file://${process.argv[1]}`) main().catch(() => fail('Inventory failed (details suppressed)'));

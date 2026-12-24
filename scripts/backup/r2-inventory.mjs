@@ -1,20 +1,20 @@
 import { ListObjectsV2Command } from '@aws-sdk/client-s3';
 import { cli, configure, dryRun, entry, writeJson, refuse } from './common.mjs';
 import { inventory, summary } from './objects.mjs';
-import { r2Client } from './r2-client.mjs';
+import { connectR2 } from './r2-client.mjs';
 import { join } from 'node:path';
 export async function main() {
-  const args = cli(); if (dryRun(args,'R2 read-only ListObjectsV2 -> r2-inventory.json (requires dedicated --config for live use)')) return;
-  const env = await configure(args,{dataTarget:true}); const client = r2Client(env);
+  const args = cli({credentials:{type:'string'}}); if (dryRun(args,'R2 read-only ListObjectsV2 -> r2-inventory.json (requires encrypted --credentials and non-secret --config)')) return;
+  await configure(args,{dataTarget:true}); const {client,bucket} = await connectR2(args.credentials);
   const objects=[]; let token;
   try {
     do {
-      const page = await client.send(new ListObjectsV2Command({Bucket:env.R2_BUCKET,ContinuationToken:token}));
+      const page = await client.send(new ListObjectsV2Command({Bucket:bucket,ContinuationToken:token}));
       for (const item of page.Contents ?? []) objects.push({key:item.Key,size:item.Size,etag:item.ETag ?? '',last_modified:item.LastModified?.toISOString() ?? null});
       if (page.IsTruncated && (!page.NextContinuationToken || page.NextContinuationToken === token)) refuse('Inventory pagination did not progress');
       token = page.IsTruncated ? page.NextContinuationToken : undefined;
     } while (token);
-    const manifest=inventory(objects,'r2',env.R2_BUCKET);
+    const manifest=inventory(objects,'r2',bucket);
     await writeJson(join(args.target,'r2-inventory.json'),manifest);
     console.log(JSON.stringify(summary(manifest)));
   } finally { client.destroy(); }

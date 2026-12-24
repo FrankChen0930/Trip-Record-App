@@ -31,7 +31,7 @@ export function required(env, names) {
 }
 export function parseDedicatedEnv(text) {
   const env = {};
-  const permitted = new Set(['R2_ACCOUNT_ID','R2_ACCESS_KEY_ID','R2_SECRET_ACCESS_KEY','R2_BUCKET','SUPABASE_DB_URL','BACKUP_SUPABASE_URL','SUPABASE_SERVICE_ROLE_KEY','DB_HOST','DB_USER','DB_PORT','DB_NAME','DB_CA_PATH','R2_PUBLIC_URL','BACKUP_ROOT']);
+  const permitted = new Set(['SUPABASE_DB_URL','BACKUP_SUPABASE_URL','SUPABASE_SERVICE_ROLE_KEY','DB_HOST','DB_USER','DB_PORT','DB_NAME','DB_CA_PATH','R2_PUBLIC_URL','BACKUP_ROOT']);
   for (const line of text.split(/\r?\n/)) {
     if (!line.trim() || line.trimStart().startsWith('#')) continue;
     const m = /^([A-Z][A-Z0-9_]*)=(.*)$/.exec(line);
@@ -150,4 +150,13 @@ export function planCapacity(bytes,count=0,chunkBytes=2*GiB) {
   const total=bytes+encrypted+staging;
   if (!Number.isSafeInteger(total)) refuse('Plan exceeds safe integer range');
   return {download_bytes:bytes,encrypted_bytes:encrypted,staging_bytes:staging,total_bytes:total,reserve_bytes:50*GiB};
+}
+
+// Disk-only guard: byte budgets are charged separately by the transfer worker.
+export async function guardedReserve(args, remainingBytes) {
+  const mount=spawnSync('mountpoint',['-q','/mnt/d'],{stdio:'ignore',env:cleanToolEnv()});
+  if (mount.status !== 0) refuse('Capacity refused: /mnt/d must be mounted');
+  const [host,local]=await Promise.all([statfs('/mnt/d'),statfs(args.target)]);
+  const free=Math.min(Number(host.bavail)*Number(host.bsize),Number(local.bavail)*Number(local.bsize));
+  if (!Number.isSafeInteger(remainingBytes) || remainingBytes<0 || free < 50*GiB+remainingBytes) refuse('Capacity refused: below 50 GiB reserve plus remaining bytes');
 }

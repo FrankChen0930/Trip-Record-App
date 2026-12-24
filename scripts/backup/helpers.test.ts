@@ -26,18 +26,19 @@ test('capacity checks reserve on BOTH filesystems, caps, equality and invalid va
   assert.throws(()=>limits({'max-bytes':'0','min-free-gb':'50'}));
 });
 test('dedicated credentials parsed without shell expansion; names and paths enforced', async () => {
-  const env=parseDedicatedEnv('R2_BUCKET=synthetic\nR2_SECRET_ACCESS_KEY="literal$(not-executed)"\n');
-  assert.equal(env.R2_SECRET_ACCESS_KEY,'literal$(not-executed)');
+  const env=parseDedicatedEnv('BACKUP_ROOT="literal$(not-executed)"\n');
+  assert.equal(env.BACKUP_ROOT,'literal$(not-executed)');
   assert.throws(()=>parseDedicatedEnv('OTHER=secret'));
+  assert.throws(()=>parseDedicatedEnv('R2_SECRET_ACCESS_KEY=synthetic'),/unsupported/);
   assert.throws(()=>parseDedicatedEnv('R2_BUCKET=a\nR2_BUCKET=b'));
   await assert.rejects(credentials(undefined));
   await scratch(async dir=>{
-    const path=join(dir,'backup.env'); await writeFile(path,'R2_BUCKET=synthetic\n',{mode:0o600});
-    assert.equal((await credentials(path)).R2_BUCKET,'synthetic');
-    const wrong=join(dir,'not-backup.txt'); await writeFile(wrong,'R2_BUCKET=synthetic',{mode:0o600});
+    const path=join(dir,'backup.env'); await writeFile(path,'BACKUP_ROOT=/tmp/synthetic\n',{mode:0o600});
+    assert.equal((await credentials(path)).BACKUP_ROOT,'/tmp/synthetic');
+    const wrong=join(dir,'not-backup.txt'); await writeFile(wrong,'BACKUP_ROOT=/tmp/synthetic',{mode:0o600});
     await assert.rejects(credentials(wrong));
     const publicFile=join(dir,'public'); await mkdir(publicFile); const p=join(publicFile,'backup.env');
-    await writeFile(p,'R2_BUCKET=synthetic',{mode:0o644}); await assert.rejects(credentials(p));
+    await writeFile(p,'BACKUP_ROOT=/tmp/synthetic',{mode:0o644}); await assert.rejects(credentials(p));
   });
 });
 test('database dump accepts explicit local and remote targets but refuses connection override and host mismatch', () => {
@@ -138,7 +139,7 @@ test('synthetic downloads enforce cap before fetch, resume verified files and ch
     const originalLog=console.log; console.log=()=>{};
     try {
       await downloadObjects(manifest,args,fetchObject,budget);
-      assert.equal(fetched,2); assert.equal(reservations.length,2); assert.ok(reservations.includes(6));
+      assert.equal(fetched,2); assert.ok(reservations.length>=5); assert.ok(reservations.some(n=>n>=6));
       await downloadObjects(manifest,args,fetchObject,budget); assert.equal(fetched,2);
       await downloadObjects(manifest,{...args,'max-bytes':'1'},fetchObject,budget); // zero new bytes on resume
       const capped=join(dir,'capped'); await mkdir(capped,{mode:0o700});

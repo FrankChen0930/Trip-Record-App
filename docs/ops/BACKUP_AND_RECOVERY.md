@@ -9,8 +9,16 @@ or changed an existing backup. The inferred repository migration remains inferre
 | Source | Tool ready | Executed | Integrity verified | Restore verified |
 |---|---|---|---|---|
 | DB, **public only** | Yes; shell guards/GPG and synthetic parsers tested; new live flow untested | **Owner: 2026-12-24** | **Owner: 2026-12-24** — SHA256, decrypt, pg_restore SQL stream, 13 tables, six counts | **No** — server package absent |
-| R2 originals / thumbnails / videos | Synthetic download/resume/receipts and local archive smoke tested | No | No real media set | No |
+| R2 originals / thumbnails / videos | Encrypted credentials + JSONL download/resume + archive/verify/sample/full local restore tested with synthetic files | Owner reports inventory executable; real download/archive not run by worker | Synthetic only; no real media set verified by worker | Synthetic `restore verified (sample)` and full local restore only; owner media restore pending |
 | Supabase Storage covers | Shared helpers tested; live Storage integration untested | No | No real cover set | No |
+
+2026-12-25 local validation for the encrypted R2 flow: `npm run test:scripts`
+exited 1 (47/50 pass; all eight new R2 flow tests pass). Three existing subprocess
+stdout assertions fail in this environment: recovery `schema-mode`, isolated Next
+env loading, and isolated wrapper child env. The isolation test file also reproduces
+its two failures when run alone. `npm test` passes 37/37; typecheck and
+`npx eslint scripts` exit 0 (no ESLint diagnostics). These results use synthetic
+files only; no real credentials, application env files or cloud access were used.
 
 These are four distinct states. The owner's already verified encrypted dump is under
 `~/trip-record-backups/database/<timestamp>/`, containing `public.dump.gpg` and
@@ -36,13 +44,13 @@ paths; no `$HOME` or `~` expansion. Unknown/duplicate names are refused.
 | DB_HOST, DB_USER, DB_PORT, DB_NAME | DB endpoint, no password in config; `pg_dump -W` prompts |
 | DB_CA_PATH | Local trusted CA; `PGSSLMODE=verify-full` is mandatory |
 | BACKUP_ROOT | Private root for new backup sets and sanitized drill reports |
-| R2_ACCOUNT_ID, R2_BUCKET, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY | Dedicated **read-only** List/Get token |
+| Separate `r2-credentials.gpg`: R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_ENDPOINT, R2_BUCKET_NAME | AES256 encrypted four-line file; tty → GPG fd 3 → memory only; single-bucket Object Read token |
 | R2_PUBLIC_URL | Optional exact media origin for legacy URL-only row mapping; absent means no guessing |
 | BACKUP_SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY | Storage API only, bucket `trip-covers` |
 
 The Storage service role key is **highly privileged**. Prefer adding it only for the
 owner's cover-backup run, then removing it from this local config. Never put credentials
-in argv, terminal logs, Git or chat. No passphrase file is used: shell scripts read a
+in argv, terminal logs, Git or chat. No passphrase file is used: the interactive tools read a
 secret from the interactive tty, pass it to GPG on **fd 3**, and unset it on exit.
 The backup secret and its confirmation are never exported or passed in argv. Keep a
 separate recoverable copy in a password manager. GPG uses an isolated temporary home,
@@ -55,11 +63,11 @@ separate recoverable copy in a password manager. GPG uses an isolated temporary 
 | `db-public-backup.sh backup` | `pg_dump 17 -W`, custom public-schema archive, TLS CA verification, bounded ciphertext `.partial` then rename, SHA256SUMS and local streaming verification |
 | `db-public-backup.sh verify` | Reads an existing set without modifying it; checksum → GPG decrypt → `pg_restore --file=-` → aggregate table/COPY counts |
 | `db-public-backup.sh gpg-selftest` | Offline random-file encrypt/decrypt roundtrip with a throwaway secret; no config or user secret |
-| `r2-inventory.mjs` | ListObjectsV2 only, pagination guard; private inventory of key/size/etag/last_modified, aggregate kind and prefix-shape summary |
+| `r2-readonly-inventory.mjs` / `r2-inventory.mjs` | Encrypted credentials; primary JSONL inventory adds small ranged GET samples; legacy normalized JSON entrypoint lists only; pagination guard; private inventory of key/size/etag/last_modified, aggregate kind and prefix-shape summary |
 | `capacity-plan.mjs` | Budgets download + ciphertext + staging; refuses if cap or either disk reserve would be exceeded |
-| `r2-download.mjs` | GetObject only, If-Match, bounded concurrency 1–8 (default 2), three application attempts, whole-file resume, `.partial` then rename, local SHA256 receipts |
+| `r2-download.mjs` | JSONL manifest by default, optional `--relist`; GetObject with If-Match, bounded concurrency 1–8 (default 4), three application attempts, whole-file resume, `.partial` then rename, local SHA256 receipts |
 | `storage-backup.mjs` | Storage API recursive listing and optional guarded download; `--manifest` resumes without relisting; no PostgREST |
-| `media-archive.sh encrypt / verify` | Verified objects + SHA receipts into deterministic USTAR chunks (≤2 GiB tar each), streamed to GPG, SHA256SUMS, decrypt/list checks |
+| `media-archive.sh encrypt / verify / sample-restore / restore` | Verified objects + SHA receipts into deterministic USTAR chunks (≤2 GiB tar each), streamed to GPG, SHA256SUMS, exact decrypt/list checks, random chunk SHA256 sample restore, full local restore; verify-gated `--remove-staging` only |
 | `reconcile.sh` | Existing encrypted dump → data-only selected-table COPY stream → in-process parser → counts only; no plaintext SQL on disk |
 | `restore-drill.sh` | Throwaway normal-user PG17 cluster, unix socket only, prerequisite stubs, public restore, aggregate JSON/Markdown reports and automatic stop |
 | `manifest.mjs / verify.mjs` | Optional whole-set private SHA256 manifest and object comparison |
@@ -84,7 +92,7 @@ archive production actually streams tar and avoids a plaintext staging tar. Each
 attempted file reserves its full byte size against the download run budget; retries
 also consume it conservatively. Verified existing files consume no download budget.
 A very small budget may stop a run; repeat the **same inventory and target** with a
-sufficient budget. The initial footprint guard remains conservative on resumed sets.
+sufficient budget. Download checks remaining unverified bytes before transfer and during streaming; existing verified files consume no new space budget.
 The cluster drill monitors space/size while restoring and checks again afterward.
 
 A 32-hex single-part ETag is checked as MD5. Multipart/other ETags are **not MD5**:
@@ -98,11 +106,10 @@ operations; no upload/delete endpoint is used.
 
 Encryption refuses an existing/nonempty archive target. After interruption, keep
 that directory and use a fresh archive target; reuse verified downloaded objects.
-It does not automatically delete plaintext objects, receipts or manifests. Manifests
+Plaintext staging is retained unless the owner explicitly runs verify with `--remove-staging --input`; a successful reverify is required before local removal. Manifests
 with keys stay mode 600 in the private backup directory. Cipher hashes authenticate
 local consistency only; retain an independent checksum copy and verified encrypted
-copy offline. SSD/WSL deletion is not secure erasure. Do not delete source staging or
-old backups as part of this procedure.
+copy offline. SSD/WSL deletion is not secure erasure. Preserve old backups. Optional local staging cleanup is documented in the media runbook.
 
 ## Reconciliation rules and scope
 

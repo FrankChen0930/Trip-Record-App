@@ -54,8 +54,8 @@ export async function main() {
   const args=cli({manifest:{type:'string'},kind:{type:'string',default:'r2'},report:{type:'string'}});
   const env=await configure(args);
   if (!['r2','storage'].includes(args.kind)) refuse('Unknown reconcile kind');
-  if (args.kind==='r2') required(env,['R2_BUCKET']); else required(env,['BACKUP_SUPABASE_URL']);
-  const m=await readJson(args.manifest); validateInventory(m,args.kind==='r2'?'r2':'supabase-storage',args.kind==='r2'?env.R2_BUCKET:'trip-covers');
+  if (args.kind==='storage') required(env,['BACKUP_SUPABASE_URL']);
+  const m=await readJson(args.manifest); validateInventory(m,args.kind==='r2'?'r2':'supabase-storage',args.kind==='r2'?m.bucket:'trip-covers');
   if ((args.kind==='r2' && m.provider!=='r2') || (args.kind==='storage' && m.provider!=='supabase-storage')) refuse('Reconcile provider mismatch');
   const table=args.kind==='r2'?'trip_photos':'trips',rows=[];
   await parseCopy(createInterface({input:process.stdin,crlfDelay:Infinity}),(t,row)=> {

@@ -1,9 +1,7 @@
 import { createHash } from 'node:crypto';
-import { createReadStream, createWriteStream } from 'node:fs';
+import { createReadStream } from 'node:fs';
 import { lstat, rm, open } from 'node:fs/promises';
-import { pipeline } from 'node:stream/promises';
-import { Readable, Transform } from 'node:stream';
-import { safeKey, refuse, safeDestination, guardedBudget, limits, numberOption, atomicReplace } from './common.mjs';
+import { safeKey, refuse, safeDestination, guardedReserve, BackupError, limits, numberOption, atomicReplace } from './common.mjs';
 export function kindFor(key) { return /_thumb\.webp$/i.test(key) ? 'thumbnail' : /\.(mp4|mov)$/i.test(key) ? 'video' : /\.(webp|jpe?g|png|gif)$/i.test(key) ? 'original' : 'other'; }
 export function normalizeEtag(etag) { return (etag ?? '').replaceAll('"','').toLowerCase(); }
 export function singlePartMd5(etag) { const e = normalizeEtag(etag); return /^[a-f0-9]{32}$/.test(e) ? e : null; }
@@ -12,6 +10,7 @@ export function inventory(objects, provider, bucket) {
   let bytes = 0;
   for (const object of objects) {
     safeKey(object.key);
+    if (object.etag!=null && (typeof object.etag!=='string' || /[\x00-\x1f\x7f]/.test(object.etag))) refuse('Invalid inventory ETag');
     if (/\.(partial|part|receipt\.json)$/.test(object.key)) refuse('Inventory key uses reserved download suffix');
     if (keys.has(object.key) || !Number.isSafeInteger(object.size) || object.size < 0) refuse('Invalid or duplicate inventory object');
     keys.add(object.key); bytes += object.size;
@@ -47,63 +46,74 @@ export async function fileVerified(path, object) {
     return receipt.size === object.size && receipt.etag === normalizeEtag(object.etag) && receipt.sha256 === await hashFile(path);
   } catch { return false; }
 }
-export async function downloadObjects(manifest, args, fetchObject, checkDisk = guardedBudget) {
+export async function downloadObjects(manifest, args, fetchObject, checkDisk = guardedReserve) {
   const {maxBytes} = limits(args);
-  const concurrency = numberOption(args.concurrency ?? '2','--concurrency',{integer:true,min:1});
+  const concurrency = numberOption(args.concurrency ?? '4','--concurrency',{integer:true,min:1});
   if (concurrency > 8) refuse('--concurrency maximum is 8');
-  let next=0, attempted=0, consumed=0, reserved=0, failed=false, downloaded=0, resumed=0;
-  const root = args.target;
+  let next=0, attempted=0, consumed=0, failed=false, downloaded=0, resumed=0;
+  const root=args.target, pending=[];
+  await checkDisk(args,0);
+  for (const object of manifest.objects) {
+    const path=await safeDestination(root,object.key);
+    if (await fileVerified(path,object)) resumed++;
+    else pending.push({object,path});
+  }
+  let remaining=pending.reduce((sum,{object})=>sum+object.size+16384,0);
+  await checkDisk(args,remaining);
   async function worker() {
-    while (!failed && next < manifest.objects.length) {
-      const object = manifest.objects[next++];
-      let part; let didReserve=false;
+    while (!failed && next<pending.length) {
+      const {object,path}=pending[next++];
+      const part=path+'.partial';
       try {
-        const path = await safeDestination(root,object.key);
-        if (await fileVerified(path,object)) { resumed++; continue; }
-        // Reserve synchronously before awaiting, so concurrent files are all budgeted.
-        reserved += object.size; didReserve=true;
-
-        await checkDisk(args,reserved,consumed);
-        part = `${path}.partial`;
-        // No partial-byte continuation: restart interrupted file, resume verified whole files.
-        await rm(part,{force:true});
-        let ok=false;
-        for (let attempt=0; attempt<3; attempt++) {
-          if (attempted+object.size > maxBytes) refuse('Per-run retry byte budget exceeded');
+        for (let attempt=0;attempt<3;attempt++) {
+          if (failed) return;
+          if (attempted+object.size>maxBytes) refuse('Per-run retry byte budget exceeded; repeat to resume');
           attempted+=object.size;
+          await checkDisk(args,remaining);
           await rm(part,{force:true});
+          let written=0;
           try {
-            const source = await fetchObject(object);
-            let written=0;
-            const limit = new Transform({transform(chunk,encoding,callback) {
-              written += chunk.length;
-              if (written > object.size) callback(new Error('Object size limit exceeded')); else callback(null,chunk);
-            }});
-            await pipeline(source instanceof Readable ? source : Readable.from(source),limit,createWriteStream(part,{flags:'wx',mode:0o600}));
-            if (written !== object.size) refuse('Downloaded object size mismatch');
-            const md5 = singlePartMd5(object.etag);
-            if (md5 && await hashFile(part,'md5') !== md5) refuse('Downloaded object MD5 mismatch');
-            ok=true; break;
-          } catch {
-            if (attempt === 2) refuse('Download failed after retries');
-            await checkDisk(args,reserved,consumed);
+            const source=await fetchObject(object);
+            const partHandle=await open(part,'wx',0o600);
+            try {
+              for await (const chunk of source) {
+                if (failed) refuse('Download stopped; repeat to resume');
+                if (written+chunk.length>object.size) throw new Error('Object size limit exceeded');
+                await checkDisk(args,remaining);
+                await partHandle.writeFile(chunk);
+                written+=chunk.length;
+                remaining-=chunk.length;
+              }
+            } finally { await partHandle.close(); }
+            if (written!==object.size) throw new Error('Size mismatch');
+            const md5=singlePartMd5(object.etag);
+            if (md5 && await hashFile(part,'md5')!==md5) throw new Error('MD5 mismatch');
+            await atomicReplace(part,path);
+            const receiptPath=await safeDestination(root,object.key+'.receipt.json');
+            await rm(receiptPath,{force:true});
+            const handle=await open(receiptPath,'wx',0o600);
+            try { await handle.writeFile(JSON.stringify({size:object.size,etag:normalizeEtag(object.etag),sha256:await hashFile(path),remote_md5_verified:!!md5})+'\n'); }
+            finally { await handle.close(); }
+            remaining-=16384;
+            await checkDisk(args,remaining);
+            consumed+=object.size; downloaded++;
+            console.log(JSON.stringify({downloaded,resumed,bytes_written:consumed,progress_percent:manifest.count?Math.floor((downloaded+resumed)*100/manifest.count):100}));
+            break;
+          } catch (e) {
+            remaining+=written;
+            await rm(part,{force:true});
+            if (e instanceof BackupError) throw e;
+            if (attempt===2) refuse('Download failed after retries (details suppressed)');
           }
         }
-        if (!ok) refuse('Download failed');
-        const md5=singlePartMd5(object.etag);
-        await atomicReplace(part,path);
-        const receiptPath = await safeDestination(root,object.key+'.receipt.json');
-        await rm(receiptPath,{force:true});
-        const handle = await open(receiptPath,'wx',0o600);
-        try { await handle.writeFile(JSON.stringify({size:object.size,etag:normalizeEtag(object.etag),sha256:await hashFile(path),remote_md5_verified:!!md5})+'\n'); } finally { await handle.close(); }
-        consumed += object.size; downloaded++;
-      } catch (e) { failed=true; if (part) await rm(part,{force:true}); throw e; }
-      finally { if (didReserve) reserved -= object.size; }
+      } catch(e) { failed=true; await rm(part,{force:true}); throw e; }
     }
   }
-  const results = await Promise.allSettled(Array.from({length:concurrency},worker));
-  for (const result of results) if (result.status === 'rejected') throw result.reason;
-  console.log(JSON.stringify({downloaded,resumed,bytes_written:consumed,attempted_bytes:attempted,remote_integrity:'size + single-part MD5 only; multipart uses local SHA-256 receipt'}));
+  const results=await Promise.allSettled(Array.from({length:concurrency},worker));
+  const report={downloaded,resumed,bytes_written:consumed,attempted_bytes:attempted,status:failed?'stopped':'download verified'};
+  console.log(JSON.stringify(report));
+  for (const result of results) if (result.status==='rejected') throw result.reason;
+  return report;
 }
 
 export function summary(manifest) {

@@ -1,5 +1,5 @@
 import { join, resolve } from 'node:path';
-import { readFile, writeFile, readdir, lstat, realpath } from 'node:fs/promises';
+import { readFile, writeFile, readdir, lstat, realpath, rm, rename } from 'node:fs/promises';
 import { cli, configure, entry, readJson, writeJson, refuse, safeDestination, numberOption, guardedBudget, planCapacity } from './common.mjs';
 import { inventory, fileVerified, hashFile } from './objects.mjs';
 export function chunkEntries(objects, limit) {
@@ -33,7 +33,11 @@ export async function prepare(args) {
     const receipt={size:o.size,etag:(o.etag??'').replaceAll('"','').toLowerCase(),sha256:await hashFile(path)};
     let old;
     try { old=JSON.parse(await readFile(path+'.receipt.json','utf8')); } catch { /* create below */ }
-    if (!old) { await safeDestination(input,o.key+'.receipt.json'); await writeJson(path+'.receipt.json',receipt); }
+    if (!old) {
+      const dest=await safeDestination(input,o.key+'.receipt.json');
+      const temp=await safeDestination(input,o.key+'.receipt.json.partial');
+      await rm(temp,{force:true}); await writeJson(temp,receipt); await rename(temp,dest);
+    }
     else if (old.sha256!==receipt.sha256) refuse('Receipt mismatch');
     if ((await readFile(path+'.receipt.json')).length>4096) refuse('Receipt too large');
   }
