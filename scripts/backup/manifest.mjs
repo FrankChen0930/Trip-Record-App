@@ -1,6 +1,6 @@
 import { readdir, lstat } from 'node:fs/promises';
 import { join, relative, resolve } from 'node:path';
-import { cli, dryRun, entry, writeJson, refuse } from './common.mjs';
+import { cli, dryRun, entry, writeJson, refuse, configure } from './common.mjs';
 import { hashFile } from './objects.mjs';
 export async function buildManifest(root, excluded = ['sha256-manifest.json']) {
   const files=[];
@@ -12,7 +12,7 @@ export async function buildManifest(root, excluded = ['sha256-manifest.json']) {
       if (s.isSymbolicLink()) refuse('Manifest refuses symlinks');
       if (s.isDirectory()) await walk(full);
       else if (s.isFile()) {
-        if (key.endsWith('.part')) refuse('Incomplete .part file in backup');
+        if (/\.(part|partial)$/.test(key)) refuse('Incomplete .part file in backup');
         files.push({path:key,size:s.size,sha256:await hashFile(full)});
       } else refuse('Manifest refuses special files');
     }
@@ -21,6 +21,7 @@ export async function buildManifest(root, excluded = ['sha256-manifest.json']) {
 }
 export async function main() {
   const args=cli(); if (dryRun(args,'SHA-256 manifest of completed backup files; credentials not required')) return;
+  await configure(args);
   const root=resolve(args.target); const manifest=await buildManifest(root);
   await writeJson(join(root,'sha256-manifest.json'),manifest);
   console.log(JSON.stringify({state:'manifest created',files:manifest.count,bytes:manifest.bytes}));

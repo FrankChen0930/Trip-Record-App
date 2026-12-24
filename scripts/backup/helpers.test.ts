@@ -58,7 +58,7 @@ test('restore drill guard always refuses production and remote hosts even when a
 test('inventory aggregates images/thumbs/videos and detects multipart; rejects duplicates and traversal', () => {
   const result=inventory([{key:'a.webp',size:3,etag:'"d41d8cd98f00b204e9800998ecf8427e"'},{key:'a_thumb.webp',size:1,etag:'abcd-2'},{key:'v.mp4',size:8,etag:''}],'r2','fixture');
   assert.equal(result.count,3); assert.equal(result.bytes,12); assert.equal(result.multipart_count,1);
-  assert.equal(result.by_kind.thumb.bytes,1); assert.equal(result.by_kind.video.count,1);
+  assert.equal(result.by_kind.thumbnail.bytes,1); assert.equal(result.by_kind.video.count,1);
   assert.equal(singlePartMd5('"d41d8cd98f00b204e9800998ecf8427e"'),'d41d8cd98f00b204e9800998ecf8427e');
   assert.equal(singlePartMd5('d41d8cd98f00b204e9800998ecf8427e-2'),null);
   for (const key of ['../x','/tmp/x','a/../../x','a\\x','a//x']) assert.throws(()=>safeKey(key));
@@ -103,12 +103,12 @@ test('USTAR extraction handles synthetic archive, enforces capacity and rejects 
     const source=join(dir,'source'); await mkdir(source); await writeFile(join(source,'a.txt'),'abc');
     const archive=join(dir,'fixture.tar');
     assert.equal(spawnSync('tar',['--format=ustar','-cf',archive,'-C',source,'.'],{env:isolatedEnv(process.env,'test')}).status,0);
-    const out=join(dir,'out'); await mkdir(out);
+    const out=join(dir,'out'); await mkdir(out,{mode:0o700});
     await extractSafeTar(archive,out,10000); assert.equal(await readFile(join(out,'a.txt'),'utf8'),'abc');
-    const small=join(dir,'small'); await mkdir(small); await assert.rejects(extractSafeTar(archive,small,2));
+    const small=join(dir,'small'); await mkdir(small,{mode:0o700}); await assert.rejects(extractSafeTar(archive,small,2));
     await symlink('a.txt',join(source,'link'));
     assert.equal(spawnSync('tar',['--format=ustar','-cf',join(dir,'link.tar'),'-C',source,'.'],{env:isolatedEnv(process.env,'test')}).status,0);
-    const bad=join(dir,'bad'); await mkdir(bad); await assert.rejects(extractSafeTar(join(dir,'link.tar'),bad,10000));
+    const bad=join(dir,'bad'); await mkdir(bad,{mode:0o700}); await assert.rejects(extractSafeTar(join(dir,'link.tar'),bad,10000));
   });
 });
 test('all backup CLIs support offline dry-run with no credentials or side effects', async () => {
@@ -140,10 +140,12 @@ test('synthetic downloads enforce cap before fetch, resume verified files and ch
       await downloadObjects(manifest,args,fetchObject,budget);
       assert.equal(fetched,2); assert.equal(reservations.length,2); assert.ok(reservations.includes(6));
       await downloadObjects(manifest,args,fetchObject,budget); assert.equal(fetched,2);
-      await assert.rejects(downloadObjects(manifest,{...args,'max-bytes':'5'},fetchObject,budget));
-      const broken=join(dir,'broken'); await mkdir(broken);
+      await downloadObjects(manifest,{...args,'max-bytes':'1'},fetchObject,budget); // zero new bytes on resume
+      const capped=join(dir,'capped'); await mkdir(capped,{mode:0o700});
+      await assert.rejects(downloadObjects(manifest,{...args,target:capped,'max-bytes':'2'},fetchObject,budget));
+      const broken=join(dir,'broken'); await mkdir(broken,{mode:0o700});
       await assert.rejects(downloadObjects(manifest,{...args,target:broken},async ()=> (await import('node:stream')).Readable.from([Buffer.from('bad')]),budget));
-      const refused=join(dir,'refused'); await mkdir(refused);
+      const refused=join(dir,'refused'); await mkdir(refused,{mode:0o700});
       await assert.rejects(downloadObjects(manifest,{...args,target:refused},fetchObject,async ()=>{throw new Error('capacity refused');}));
       assert.equal(fetched,2);
     } finally { console.log=originalLog; }
