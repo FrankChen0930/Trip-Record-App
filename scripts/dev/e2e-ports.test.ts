@@ -1,22 +1,28 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { e2ePorts } from './e2e-ports.mjs';
-test('workers reuse both controller ports instead of allocating unreachable endpoints', () => {
+test('workers reuse all controller ports instead of allocating unreachable endpoints', () => {
   const controller: Record<string, string> = {};
   let port = 32100;
   const expected = e2ePorts(controller, () => ++port);
-  assert.deepEqual(expected, { port: 32101, phase1Port: 32102 });
+  assert.deepEqual(expected, { port: 32101, phase1Port: 32102, currencyPort: 32103 });
   for (let worker = 0; worker < 3; worker++) {
     assert.deepEqual(e2ePorts({ ...controller }, () => { throw new Error('worker must not allocate'); }), expected);
   }
 });
 test('explicit valid ports are preserved and invalid or shared ports are rejected', () => {
-  assert.deepEqual(e2ePorts({ TRIP_E2E_PORT: '32100', TRIP_E2E_PHASE1_PORT: '32101' }, () => 1), { port: 32100, phase1Port: 32101 });
+  assert.deepEqual(e2ePorts({ TRIP_E2E_PORT: '32100', TRIP_E2E_PHASE1_PORT: '32101' }, () => 1), { port: 32100, phase1Port: 32101, currencyPort: 1 });
   for (const invalid of ['', '0', '-1', '65536', 'NaN', '1.5']) {
     assert.throws(() => e2ePorts({ TRIP_E2E_PORT: invalid, TRIP_E2E_PHASE1_PORT: '32101' }, () => 1), /Invalid isolated test port/);
     assert.throws(() => e2ePorts({ TRIP_E2E_PORT: '32101', TRIP_E2E_PHASE1_PORT: invalid }, () => 1), /Invalid isolated test port/);
   }
   assert.throws(() => e2ePorts({ TRIP_E2E_PORT: '32101', TRIP_E2E_PHASE1_PORT: '32101' }, () => 1), /distinct ports/);
+  for (const invalid of ['', '0', '-1', '65536', 'NaN', '1.5']) {
+    assert.throws(() => e2ePorts({ TRIP_E2E_PORT: '32100', TRIP_E2E_PHASE1_PORT: '32101', TRIP_E2E_CURRENCY_PORT: invalid }, () => 1), /Invalid isolated test port/);
+  }
+  for (const duplicate of ['32100', '32101']) {
+    assert.throws(() => e2ePorts({ TRIP_E2E_PORT: '32100', TRIP_E2E_PHASE1_PORT: '32101', TRIP_E2E_CURRENCY_PORT: duplicate }, () => 1), /distinct ports/);
+  }
 });
 
 test('actual Playwright config keeps worker project URL equal to controller server URL', async () => {

@@ -1,6 +1,7 @@
 // ===== 資料庫型別定義 =====
 
 export interface Trip {
+  base_currency?: string;
   id: string;
   name: string;
   start_date: string;
@@ -52,6 +53,14 @@ export interface Member {
 }
 
 export interface Expense {
+  currency?: string;
+  amount_minor?: string | null;
+  fx_rate_to_base?: string | null;
+  fx_source?: 'manual' | 'none';
+  fx_recorded_at?: string | null;
+  kind?: 'actual' | 'planned' | 'prepaid';
+  category?: import('./domain/budget').BudgetCategory;
+  custom_label?: string;
   id: string;
   trip_id: string;
   item_name: string;

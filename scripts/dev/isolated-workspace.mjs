@@ -1,3 +1,4 @@
+import { isolationPurposes } from './e2e-servers.mjs';
 import { createHash } from 'node:crypto';
 import { cpSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -38,7 +39,7 @@ function syncPath(source, target) {
 }
 
 export function workspaceDirectory(root, purpose = 'command') {
-  if (!['command', 'e2e', 'e2e-phase1'].includes(purpose)) throw new Error('Invalid isolation purpose');
+  if (!isolationPurposes.includes(purpose)) throw new Error('Invalid isolation purpose');
   const key = createHash('sha256').update(resolve(root)).digest('hex').slice(0, 16);
   return join(tmpdir(), `trip-record-isolated-${key}-${purpose}`);
 }
@@ -110,7 +111,8 @@ export function prepareWorkspace(root, { purpose = 'command' } = {}) {
 
 // Used only by local CLI entrypoints already executing inside the wrapper's workspace.
 export function isWorkspace(root) {
-  return /^trip-record-isolated-[a-f0-9]{16}-(command|e2e|e2e-phase1)$/.test(basename(resolve(root))) && resolve(root, '..') === resolve(tmpdir());
+  const match = /^trip-record-isolated-[a-f0-9]{16}-([a-z0-9-]+)$/.exec(basename(resolve(root)));
+  return !!match && isolationPurposes.includes(match[1]) && resolve(root, '..') === resolve(tmpdir());
 }
 
 export function installOfflineHarness(directory) {

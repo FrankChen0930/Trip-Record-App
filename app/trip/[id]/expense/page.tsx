@@ -18,6 +18,14 @@ import { useTripMembers } from '@/features/members/hooks/useTripMembers';
 import { useExpenses } from '@/features/expenses/hooks/useExpenses';
 import { useSaveExpense, useDeleteExpense, useSettleDebt } from '@/features/expenses/hooks/useExpenseMutations';
 import { computeBalances, getTransactions } from '@/features/expenses/settle';
+import { MULTI_CURRENCY } from '@/lib/featureFlags';
+import { currencyExponents, fromDecimal } from '@/lib/domain/money';
+import type { Currency } from '@/lib/domain/money';
+import type { BudgetCategory } from '@/lib/domain/budget';
+import { categoryLabels, currencyCode, decimal, expenseMoney, kindLabels } from '@/features/expenses/currency';
+import { amountStep, expensePayload, parseExpenseAmount, type ExpenseInput } from '@/features/expenses/payload';
+import { useCurrencySettings } from '@/features/expenses/hooks/useCurrencySettings';
+import CurrencyPanel, { ConvertedAmount } from '@/features/expenses/CurrencyPanel';
 
 function subscribeMotion(callback: () => void) {
   const query = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -40,6 +48,17 @@ export default function TripExpensePage() {
   const expensesQuery = useExpenses(tripId);
   const { data: expenses = [], isLoading: loading } = expensesQuery;
   const saveExpense = useSaveExpense(tripId);
+  const currencySettings = useCurrencySettings(tripId);
+  const [currency, setCurrency] = useState<Currency>('TWD');
+  const [kind, setKind] = useState<NonNullable<Expense['kind']>>('actual');
+  const [category, setCategory] = useState<BudgetCategory>('other');
+  const [customLabel, setCustomLabel] = useState('');
+  const [kindFilter, setKindFilter] = useState('all');
+  const baseCurrency = MULTI_CURRENCY ? (tripInfo?.base_currency ?? 'TWD') : 'TWD';
+  const memberKey = (m: { id: string; nickname: string }) => MULTI_CURRENCY ? m.id : m.nickname;
+  const memberName = (key: string) => members.find(m => m.id === key)?.nickname ?? key;
+  const resolveKey = (key: string) => members.find(m => m.id === key)?.id ?? (members.filter(m => m.nickname === key).length === 1 ? members.find(m => m.nickname === key)!.id : key);
+  const shownExpenses = MULTI_CURRENCY && kindFilter !== 'all' ? expenses.filter(e => (e.kind ?? 'actual') === kindFilter && !e.is_transfer) : expenses;
   const deleteExpense = useDeleteExpense(tripId);
   const settleDebt = useSettleDebt(tripId);
 
@@ -54,12 +73,13 @@ export default function TripExpensePage() {
   const [item, setItem] = useState('');
   const [amount, setAmount] = useState('');
   const [payerDraft, setPayer] = useState<string | null>(null);
-  const payer = payerDraft ?? members[0]?.nickname ?? '';
+  const payer = payerDraft ?? (members[0] ? memberKey(members[0]) : '');
   const [friendsDraft, setSelectedFriends] = useState<string[] | null>(null);
-  const selectedFriends = friendsDraft ?? members.map(m => m.nickname);
+  const selectedFriends = friendsDraft ?? members.map(memberKey);
   const [splitType, setSplitType] = useState<'equal' | 'custom'>('equal');
   const [splitDetails, setSplitDetails] = useState<Record<string, string>>({});
-  const { myId } = useCurrentMember();
+  const { myId, isAdmin } = useCurrentMember();
+  const canEditCurrency = isAdmin || members.some(m => m.id === myId);
   const [ledgerDraft, setSelectedLedgerMember] = useState<string | null>(null);
   const selectedLedgerMember = ledgerDraft ?? members.find(m => m.id === myId)?.nickname ?? '';
 
@@ -73,15 +93,16 @@ export default function TripExpensePage() {
   const handleEditClick = (exp: Expense) => {
     setEditingId(exp.id);
     setItem(exp.item_name);
-    setAmount(exp.amount.toString());
-    setPayer(exp.payer);
-    setSelectedFriends(exp.participants);
+    setAmount(MULTI_CURRENCY ? decimal(expenseMoney(exp)) : exp.amount.toString());
+    if (MULTI_CURRENCY) { setCurrency(currencyCode(exp.currency ?? 'TWD')); setKind(exp.kind ?? 'actual'); setCategory(exp.category ?? 'other'); setCustomLabel(exp.custom_label ?? ''); }
+    setPayer(MULTI_CURRENCY ? resolveKey(exp.payer) : exp.payer);
+    setSelectedFriends(MULTI_CURRENCY ? exp.participants.map(resolveKey) : exp.participants);
     setSplitType(exp.split_type || 'equal');
     
     const parsedDetails: Record<string, string> = {};
     if (exp.split_details) {
       Object.entries(exp.split_details).forEach(([key, val]) => {
-        parsedDetails[key] = String(val);
+        parsedDetails[MULTI_CURRENCY ? resolveKey(key) : key] = String(val);
       });
     }
     setSplitDetails(parsedDetails);
@@ -91,15 +112,16 @@ export default function TripExpensePage() {
   const handleCopyClick = (exp: Expense) => {
     setEditingId(null);
     setItem(exp.item_name);
-    setAmount(exp.amount.toString());
-    setPayer(exp.payer);
-    setSelectedFriends(exp.participants);
+    setAmount(MULTI_CURRENCY ? decimal(expenseMoney(exp)) : exp.amount.toString());
+    if (MULTI_CURRENCY) { setCurrency(currencyCode(exp.currency ?? 'TWD')); setKind(exp.kind ?? 'actual'); setCategory(exp.category ?? 'other'); setCustomLabel(exp.custom_label ?? ''); }
+    setPayer(MULTI_CURRENCY ? resolveKey(exp.payer) : exp.payer);
+    setSelectedFriends(MULTI_CURRENCY ? exp.participants.map(resolveKey) : exp.participants);
     setSplitType(exp.split_type || 'equal');
     
     const parsedDetails: Record<string, string> = {};
     if (exp.split_details) {
       Object.entries(exp.split_details).forEach(([key, val]) => {
-        parsedDetails[key] = String(val);
+        parsedDetails[MULTI_CURRENCY ? resolveKey(key) : key] = String(val);
       });
     }
     setSplitDetails(parsedDetails);
@@ -111,22 +133,28 @@ export default function TripExpensePage() {
     if (!item || !amount || selectedFriends.length === 0) { toast('請填寫完整資訊', 'warning'); return; }
 
     const numAmount = parseFloat(amount);
+    if (MULTI_CURRENCY) {
+      try { parseExpenseAmount(amount, currency); } catch { toast('金額小數位不符合幣別', 'warning'); return; }
+      if (!canEditCurrency || !Number.isFinite(numAmount) || numAmount < 0) { toast('請填寫有效金額', 'warning'); return; }
+    }
     
     const finalSplitDetails: Record<string, number> = {};
     if (splitType === 'custom') {
       let customSum = 0;
       for (const friend of selectedFriends) {
-        const friendAmt = parseFloat(splitDetails[friend] || '0');
+        let friendAmt: number;
+        try { friendAmt = MULTI_CURRENCY ? parseExpenseAmount(splitDetails[friend] || '0', currency) : parseFloat(splitDetails[friend] || '0'); }
+        catch (error) { toast((error as Error).message, 'warning'); return; }
         finalSplitDetails[friend] = friendAmt;
         customSum += friendAmt;
       }
-      if (Math.abs(customSum - numAmount) > 1) {
+      if (!MULTI_CURRENCY && Math.abs(customSum - numAmount) > 1) {
         toast(`自訂加總 (${customSum.toFixed(1)}) 不等於總額 (${numAmount})`, 'warning'); 
         return;
       }
     }
 
-    const payload = {
+    const payload: ExpenseInput = {
       item_name: item,
       amount: numAmount,
       payer,
@@ -137,7 +165,15 @@ export default function TripExpensePage() {
     };
 
     try {
+      if (MULTI_CURRENCY) {
+        const previous = expenses.find(e => e.id === editingId);
+        const snapshot = previous?.currency === currency && previous.fx_rate_to_base != null ? { rate_to_base: previous.fx_rate_to_base, recorded_at: previous.fx_recorded_at } : currencySettings.rates.data?.find(r => r.currency === currency);
+        Object.assign(payload, { currency, kind, category, custom_label: category === 'custom' ? customLabel.trim() : '', fx_rate_to_base: currency === baseCurrency ? null : snapshot?.rate_to_base ?? null, fx_recorded_at: snapshot?.recorded_at ?? null });
+        if (category === 'custom' && !customLabel.trim()) throw new Error('請填寫自訂分類名稱');
+        expensePayload(payload, true);
+      }
       await saveExpense.mutateAsync({ id: editingId, payload });
+      if (MULTI_CURRENCY) localStorage.setItem(`trip-currency:${tripId}`, currency);
       toast(editingId ? '支出已更新' : '支出已記錄', 'success');
       setItem(''); setAmount(''); setFormOpen(false); setEditingId(null); setSplitDetails({});
     } catch (error) {
@@ -156,11 +192,11 @@ export default function TripExpensePage() {
     }
   };
 
-  const handleSettleDebt = async (debtor: string, creditor: string, amount: number) => {
-    const ok = await confirm({ message: `確定記錄 ${debtor} 償還 ${creditor} $${amount.toFixed(0)} 嗎？`, confirmText: '確清帳', danger: false });
+  const handleSettleDebt = async (debtor: string, creditor: string, amount: number, currency: Currency = 'TWD') => {
+    const ok = await confirm({ message: `確定記錄 ${memberName(debtor)} 償還 ${memberName(creditor)} ${MULTI_CURRENCY ? currency + ' ' + amount : '$' + amount.toFixed(0)} 嗎？`, confirmText: '確清帳', danger: false });
     if (!ok) return;
     try {
-      await settleDebt.mutateAsync({ debtor, creditor, amount });
+      await settleDebt.mutateAsync({ debtor, creditor, amount, currency });
       toast('清帳紀錄已新增', 'success');
     } catch (error) {
       toast('清帳失敗：' + (error instanceof Error ? error.message : '未知錯誤'), 'error');
@@ -168,14 +204,14 @@ export default function TripExpensePage() {
   };
 
   // 餘額與最佳結清路徑（純函式，已抽到 features/expenses/settle.ts）
-  const balances = computeBalances(members, expenses);
+  const balances = MULTI_CURRENCY ? {} : computeBalances(members, expenses);
   const transactions = getTransactions(balances);
-  const totalExpenses = expenses.reduce((acc, e) => acc + (e.is_transfer ? 0 : (typeof e.amount === 'number' ? e.amount : parseFloat(String(e.amount)))), 0);
+  const totalExpenses = (MULTI_CURRENCY ? [] : expenses).reduce((acc, e) => acc + (e.is_transfer ? 0 : (typeof e.amount === 'number' ? e.amount : parseFloat(String(e.amount)))), 0);
 
   // 支出分類 (簡單圓餅圖)
   const categoryMap = (() => {
     const cat: Record<string, number> = {};
-    expenses.forEach(e => {
+    (MULTI_CURRENCY ? [] : expenses).forEach(e => {
       if (e.is_transfer) return;
       const key = e.payer;
       cat[key] = (cat[key] || 0) + (typeof e.amount === 'number' ? e.amount : parseFloat(String(e.amount)));
@@ -190,6 +226,8 @@ export default function TripExpensePage() {
   const opacity = reducedMotion ? 1 : Math.max(0, 1 - scrollY / headerHeight);
 
   if (rosterError || expensesQuery.error) return <QueryError error={rosterError || expensesQuery.error} message={rosterError ? "成員名冊載入失敗，請重新整理後再試。" : "帳務資料載入失敗，請重試"} onRetry={() => { void memberQuery.refetch(); void expensesQuery.refetch(); }} />;
+
+  if (MULTI_CURRENCY && (!Object.hasOwn(currencyExponents, baseCurrency) || expenses.some(e => !Object.hasOwn(currencyExponents, e.currency ?? 'TWD')))) return <p role="alert" className="p-4">尚未支援此帳本幣別，請先確認幣別設定，結算暫停。</p>;
 
   if (rosterLoading) return <p role="status" className="p-4">載入成員名冊中…</p>;
 
@@ -228,6 +266,7 @@ export default function TripExpensePage() {
 
           <div className="mx-auto max-w-[1440px] xl:grid xl:grid-cols-[minmax(0,1fr)_minmax(400px,0.8fr)] xl:items-start xl:gap-8">
           <div className="min-w-0 xl:col-start-2 xl:row-start-1">
+            {MULTI_CURRENCY ? <CurrencyPanel tripId={tripId!} expenses={expenses} members={members} baseCurrency={baseCurrency} myId={myId} canEdit={canEditCurrency} settings={currencySettings} onSettle={handleSettleDebt} /> : <>
             {/* 總額統計卡片 */}
             <div className="bg-gradient-to-br from-[var(--color-primary)] to-[var(--color-primary-strong)] p-6 rounded-xl shadow-lg mb-6 text-on-primary">
               <p className="text-xs lg:text-[15px] font-bold text-on-primary uppercase tracking-widest mb-1">Total Expenses</p>
@@ -307,7 +346,7 @@ export default function TripExpensePage() {
                 <select value={selectedLedgerMember} onChange={e => setSelectedLedgerMember(e.target.value)} className="bg-[var(--color-bg-page)] border-none rounded-xl px-3 py-1 text-sm lg:text-base font-bold text-[var(--color-ink)] outline-none cursor-pointer hover:bg-[var(--color-primary-soft)] transition-colors">
                   <option value="">選擇成員...</option>
                   {members.map(m => (
-                    <option key={m.id} value={m.nickname}>{m.nickname}</option>
+                    <option key={m.id} value={memberKey(m)}>{m.nickname}</option>
                   ))}
                 </select>
               </div>
@@ -367,39 +406,40 @@ export default function TripExpensePage() {
                 <div className="text-center py-6 text-xs lg:text-[15px] text-[var(--color-ink-muted)] font-bold bg-[var(--color-bg-page)] rounded-xl border border-dashed border-[var(--color-border-strong)]">請選擇上方選單以查看個人帳本明細</div>
               )}
             </div>
-
+            </>}
           </div>
           {/* 支出歷史清單 */}
           <div className="min-w-0 space-y-3 lg:space-y-4 pb-24 xl:col-start-1 xl:row-start-1">
             <h3 className="text-xs lg:text-[15px] font-bold text-[var(--color-ink-muted)] tracking-normal px-1 mb-2">支出明細 (RECENT ACTIVITY)</h3>
+            {MULTI_CURRENCY && <div className="flex flex-wrap gap-2" aria-label="費用類型篩選">{Object.entries({ all: '全部', ...kindLabels }).map(([key, label]) => <button key={key} aria-pressed={kindFilter === key} onClick={() => setKindFilter(key)} className={`px-3 py-2 rounded-xl ${kindFilter === key ? 'bg-[var(--color-primary)] text-on-primary' : 'bg-surface'}`}>{label}</button>)}</div>}
             {loading ? <ExpenseSkeleton /> :
-              expenses.length === 0 ? (
+              shownExpenses.length === 0 ? (
                 <div className="empty-state">
                   <div className="empty-state-icon"><Receipt className="w-12 h-12 text-[var(--color-ink-muted)]" /></div>
                   <h3 className="text-lg lg:text-xl font-bold mb-2" style={{ color: 'var(--color-ink-muted)' }}>還沒有支出紀錄</h3>
                   <p className="text-sm lg:text-base" style={{ color: 'var(--color-ink-muted)' }}>點擊右下角的 {<DollarSign className="inline w-4 h-4" />} 按鈕開始記帳！</p>
                 </div>
               ) :
-              expenses.map(exp => (
+              shownExpenses.map(exp => (
                 <div key={exp.id} className={`p-5 lg:p-6 lg:gap-4 rounded-xl shadow-sm flex justify-between items-center border border-transparent transition-all card-hover group ${exp.is_transfer ? 'bg-[var(--color-primary-soft)]/40 hover:border-[var(--color-border-brand)]' : 'bg-surface hover:border-[var(--color-border-brand)]'}`}>
                   <div className="min-w-0 break-words">
                     <span className={`text-[11px] lg:text-[13px] font-bold px-2 py-0.5 rounded-full tracking-tighter mb-2 inline-block ${exp.is_transfer ? 'bg-[var(--color-primary-soft)] text-[var(--color-primary-strong)]' : 'bg-[var(--color-surface-muted)] text-[var(--color-ink-muted)]'}`}>
-                      {exp.payer} {exp.is_transfer ? '還款' : '墊付'}
+                      {memberName(exp.payer)} {exp.is_transfer ? '還款' : '墊付'} {MULTI_CURRENCY && kindLabels[exp.kind ?? 'actual']}
                     </span>
                     <h4 className="font-bold text-[var(--color-ink)] text-lg lg:text-xl leading-none lg:leading-snug mb-1">{exp.item_name}</h4>
                     {exp.is_transfer ? (
-                       <p className="text-xs lg:text-[15px] text-[var(--color-primary-strong)] font-medium">還給：{exp.participants.join(', ')}</p>
+                       <p className="text-xs lg:text-[15px] text-[var(--color-primary-strong)] font-medium">還給：{exp.participants.map(memberName).join(', ')}</p>
                     ) : (
-                       <p className="text-xs lg:text-[15px] lg:leading-relaxed text-[var(--color-ink-muted)] font-medium">參與：{exp.participants.join(', ')}</p>
+                       <p className="text-xs lg:text-[15px] lg:leading-relaxed text-[var(--color-ink-muted)] font-medium">參與：{exp.participants.map(memberName).join(', ')}</p>
                     )}
                     {exp.split_type === 'custom' && !exp.is_transfer && exp.split_details && (
                       <p className="text-[11px] lg:text-[13px] text-orange-700 font-bold mt-0.5">
-                        自訂分攤：{Object.entries(exp.split_details).filter(([, v]) => Number(v) > 0).map(([name, v]) => `${name} $${Number(v).toFixed(0)}`).join('・')}
+                        自訂分攤：{Object.entries(exp.split_details).filter(([, v]) => Number(v) > 0).map(([name, v]) => `${memberName(name)} ${MULTI_CURRENCY ? (exp.currency ?? 'TWD') + ' ' + Number(v) : '$' + Number(v).toFixed(0)}`).join('・')}
                       </p>
                     )}
                   </div>
                   <div className="flex shrink-0 items-center gap-2">
-                    <span className="font-mono font-bold text-xl lg:text-2xl text-[var(--color-ink)] mr-2">${typeof exp.amount === 'number' ? exp.amount.toFixed(0) : parseFloat(String(exp.amount)).toFixed(0)}</span>
+                    <span className={`font-mono font-bold text-[var(--color-ink)] mr-2 ${MULTI_CURRENCY ? 'text-sm lg:text-xl max-w-[48vw] break-words' : 'text-xl lg:text-2xl'}`}>{MULTI_CURRENCY ? <ConvertedAmount amount={exp} base={currencyCode(baseCurrency)} rates={currencySettings.rates.data ?? []} /> : `$${Number(exp.amount).toFixed(0)}`}</span>
                     {/* 操作鈕常駐（行動裝置沒有 hover） */}
                     <div className="flex flex-col gap-1">
                       <button onClick={() => handleEditClick(exp)} className="p-1.5 lg:p-2.5 bg-[var(--color-bg-page)] rounded-lg text-[var(--color-ink-muted)] hover:text-[var(--color-primary-strong)] hover:bg-[var(--color-primary-soft)] transition-all" title="編輯">
@@ -426,9 +466,14 @@ export default function TripExpensePage() {
         onClick={() => {
           setEditingId(null); setItem(''); setAmount(''); setSplitDetails({});
           setSplitType('equal');
+          if (MULTI_CURRENCY) {
+            const last = localStorage.getItem(`trip-currency:${tripId}`);
+            setCurrency(last && Object.hasOwn(currencyExponents, last) ? last as Currency : currencyCode(baseCurrency));
+            setKind('actual'); setCategory('other'); setCustomLabel('');
+          }
           if (members && members.length > 0) {
-            setPayer(members[0].nickname);
-            setSelectedFriends(members.map(m => m.nickname));
+            setPayer(memberKey(members[0]));
+            setSelectedFriends(members.map(memberKey));
           }
           setFormOpen(true);
         }}
@@ -446,13 +491,20 @@ export default function TripExpensePage() {
               <input placeholder="例如：晚餐、油錢" value={item} onChange={e => setItem(e.target.value)} className="w-full border-none p-4 rounded-xl bg-[var(--color-bg-page)] mt-1 outline-none focus:ring-2 focus:ring-[var(--color-primary)] transition-all" />
             </div>
             <div>
-              <label className="text-xs lg:text-[15px] text-[var(--color-ink-muted)] font-bold ml-1">金額 (TWD)</label>
-              <input type="number" placeholder="0" value={amount} onChange={e => setAmount(e.target.value)} className="w-full border-none p-4 rounded-xl bg-[var(--color-bg-page)] mt-1 outline-none font-mono text-lg lg:text-xl focus:ring-2 focus:ring-[var(--color-primary)] transition-all" />
+              <label className="text-xs lg:text-[15px] text-[var(--color-ink-muted)] font-bold ml-1">金額 ({MULTI_CURRENCY ? currency : 'TWD'})</label>
+              <input type="number" min={MULTI_CURRENCY ? "0" : undefined} step={MULTI_CURRENCY ? amountStep(currency) : undefined} placeholder="0" value={amount} onChange={e => setAmount(e.target.value)} className="w-full border-none p-4 rounded-xl bg-[var(--color-bg-page)] mt-1 outline-none font-mono text-lg lg:text-xl focus:ring-2 focus:ring-[var(--color-primary)] transition-all" />
             </div>
+            {MULTI_CURRENCY && <div className="space-y-3">
+              <label>幣別<select aria-label="支出幣別" className="w-full p-4 rounded-xl bg-[var(--color-bg-page)]" value={currency} onChange={e => setCurrency(e.target.value as Currency)}>{[...new Set([baseCurrency, currency, 'KRW', 'TWD', ...(currencySettings.rates.data ?? []).map(r => r.currency)])].map(c => <option key={c}>{c}</option>)}</select></label>
+              <label>費用類型<select aria-label="費用類型" className="w-full p-4 rounded-xl bg-[var(--color-bg-page)]" value={kind} onChange={e => setKind(e.target.value as typeof kind)}>{Object.entries(kindLabels).map(([k, label]) => <option key={k} value={k}>{label}</option>)}</select></label>
+              <label>分類<select aria-label="支出分類" className="w-full p-4 rounded-xl bg-[var(--color-bg-page)]" value={category} onChange={e => setCategory(e.target.value as BudgetCategory)}>{Object.entries(categoryLabels).map(([k, label]) => <option key={k} value={k}>{label}</option>)}</select></label>
+              {category === 'custom' && <label>自訂分類名稱<input className="w-full p-4 rounded-xl bg-[var(--color-bg-page)]" value={customLabel} onChange={e => setCustomLabel(e.target.value)} required /></label>}
+              {amount && (() => { try { return <p><ConvertedAmount amount={{ amount: Number(amount), amount_minor: fromDecimal(amount, currency).amountMinor, currency } as Expense} base={currencyCode(baseCurrency)} rates={currencySettings.rates.data ?? []} /></p>; } catch { return <p role="alert">金額小數位不符合幣別</p>; } })()}
+            </div>}
             <div>
               <label className="text-xs lg:text-[15px] text-[var(--color-ink-muted)] font-bold ml-1">代墊成員</label>
               <select value={payer} onChange={e => setPayer(e.target.value)} className="w-full border-none p-4 rounded-xl bg-[var(--color-bg-page)] mt-1 outline-none appearance-none font-bold">
-                {members.map(m => <option key={m.id} value={m.nickname}>{m.nickname}</option>)}
+                {members.map(m => <option key={m.id} value={memberKey(m)}>{m.nickname}</option>)}
               </select>
             </div>
             <div>
@@ -468,13 +520,13 @@ export default function TripExpensePage() {
                   <button
                     key={m.id} type="button"
                     onClick={() => {
-                        if (selectedFriends.includes(m.nickname)) {
-                            setSelectedFriends(selectedFriends.filter(f => f !== m.nickname));
+                        if (selectedFriends.includes(memberKey(m))) {
+                            setSelectedFriends(selectedFriends.filter(f => f !== memberKey(m)));
                         } else {
-                            setSelectedFriends([...selectedFriends, m.nickname]);
+                            setSelectedFriends([...selectedFriends, memberKey(m)]);
                         }
                     }}
-                    className={`px-4 py-2 rounded-xl text-xs lg:text-[15px] font-bold transition-all ${selectedFriends.includes(m.nickname) ? 'bg-[var(--color-primary)] text-on-primary shadow-md scale-105' : 'bg-[var(--color-surface-muted)] text-[var(--color-ink-muted)] hover:bg-[var(--color-surface-hover)]'}`}
+                    className={`px-4 py-2 rounded-xl text-xs lg:text-[15px] font-bold transition-all ${selectedFriends.includes(memberKey(m)) ? 'bg-[var(--color-primary)] text-on-primary shadow-md scale-105' : 'bg-[var(--color-surface-muted)] text-[var(--color-ink-muted)] hover:bg-[var(--color-surface-hover)]'}`}
                   >
                     {m.nickname}
                   </button>
@@ -488,9 +540,9 @@ export default function TripExpensePage() {
                   <div className="space-y-2">
                     {selectedFriends.map(friend => (
                       <div key={friend} className="flex items-center justify-between gap-3">
-                        <span className="text-sm lg:text-base font-bold text-[var(--color-ink)] w-20">{friend}</span>
+                        <span className="text-sm lg:text-base font-bold text-[var(--color-ink)] w-20">{memberName(friend)}</span>
                         <input
-                          type="number" placeholder="0"
+                          type="number" min={MULTI_CURRENCY ? "0" : undefined} step={MULTI_CURRENCY ? amountStep(currency) : undefined} placeholder="0"
                           value={splitDetails[friend] || ''}
                           onChange={e => setSplitDetails({...splitDetails, [friend]: e.target.value})}
                           className="flex-1 border-none p-2 rounded-xl bg-surface outline-none font-mono text-sm lg:text-base focus:ring-2 focus:ring-orange-400 text-right"

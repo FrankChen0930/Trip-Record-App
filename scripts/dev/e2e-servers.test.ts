@@ -1,0 +1,60 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, mkdirSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { e2eServers, defaultFeatureFlags } from './e2e-servers.mjs';
+import { isWorkspace, workspaceDirectory, removeIdleWorkspace } from './isolated-workspace.mjs';
+import { isolatedEnv, runIsolated } from './with-isolated-env.mjs';
+
+test('every registered server gets a distinct guarded snapshot and only its own flags', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'trip-servers-isolation-'));
+  mkdirSync(join(root, 'node_modules'));
+  try {
+    const directories = e2eServers.map(server => workspaceDirectory(root, server.purpose));
+    assert.equal(new Set(directories).size, e2eServers.length);
+    for (const directory of directories) assert.equal(isWorkspace(directory), true);
+    assert.equal(isWorkspace(join(tmpdir(), 'trip-record-isolated-0123456789abcdef-e2e-unknown')), false);
+    assert.equal(isWorkspace(join(root, 'trip-record-isolated-0123456789abcdef-e2e')), false);
+    for (const server of e2eServers) {
+      const expected = { ...defaultFeatureFlags, ...server.flags };
+      const code = await runIsolated([process.execPath, '-e', `const expected = ${JSON.stringify(expected)};
+        for (const [flag, value] of Object.entries(expected)) if (process.env[flag] !== value) process.exit(1);
+        if (!process.env.NODE_OPTIONS.includes('network.cjs')) process.exit(2);
+        if (!process.env.NEXT_FONT_GOOGLE_MOCKED_RESPONSES) process.exit(3);
+      `], { root, appEnv: 'test', purpose: server.purpose });
+      assert.equal(code, 0, server.name);
+    }
+    await assert.rejects(runIsolated([process.execPath, '-e', 'process.exit(0)'], { root, purpose: 'e2e-unknown' }), /Invalid isolation purpose/);
+  } finally {
+    for (const { purpose } of e2eServers) removeIdleWorkspace(root, purpose);
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('controller and reloaded worker configs preserve every project/server URL and test boundary', () => {
+  const configUrl = new URL('../../playwright.config.ts', import.meta.url).href;
+  const script = `
+    const configs = [
+      (await import(${JSON.stringify(configUrl)} + '?controller')).default,
+      (await import(${JSON.stringify(configUrl)} + '?worker')).default,
+    ];
+    const cases = [['phase1-management', 'phase1-management.spec.ts'], ['currency-mobile', 'multi-currency.spec.ts']];
+    for (const config of configs) {
+      if (config.projects.length !== 5 || config.webServer.length !== 3) process.exit(1);
+      for (const [name, file] of cases) {
+        const project = config.projects.find(p => p.name === name);
+        if (!project.testMatch.test(file)) process.exit(2);
+        if (!config.webServer.some(server => server.url === project.use.baseURL)) process.exit(3);
+        for (const base of config.projects.slice(0, 3)) {
+          if (!base.testIgnore.some(pattern => pattern.test(file))) process.exit(4);
+        }
+      }
+      if (new Set(config.webServer.map(server => server.url)).size !== 3) process.exit(5);
+    }
+    if (JSON.stringify(configs[0].webServer) !== JSON.stringify(configs[1].webServer)) process.exit(6);
+  `;
+  const result = spawnSync(process.execPath, ['--experimental-strip-types', '--input-type=module', '-e', script], { env: isolatedEnv({}, 'test'), encoding: 'utf8', timeout: 10000 });
+  assert.equal(result.status, 0, result.stderr);
+});

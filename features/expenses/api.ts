@@ -1,38 +1,20 @@
 import { supabase } from '@/lib/supabase/client';
-
-// 一筆支出寫入資料庫的形狀（新增/編輯共用）
-export interface ExpenseInput {
-  item_name: string;
-  amount: number;
-  payer: string;
-  participants: string[];
-  split_type: 'equal' | 'custom';
-  split_details: Record<string, number> | null;
-  trip_id: string | undefined;
-}
-
+import type { Expense } from '@/lib/types';
+import { MULTI_CURRENCY } from '@/lib/featureFlags';
+import { expensePayload, legacyColumns, currencyColumns } from './payload';
+import type { ExpenseInput } from './payload';
+export type { ExpenseInput } from './payload';
 export const expensesApi = {
   list: (tripId: string) =>
-    supabase.from('trip_expenses').select('*').eq('trip_id', tripId).order('created_at', { ascending: false }),
-
+    supabase.from('trip_expenses').select(MULTI_CURRENCY ? currencyColumns : legacyColumns).eq('trip_id', tripId).order('created_at', { ascending: false }).returns<Expense[]>(),
   create: (payload: ExpenseInput) =>
-    supabase.from('trip_expenses').insert([payload]).select('id'),
-
+    supabase.from('trip_expenses').insert([expensePayload(payload, MULTI_CURRENCY)]).select('id'),
   update: (id: string, payload: ExpenseInput) =>
-    supabase.from('trip_expenses').update(payload).eq('id', id).select('id'),
-
+    supabase.from('trip_expenses').update(expensePayload(payload, MULTI_CURRENCY)).eq('id', id).select('id'),
   remove: (id: string) =>
     supabase.from('trip_expenses').delete().eq('id', id).select('id'),
-
-  // 清帳：記一筆 is_transfer 還款
-  insertTransfer: (tripId: string | undefined, debtor: string, creditor: string, amount: number) =>
-    supabase.from('trip_expenses').insert([{
-      item_name: '✔️ 結清款項',
-      amount,
-      payer: debtor,
-      participants: [creditor],
-      split_type: 'equal',
-      is_transfer: true,
-      trip_id: tripId,
-    }]).select('id'),
+  insertTransfer: (tripId: string | undefined, debtor: string, creditor: string, amount: number, currency: ExpenseInput['currency'] = 'TWD') =>
+    supabase.from('trip_expenses').insert([expensePayload({
+      item_name: '✔️ 結清款項', amount, payer: debtor, participants: [creditor], split_type: 'equal', split_details: null, is_transfer: true, trip_id: tripId, currency,
+    }, MULTI_CURRENCY)]).select('id'),
 };
