@@ -1,0 +1,38 @@
+# Phase tracker
+
+更新：2026-12-24。依協調者 [PHASE0_FACTS.md](/tmp/claude-1000/s/625481265074/scratchpad/p0/PHASE0_FACTS.md) 彙整；該檔在 repo 外，以下保留可隨 repo 閱讀的狀態。這是既有驗證轉錄，文件 worker 未重跑產品測試。
+
+| Phase | 狀態 | 交付／阻礙 | 證據 |
+|---|---|---|---|
+| 0 | In progress／Partial（含 Blocked） | Git recovery 已驗；隔離工具與離線／mock 基線已建；Docker local Supabase、雲端盤點與資料備份還原未完成 | 下方狀態、infrastructure／browser reports |
+| 1 | Not started | 安全、權限、登入、健康；待使用者與 ChatGPT 確認 | [候選 backlog](../roadmap/ROADMAP.md) |
+| 2 | Not started | 資料模型與跨國基礎；詳細設計待確認 | Roadmap |
+| 3 | Not started | 共用 import service／JSON；詳細設計待確認 | Roadmap |
+| 4 | Not started | MCP／ChatGPT；hosting ADR 尚 Proposed | [ADR-0005](../adr/ADR-0005-remote-mcp.md) |
+| 5 | Not started | 多幣別、maps、offline、旅遊功能；範圍待確認 | Roadmap |
+| 6 | Not started | 整合、mobile、real-use acceptance | Roadmap |
+
+## Phase 0 狀態
+
+| 項目 | 狀態與限制 |
+|---|---|
+| 0.1 Git baseline | PASS；main／origin/main／production／last stable = c3c6686；local tag baseline/pre-korea-upgrade-20261224；bundle verify 與 temp clone tree 比對通過，未 push tag |
+| 0.2 Cloud inventory | Partial；Vercel 入口、production commit／Git integration 確認；其餘 console、Supabase／R2／Google inventory 未驗證，credentials 讀取遭政策阻擋 |
+| 0.3 Backup | Git：已執行、完整性與還原已驗；DB schema／data、R2、Supabase Storage：tools ready，未執行、未驗完整性、未驗還原；passphrase 尚未建立 |
+| 0.4 Isolation | Partial；isolated wrapper、guard、inferred baseline、synthetic seed、PGlite 完成；Docker 未安裝，local Supabase reset／seed／Auth／Storage 未驗證 |
+| 0.5 Baseline checks | typecheck PASS；unit 73/73；test:db 8/8；test:scripts 17/17；isolated placeholder build PASS；lint／audit 遺留問題未解 |
+| Browser baseline | 22 cases × 3 projects = 66；49 pass、13 expected failures、4 skipped、0 unexpected failures；全為 mock backend |
+| Local integration | 9 cases auto-skipped；localhost Supabase 不可達，不是通過 |
+| Documentation／governance | 本次已建立 index、schema、architecture、roadmap、issues、ADR、handoff、decisions；沒有因此完成受阻的雲端或資料備份 |
+
+## 基線比較與限制
+
+稽核基準 c3c6686：unit 69/69；typecheck PASS；build 無 env 失敗（supabaseUrl required），placeholder build PASS；lint 170（71 errors／99 warnings，其中產品 33／8）；production audit 9（2 moderate／6 high／1 critical）。Phase 0 加 4 個 env cases 成 73；lint／production audit 數量未改善。full audit 含 dev 25，其中 2 critical（next、既有 eslint chain 的 cross-spawn）；Phase 0 dev dependencies 未新增有漏洞套件。
+
+Mock expected failures：P0-1 ×6、P2-4 ×2、P2-5 ×3、KI-N1 ×2（舊標籤 P0-B1，severity P2）。skip 為 platform-specific。手機為 Pixel 7／iPhone 14 Chromium emulation；沒有實機、WebKit、真實 OAuth／DB／R2／CORS／Realtime 驗收。expected failure 不等於修復；build 不等於 live connectivity。
+
+## 未完成與結案條件
+
+Docker 安裝方式、PostgreSQL client、專用 backup credentials、使用者授權／執行雲端盤點、DB／R2／Storage 真實備份與隔離還原、verified dump、console 設定與 ChatGPT 帳號能力仍待處理。[OPEN decisions](../decisions/HUMAN_DECISION_LOG.md) 記錄人工事項；[Known issues](../KNOWN_ISSUES.md) 保存風險。不得把 Phase 0 標 Completed，除非對受阻項目補上實際證據或使用者明確接受縮限範圍。
+
+[Infrastructure report](../dev/PHASE0_REPORT.md) 是該 worker 當時範圍；[Browser report](../testing/BASELINE_RESULTS.md) 是 mock smoke。兩者的「未執行」不能取代 facts 後續已確認的 Git backup 或 isolated build；也不能把後者推廣為真實服務驗證。

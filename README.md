@@ -1,38 +1,15 @@
-# 🚴‍♂️ Trip Record App (2026 環島實戰版)
+# Trip Record App
 
-這是一個專為環島旅行設計的 Web App，整合了行程規劃、票務管理與影像存儲。本專案不僅注重使用者體驗 (UX)，更在技術底層實作了資料即時同步與分散式存儲優化。
+給數個朋友圈私用的旅行規劃與紀錄 Web App，支援共同規劃、每日行程、記帳分帳、筆記與相簿。保留目前 UI 與互動，沿用 Next.js 16／React 19／TypeScript／Supabase／Cloudflare R2／Vercel，優先使用既有免費方案。
 
-## 🚀 技術亮點 (Technical Highlights)
+目前進行 2026-12-24 啟動的 Phase 0：復原、環境隔離、備份與開發基礎。Git 備份已驗還原；Docker local Supabase、真實 DB／媒體備份與雲端盤點仍有阻礙。權限 rollout 未完成，正式 DB／RLS 尚未重新盤點；不能把現有群組畫面篩選當成安全隔離。
 
-- **3.5D Curved Navigation**: 利用 CSS 3D Matrix Transform 實作弧形日期選取器，具備視差滾動與透明度動態保底邏輯。
-- **Real-time Sync**: 基於 Supabase Realtime (Postgres Changes)，實現多端裝置零延遲同步行程狀態。
-- **Hybrid Storage Strategy**: 
-    - 採用精選縮圖 (Supabase Storage) 與 外部直連 (Google Drive Link) 雙模存儲，極大化雲端空間利用率。
-    - 內建 Google Drive 網址轉換器，支援外部連結直接預覽。
-- **Ticket Intel Hub**: 針對台灣大眾運輸 (高鐵/台鐵) 實作分票領票工作流，支援專屬連結分派與一鍵領票狀態更新。
+- [文件索引與閱讀順序](docs/README.md)
+- [產品概覽](docs/PROJECT_OVERVIEW.md)、[目前架構](docs/architecture/CURRENT_ARCHITECTURE.md)、[已知問題](docs/KNOWN_ISSUES.md)
+- [開發指南](docs/dev/DEVELOPMENT_GUIDE.md)、[測試指南](docs/testing/TESTING_GUIDE.md)
+- [階段進度](docs/phases/PROGRESS.md)、[Roadmap](docs/roadmap/ROADMAP.md)、[Agent handoff](docs/handoff/AGENT_HANDOFF.md)
+- [部署現況](docs/ops/DEPLOYMENT.md)、[備份與復原](docs/ops/BACKUP_AND_RECOVERY.md)
 
-## 🛠️ 技術棧 (Tech Stack)
+在 WSL 使用 `npm ci` 安裝，開發使用 `npm run dev:isolated`；先讀環境指南。不可直接套用歷史 p2b SQL、推送 inferred baseline 至正式 DB，或未經明確核准 push／deploy。公開 repo 不存 credentials、真實成員資料或備份。
 
-- **Frontend**: Next.js 15 (App Router), TypeScript, Tailwind CSS
-- **Backend**: Supabase (PostgreSQL, Auth, Storage)
-- **Deployment**: Vercel (CI/CD)
-
-## 📊 資料庫架構 (Database Schema)
-
-本專案採用正規化設計，確保資料一致性：
-
-| Table | 說明 |
-| :--- | :--- |
-| `trips` | 旅程元資料 (名稱、日期、封面圖連結) |
-| `trip_itinerary` | 行程詳情 (含交通工具過濾、行程/票券類別區分) |
-| `trip_photos` | 混合雲影像索引 (含 `is_storage` 狀態判定) |
-| `trip_member_ticket_status` | 票券領取狀態與專屬 PNR 連結存儲 |
-
-## 📦 部署與環境設定
-
-1. **環境變數**: 需於 `.env.local` 設定 `NEXT_PUBLIC_SUPABASE_URL` 與 `NEXT_PUBLIC_SUPABASE_ANON_KEY`。
-2. **RLS 政策**: 確保所有資料表已啟動 Row Level Security 並配置正確的 `anon` 存取權限。
-3. **Storage**: Bucket 名稱需為 `trip-photos` 並設定為 Public。
-
----
-*Developed by Frank Chen as a practical CS engineering project.*
+歷史註記：原 v0.x README 的版本、儲存與 RLS 操作描述已過時；本頁已改為現況入口，歷史開發紀錄保留於 [STATUS](STATUS.md)。詳細 dependency 以 package.json 與 source 為準。

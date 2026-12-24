@@ -1,3 +1,5 @@
+> **2026-12-24：Phase 0 已開始；現行文件位於 `docs/`，請見 [docs/README.md](docs/README.md)。下方舊章節為歷史快照。**
+
 # STATUS — Travel Record App 重構進度與交接
 
 > 最後更新：2026-07-20（**P6 前半：成員角色 + 身分組可見性**已上線 `cfde22f`，p8/p9 migrations 皆已跑。
