@@ -1,0 +1,775 @@
+{
+  "schema_version": "1.0",
+  "synthetic": true,
+  "request_id": "demo-korea-five-days-v1",
+  "mode": "mixed",
+  "target": {
+    "type": "trip",
+    "id": "demo-korea-trip"
+  },
+  "items": [
+    {
+      "client_ref": "trip",
+      "kind": "trip",
+      "payload": {
+        "name": "範例 Example 首爾釜山五日",
+        "country": "KR",
+        "city": "Seoul",
+        "start_date": "2027-04-10",
+        "end_date": "2027-04-14",
+        "currency": "KRW",
+        "timezone": "Asia/Seoul",
+        "destinations": [
+          {
+            "country": "KR",
+            "city": "Seoul",
+            "start_date": "2027-04-10",
+            "end_date": "2027-04-12",
+            "timezone": "Asia/Seoul",
+            "currency": "KRW"
+          },
+          {
+            "country": "KR",
+            "city": "Busan",
+            "start_date": "2027-04-12",
+            "end_date": "2027-04-14",
+            "timezone": "Asia/Seoul",
+            "currency": "KRW"
+          }
+        ]
+      },
+      "sources": [],
+      "depends_on": []
+    },
+    {
+      "client_ref": "palace",
+      "kind": "place",
+      "payload": {
+        "name_zh": "範例文化公園",
+        "name_local": "예시 문화공원",
+        "name_en": "Example palace",
+        "category": "attraction",
+        "country": "KR",
+        "city": "Seoul",
+        "address": "範例地址（虛構，請勿導航）",
+        "timezone": "Asia/Seoul",
+        "description": "SYNTHETIC：座標為佔位測試值，非真實地點；價格為估算教材",
+        "lat": 0,
+        "lng": 0,
+        "url": "https://example.org/palace",
+        "estimated_cost": {
+          "amount_minor": "3000",
+          "currency": "KRW",
+          "unit": "person"
+        }
+      },
+      "sources": [
+        {
+          "platform": "ai",
+          "url": "https://example.org/synthetic-korea",
+          "provider": "Example 合成教材",
+          "obtained_on": "2026-12-25",
+          "checked_on": "2026-12-25",
+          "visibility": "public",
+          "field": "estimated_cost",
+          "status": "estimate",
+          "description": "純合成範例；checked_on 是教材檢查日，非實際商家查證",
+          "cited_source_refs": [
+            "https://example.org/fictional-input"
+          ]
+        },
+        {
+          "platform": "ai",
+          "url": "https://example.org/synthetic-korea",
+          "provider": "Example 合成教材",
+          "obtained_on": "2026-12-25",
+          "checked_on": "2026-12-25",
+          "visibility": "public",
+          "field": "lat",
+          "status": "unconfirmed",
+          "description": "純合成範例；checked_on 是教材檢查日，非實際商家查證",
+          "cited_source_refs": [
+            "https://example.org/fictional-input"
+          ]
+        },
+        {
+          "platform": "ai",
+          "url": "https://example.org/synthetic-korea",
+          "provider": "Example 合成教材",
+          "obtained_on": "2026-12-25",
+          "checked_on": "2026-12-25",
+          "visibility": "public",
+          "field": "lng",
+          "status": "unconfirmed",
+          "description": "純合成範例；checked_on 是教材檢查日，非實際商家查證",
+          "cited_source_refs": [
+            "https://example.org/fictional-input"
+          ]
+        }
+      ],
+      "depends_on": []
+    },
+    {
+      "client_ref": "meal",
+      "kind": "place",
+      "payload": {
+        "name_zh": "範例韓食餐廳",
+        "name_local": "예시 한식당",
+        "name_en": "Example meal",
+        "category": "restaurant",
+        "country": "KR",
+        "city": "Seoul",
+        "address": "範例地址（虛構，請勿導航）",
+        "timezone": "Asia/Seoul",
+        "description": "SYNTHETIC：座標為佔位測試值，非真實地點；價格為估算教材",
+        "lat": 0,
+        "lng": 0,
+        "url": "https://example.org/meal",
+        "estimated_cost": {
+          "amount_minor": "15000",
+          "currency": "KRW",
+          "unit": "person"
+        }
+      },
+      "sources": [
+        {
+          "platform": "ai",
+          "url": "https://example.org/synthetic-korea",
+          "provider": "Example 合成教材",
+          "obtained_on": "2026-12-25",
+          "checked_on": "2026-12-25",
+          "visibility": "public",
+          "field": "estimated_cost",
+          "status": "estimate",
+          "description": "純合成範例；checked_on 是教材檢查日，非實際商家查證",
+          "cited_source_refs": [
+            "https://example.org/fictional-input"
+          ]
+        },
+        {
+          "platform": "ai",
+          "url": "https://example.org/synthetic-korea",
+          "provider": "Example 合成教材",
+          "obtained_on": "2026-12-25",
+          "checked_on": "2026-12-25",
+          "visibility": "public",
+          "field": "lat",
+          "status": "unconfirmed",
+          "description": "純合成範例；checked_on 是教材檢查日，非實際商家查證",
+          "cited_source_refs": [
+            "https://example.org/fictional-input"
+          ]
+        },
+        {
+          "platform": "ai",
+          "url": "https://example.org/synthetic-korea",
+          "provider": "Example 合成教材",
+          "obtained_on": "2026-12-25",
+          "checked_on": "2026-12-25",
+          "visibility": "public",
+          "field": "lng",
+          "status": "unconfirmed",
+          "description": "純合成範例；checked_on 是教材檢查日，非實際商家查證",
+          "cited_source_refs": [
+            "https://example.org/fictional-input"
+          ]
+        }
+      ],
+      "depends_on": []
+    },
+    {
+      "client_ref": "cafe",
+      "kind": "place",
+      "payload": {
+        "name_zh": "範例海景咖啡",
+        "name_local": "예시 바다 카페",
+        "name_en": "Example cafe",
+        "category": "cafe",
+        "country": "KR",
+        "city": "Busan",
+        "address": "範例地址（虛構，請勿導航）",
+        "timezone": "Asia/Seoul",
+        "description": "SYNTHETIC：座標為佔位測試值，非真實地點；價格為估算教材",
+        "lat": 0,
+        "lng": 0,
+        "url": "https://example.org/cafe",
+        "estimated_cost": {
+          "amount_minor": "6000",
+          "currency": "KRW",
+          "unit": "person"
+        }
+      },
+      "sources": [
+        {
+          "platform": "ai",
+          "url": "https://example.org/synthetic-korea",
+          "provider": "Example 合成教材",
+          "obtained_on": "2026-12-25",
+          "checked_on": "2026-12-25",
+          "visibility": "public",
+          "field": "estimated_cost",
+          "status": "estimate",
+          "description": "純合成範例；checked_on 是教材檢查日，非實際商家查證",
+          "cited_source_refs": [
+            "https://example.org/fictional-input"
+          ]
+        },
+        {
+          "platform": "ai",
+          "url": "https://example.org/synthetic-korea",
+          "provider": "Example 合成教材",
+          "obtained_on": "2026-12-25",
+          "checked_on": "2026-12-25",
+          "visibility": "public",
+          "field": "lat",
+          "status": "unconfirmed",
+          "description": "純合成範例；checked_on 是教材檢查日，非實際商家查證",
+          "cited_source_refs": [
+            "https://example.org/fictional-input"
+          ]
+        },
+        {
+          "platform": "ai",
+          "url": "https://example.org/synthetic-korea",
+          "provider": "Example 合成教材",
+          "obtained_on": "2026-12-25",
+          "checked_on": "2026-12-25",
+          "visibility": "public",
+          "field": "lng",
+          "status": "unconfirmed",
+          "description": "純合成範例；checked_on 是教材檢查日，非實際商家查證",
+          "cited_source_refs": [
+            "https://example.org/fictional-input"
+          ]
+        }
+      ],
+      "depends_on": []
+    },
+    {
+      "client_ref": "hotel",
+      "kind": "place",
+      "payload": {
+        "name_zh": "範例首爾旅館",
+        "name_local": "예시 서울 숙소",
+        "name_en": "Example hotel",
+        "category": "lodging",
+        "country": "KR",
+        "city": "Seoul",
+        "address": "範例地址（虛構，請勿導航）",
+        "timezone": "Asia/Seoul",
+        "description": "SYNTHETIC：座標為佔位測試值，非真實地點；價格為估算教材",
+        "lat": 0,
+        "lng": 0,
+        "url": "https://example.org/hotel",
+        "estimated_cost": {
+          "amount_minor": "100000",
+          "currency": "KRW",
+          "unit": "night"
+        }
+      },
+      "sources": [
+        {
+          "platform": "ai",
+          "url": "https://example.org/synthetic-korea",
+          "provider": "Example 合成教材",
+          "obtained_on": "2026-12-25",
+          "checked_on": "2026-12-25",
+          "visibility": "public",
+          "field": "estimated_cost",
+          "status": "estimate",
+          "description": "純合成範例；checked_on 是教材檢查日，非實際商家查證",
+          "cited_source_refs": [
+            "https://example.org/fictional-input"
+          ]
+        },
+        {
+          "platform": "ai",
+          "url": "https://example.org/synthetic-korea",
+          "provider": "Example 合成教材",
+          "obtained_on": "2026-12-25",
+          "checked_on": "2026-12-25",
+          "visibility": "public",
+          "field": "lat",
+          "status": "unconfirmed",
+          "description": "純合成範例；checked_on 是教材檢查日，非實際商家查證",
+          "cited_source_refs": [
+            "https://example.org/fictional-input"
+          ]
+        },
+        {
+          "platform": "ai",
+          "url": "https://example.org/synthetic-korea",
+          "provider": "Example 合成教材",
+          "obtained_on": "2026-12-25",
+          "checked_on": "2026-12-25",
+          "visibility": "public",
+          "field": "lng",
+          "status": "unconfirmed",
+          "description": "純合成範例；checked_on 是教材檢查日，非實際商家查證",
+          "cited_source_refs": [
+            "https://example.org/fictional-input"
+          ]
+        }
+      ],
+      "depends_on": []
+    },
+    {
+      "client_ref": "market",
+      "kind": "place",
+      "payload": {
+        "name_zh": "範例釜山市集",
+        "name_local": "예시 부산 시장",
+        "name_en": "Example market",
+        "category": "shopping",
+        "country": "KR",
+        "city": "Busan",
+        "address": "範例地址（虛構，請勿導航）",
+        "timezone": "Asia/Seoul",
+        "description": "SYNTHETIC：座標為佔位測試值，非真實地點；價格為估算教材",
+        "lat": 0,
+        "lng": 0,
+        "url": "https://example.org/market",
+        "estimated_cost": {
+          "amount_minor": "20000",
+          "currency": "KRW",
+          "unit": "person"
+        }
+      },
+      "sources": [
+        {
+          "platform": "ai",
+          "url": "https://example.org/synthetic-korea",
+          "provider": "Example 合成教材",
+          "obtained_on": "2026-12-25",
+          "checked_on": "2026-12-25",
+          "visibility": "public",
+          "field": "estimated_cost",
+          "status": "estimate",
+          "description": "純合成範例；checked_on 是教材檢查日，非實際商家查證",
+          "cited_source_refs": [
+            "https://example.org/fictional-input"
+          ]
+        },
+        {
+          "platform": "ai",
+          "url": "https://example.org/synthetic-korea",
+          "provider": "Example 合成教材",
+          "obtained_on": "2026-12-25",
+          "checked_on": "2026-12-25",
+          "visibility": "public",
+          "field": "lat",
+          "status": "unconfirmed",
+          "description": "純合成範例；checked_on 是教材檢查日，非實際商家查證",
+          "cited_source_refs": [
+            "https://example.org/fictional-input"
+          ]
+        },
+        {
+          "platform": "ai",
+          "url": "https://example.org/synthetic-korea",
+          "provider": "Example 合成教材",
+          "obtained_on": "2026-12-25",
+          "checked_on": "2026-12-25",
+          "visibility": "public",
+          "field": "lng",
+          "status": "unconfirmed",
+          "description": "純合成範例；checked_on 是教材檢查日，非實際商家查證",
+          "cited_source_refs": [
+            "https://example.org/fictional-input"
+          ]
+        }
+      ],
+      "depends_on": []
+    },
+    {
+      "client_ref": "list-entry",
+      "kind": "favorite",
+      "payload": {
+        "place_ref": "cafe",
+        "tags": [
+          "範例海景清單"
+        ],
+        "list_ids": [
+          "demo-korea-food-list"
+        ]
+      },
+      "sources": [],
+      "depends_on": [
+        "cafe"
+      ]
+    },
+    {
+      "client_ref": "candidate",
+      "kind": "candidate",
+      "payload": {
+        "place_ref": "market",
+        "tags": [
+          "範例候選"
+        ]
+      },
+      "sources": [],
+      "depends_on": [
+        "market"
+      ],
+      "intent": "want"
+    },
+    {
+      "client_ref": "day1",
+      "kind": "itinerary",
+      "payload": {
+        "name": "範例第一日文化散步",
+        "date": "2027-04-10",
+        "start": {
+          "date": "2027-04-10",
+          "time": "14:00",
+          "timezone": "Asia/Seoul"
+        },
+        "end": {
+          "date": "2027-04-10",
+          "time": "16:00",
+          "timezone": "Asia/Seoul"
+        },
+        "place_ref": "palace",
+        "constraint": "preferred_slot"
+      },
+      "sources": [],
+      "depends_on": [
+        "palace"
+      ]
+    },
+    {
+      "client_ref": "day2",
+      "kind": "itinerary",
+      "payload": {
+        "name": "範例第二日韓食午餐",
+        "date": "2027-04-11",
+        "start": {
+          "date": "2027-04-11",
+          "time": "12:00",
+          "timezone": "Asia/Seoul"
+        },
+        "end": {
+          "date": "2027-04-11",
+          "time": "13:00",
+          "timezone": "Asia/Seoul"
+        },
+        "place_ref": "meal",
+        "constraint": "flexible"
+      },
+      "sources": [],
+      "depends_on": [
+        "meal"
+      ]
+    },
+    {
+      "client_ref": "stay",
+      "kind": "lodging",
+      "payload": {
+        "name": "範例兩晚住宿",
+        "place_ref": "hotel",
+        "check_in": {
+          "date": "2027-04-10",
+          "time": "15:00",
+          "timezone": "Asia/Seoul"
+        },
+        "check_out": {
+          "date": "2027-04-12",
+          "time": "11:00",
+          "timezone": "Asia/Seoul"
+        },
+        "rooms": 1,
+        "estimated_cost": {
+          "amount_minor": "200000",
+          "currency": "KRW",
+          "unit": "group"
+        }
+      },
+      "sources": [
+        {
+          "platform": "ai",
+          "url": "https://example.org/synthetic-korea",
+          "provider": "Example 合成教材",
+          "obtained_on": "2026-12-25",
+          "checked_on": "2026-12-25",
+          "visibility": "public",
+          "field": "estimated_cost",
+          "status": "estimate",
+          "description": "純合成範例；checked_on 是教材檢查日，非實際商家查證",
+          "cited_source_refs": [
+            "https://example.org/fictional-input"
+          ]
+        }
+      ],
+      "depends_on": [
+        "hotel"
+      ]
+    },
+    {
+      "client_ref": "flight",
+      "kind": "flight",
+      "payload": {
+        "name": "Example 非實際航班",
+        "airline": "Example Air 예시항공",
+        "flight_number": "EXAMPLE-001",
+        "departure_airport": "TPE",
+        "arrival_airport": "ICN",
+        "departure": {
+          "date": "2027-04-10",
+          "time": "08:00",
+          "timezone": "Asia/Taipei"
+        },
+        "arrival": {
+          "date": "2027-04-10",
+          "time": "11:30",
+          "timezone": "Asia/Seoul"
+        },
+        "url": "https://example.org/flight"
+      },
+      "sources": [
+        {
+          "platform": "ai",
+          "url": "https://example.org/synthetic-korea",
+          "provider": "Example 合成教材",
+          "obtained_on": "2026-12-25",
+          "checked_on": "2026-12-25",
+          "visibility": "public",
+          "field": "departure",
+          "status": "unconfirmed",
+          "description": "純合成範例；checked_on 是教材檢查日，非實際商家查證",
+          "cited_source_refs": [
+            "https://example.org/fictional-input"
+          ]
+        }
+      ],
+      "depends_on": []
+    },
+    {
+      "client_ref": "train",
+      "kind": "transport",
+      "payload": {
+        "name": "範例 KTX-style 非實際班次",
+        "mode": "high_speed_rail",
+        "operator": "Example Rail 예시철도",
+        "route": "Example Seoul–Busan",
+        "departure_station": "예시 서울역 Example Seoul",
+        "arrival_station": "예시 부산역 Example Busan",
+        "departure": {
+          "date": "2027-04-12",
+          "time": "10:00",
+          "timezone": "Asia/Seoul"
+        },
+        "arrival": {
+          "date": "2027-04-12",
+          "time": "12:45",
+          "timezone": "Asia/Seoul"
+        },
+        "estimated_cost": {
+          "amount_minor": "60000",
+          "currency": "KRW",
+          "unit": "person"
+        }
+      },
+      "sources": [
+        {
+          "platform": "ai",
+          "url": "https://example.org/synthetic-korea",
+          "provider": "Example 合成教材",
+          "obtained_on": "2026-12-25",
+          "checked_on": "2026-12-25",
+          "visibility": "public",
+          "field": "estimated_cost",
+          "status": "estimate",
+          "description": "純合成範例；checked_on 是教材檢查日，非實際商家查證",
+          "cited_source_refs": [
+            "https://example.org/fictional-input"
+          ]
+        },
+        {
+          "platform": "ai",
+          "url": "https://example.org/synthetic-korea",
+          "provider": "Example 合成教材",
+          "obtained_on": "2026-12-25",
+          "checked_on": "2026-12-25",
+          "visibility": "public",
+          "field": "departure",
+          "status": "unconfirmed",
+          "description": "純合成範例；checked_on 是教材檢查日，非實際商家查證",
+          "cited_source_refs": [
+            "https://example.org/fictional-input"
+          ]
+        }
+      ],
+      "depends_on": []
+    },
+    {
+      "client_ref": "budget-food",
+      "kind": "budget",
+      "payload": {
+        "category": "food",
+        "scope": "trip",
+        "amount": {
+          "amount_minor": "150000",
+          "currency": "KRW",
+          "unit": "group"
+        }
+      },
+      "sources": [
+        {
+          "platform": "ai",
+          "url": "https://example.org/synthetic-korea",
+          "provider": "Example 合成教材",
+          "obtained_on": "2026-12-25",
+          "checked_on": "2026-12-25",
+          "visibility": "public",
+          "field": "amount",
+          "status": "estimate",
+          "description": "純合成範例；checked_on 是教材檢查日，非實際商家查證",
+          "cited_source_refs": [
+            "https://example.org/fictional-input"
+          ]
+        }
+      ],
+      "depends_on": []
+    },
+    {
+      "client_ref": "budget-lodging",
+      "kind": "budget",
+      "payload": {
+        "category": "lodging",
+        "scope": "trip",
+        "amount": {
+          "amount_minor": "400000",
+          "currency": "KRW",
+          "unit": "group"
+        }
+      },
+      "sources": [
+        {
+          "platform": "ai",
+          "url": "https://example.org/synthetic-korea",
+          "provider": "Example 合成教材",
+          "obtained_on": "2026-12-25",
+          "checked_on": "2026-12-25",
+          "visibility": "public",
+          "field": "amount",
+          "status": "estimate",
+          "description": "純合成範例；checked_on 是教材檢查日，非實際商家查證",
+          "cited_source_refs": [
+            "https://example.org/fictional-input"
+          ]
+        }
+      ],
+      "depends_on": []
+    },
+    {
+      "client_ref": "budget-transport",
+      "kind": "budget",
+      "payload": {
+        "category": "transport",
+        "scope": "trip",
+        "amount": {
+          "amount_minor": "120000",
+          "currency": "KRW",
+          "unit": "group"
+        }
+      },
+      "sources": [
+        {
+          "platform": "ai",
+          "url": "https://example.org/synthetic-korea",
+          "provider": "Example 合成教材",
+          "obtained_on": "2026-12-25",
+          "checked_on": "2026-12-25",
+          "visibility": "public",
+          "field": "amount",
+          "status": "estimate",
+          "description": "純合成範例；checked_on 是教材檢查日，非實際商家查證",
+          "cited_source_refs": [
+            "https://example.org/fictional-input"
+          ]
+        }
+      ],
+      "depends_on": []
+    },
+    {
+      "client_ref": "estimate",
+      "kind": "estimate",
+      "payload": {
+        "name": "範例車資預估",
+        "category": "transport",
+        "item_ref": "train",
+        "estimated_cost": {
+          "amount_minor": "60000",
+          "currency": "KRW",
+          "unit": "person"
+        },
+        "quantity": 1
+      },
+      "sources": [
+        {
+          "platform": "ai",
+          "url": "https://example.org/synthetic-korea",
+          "provider": "Example 合成教材",
+          "obtained_on": "2026-12-25",
+          "checked_on": "2026-12-25",
+          "visibility": "public",
+          "field": "estimated_cost",
+          "status": "estimate",
+          "description": "純合成範例；checked_on 是教材檢查日，非實際商家查證",
+          "cited_source_refs": [
+            "https://example.org/fictional-input"
+          ]
+        }
+      ],
+      "depends_on": [
+        "train"
+      ]
+    },
+    {
+      "client_ref": "guide",
+      "kind": "guide",
+      "payload": {
+        "title": "範例攻略",
+        "text": "所有名稱、時刻、價格、地址、座標都是合成教材；未知真實資料應省略。未列行程的三天保持待規劃。",
+        "url": "https://example.org/guide"
+      },
+      "sources": [
+        {
+          "platform": "ai",
+          "url": "https://example.org/synthetic-korea",
+          "provider": "Example 合成教材",
+          "obtained_on": "2026-12-25",
+          "checked_on": "2026-12-25",
+          "visibility": "public",
+          "field": "text",
+          "status": "unconfirmed",
+          "description": "純合成範例；checked_on 是教材檢查日，非實際商家查證",
+          "cited_source_refs": [
+            "https://example.org/fictional-input"
+          ]
+        }
+      ],
+      "depends_on": []
+    },
+    {
+      "client_ref": "note",
+      "kind": "note",
+      "payload": {
+        "title": "範例清單說明",
+        "text": "demo-korea-food-list 是假設已存在的合成清單；本契約只新增清單項目，不建立容器。空白 CLI 狀態沒有此清單，將拒絕這一列。"
+      },
+      "sources": [],
+      "depends_on": []
+    },
+    {
+      "client_ref": "prep",
+      "kind": "checklist",
+      "payload": {
+        "title": "範例：確認交通與住宿時刻",
+        "done": false
+      },
+      "sources": [],
+      "depends_on": []
+    }
+  ]
+}

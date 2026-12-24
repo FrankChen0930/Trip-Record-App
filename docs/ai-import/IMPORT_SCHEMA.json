@@ -1,0 +1,4193 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.org/trip-record/import/1.0/schema",
+  "title": "Trip Record AI Import 1.0",
+  "$comment": "Structural schema plus required semantic profile x-import-contract. Standard JSON Schema alone cannot express dependency graphs, calendar validity, DST/order or serialized byte/depth limits. Use validateImport for complete acceptance equivalence.",
+  "x-import-contract": {
+    "validator": "lib/domain/import-contract.ts#validateImport",
+    "limits": {
+      "rows": 500,
+      "bytes": 1048576,
+      "text": 10000,
+      "depth": 12
+    },
+    "rules": [
+      "unique client_ref",
+      "acyclic known depends_on",
+      "place_ref/item_ref require dependency",
+      "calendar dates and IANA zones",
+      "endpoint order and DST gap/fold",
+      "start_date <= end_date",
+      "UTF-8 size and depth limits"
+    ]
+  },
+  "type": "object",
+  "properties": {
+    "schema_version": {
+      "const": "1.0"
+    },
+    "synthetic": {
+      "type": "boolean"
+    },
+    "request_id": {
+      "type": "string",
+      "maxLength": 128,
+      "pattern": "\\S"
+    },
+    "mode": {
+      "type": "string",
+      "enum": [
+        "direct",
+        "preview",
+        "mixed"
+      ]
+    },
+    "target": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "trip",
+            "group",
+            "personal"
+          ]
+        },
+        "id": {
+          "type": "string",
+          "maxLength": 10000,
+          "pattern": "\\S"
+        }
+      },
+      "required": [
+        "type",
+        "id"
+      ],
+      "additionalProperties": false,
+      "maxProperties": 100
+    },
+    "items": {
+      "type": "array",
+      "items": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "client_ref": {
+                "type": "string",
+                "maxLength": 10000,
+                "pattern": "\\S"
+              },
+              "kind": {
+                "const": "trip"
+              },
+              "payload": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "maxLength": 10000
+                  },
+                  "country": {
+                    "type": "string",
+                    "maxLength": 10000
+                  },
+                  "city": {
+                    "type": "string",
+                    "maxLength": 10000
+                  },
+                  "start_date": {
+                    "type": "string",
+                    "maxLength": 10000,
+                    "format": "date",
+                    "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                  },
+                  "end_date": {
+                    "type": "string",
+                    "maxLength": 10000,
+                    "format": "date",
+                    "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                  },
+                  "timezone": {
+                    "type": "string",
+                    "maxLength": 10000,
+                    "pattern": "\\S",
+                    "format": "iana-timezone"
+                  },
+                  "currency": {
+                    "type": "string",
+                    "enum": [
+                      "KRW",
+                      "TWD",
+                      "JPY",
+                      "USD",
+                      "EUR"
+                    ]
+                  },
+                  "destinations": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "country": {
+                          "type": "string",
+                          "maxLength": 10000
+                        },
+                        "city": {
+                          "type": "string",
+                          "maxLength": 10000
+                        },
+                        "timezone": {
+                          "type": "string",
+                          "maxLength": 10000,
+                          "pattern": "\\S",
+                          "format": "iana-timezone"
+                        },
+                        "currency": {
+                          "type": "string",
+                          "enum": [
+                            "KRW",
+                            "TWD",
+                            "JPY",
+                            "USD",
+                            "EUR"
+                          ]
+                        },
+                        "start_date": {
+                          "type": "string",
+                          "maxLength": 10000,
+                          "format": "date",
+                          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                        },
+                        "end_date": {
+                          "type": "string",
+                          "maxLength": 10000,
+                          "format": "date",
+                          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                        }
+                      },
+                      "required": [],
+                      "additionalProperties": false,
+                      "maxProperties": 100
+                    },
+                    "maxItems": 500
+                  }
+                },
+                "required": [],
+                "additionalProperties": false,
+                "maxProperties": 100
+              },
+              "sources": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "platform": {
+                      "type": "string",
+                      "enum": [
+                        "manual",
+                        "friend",
+                        "map",
+                        "instagram",
+                        "threads",
+                        "facebook",
+                        "youtube",
+                        "tiktok",
+                        "blog",
+                        "official",
+                        "ai",
+                        "file",
+                        "historical_visit"
+                      ]
+                    },
+                    "url": {
+                      "type": "string",
+                      "maxLength": 10000,
+                      "format": "credential-free-https"
+                    },
+                    "title": {
+                      "type": "string",
+                      "maxLength": 10000
+                    },
+                    "provider": {
+                      "type": "string",
+                      "maxLength": 10000
+                    },
+                    "obtained_on": {
+                      "type": "string",
+                      "maxLength": 10000,
+                      "format": "date",
+                      "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                    },
+                    "last_verified_on": {
+                      "type": "string",
+                      "maxLength": 10000,
+                      "format": "date",
+                      "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                    },
+                    "checked_on": {
+                      "type": "string",
+                      "maxLength": 10000,
+                      "format": "date",
+                      "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                    },
+                    "visibility": {
+                      "type": "string",
+                      "enum": [
+                        "public",
+                        "personal",
+                        "group",
+                        "trip"
+                      ]
+                    },
+                    "field": {
+                      "type": "string",
+                      "maxLength": 10000,
+                      "pattern": "\\S"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "estimate",
+                        "verified",
+                        "unconfirmed"
+                      ]
+                    },
+                    "description": {
+                      "type": "string",
+                      "maxLength": 10000
+                    },
+                    "cited_source_refs": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "maxLength": 10000,
+                        "pattern": "\\S"
+                      },
+                      "maxItems": 500
+                    }
+                  },
+                  "required": [
+                    "platform",
+                    "obtained_on",
+                    "visibility",
+                    "field"
+                  ],
+                  "additionalProperties": false,
+                  "maxProperties": 100
+                },
+                "maxItems": 500
+              },
+              "depends_on": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 10000,
+                  "pattern": "\\S"
+                },
+                "maxItems": 500,
+                "uniqueItems": true
+              },
+              "intent": {
+                "type": "string",
+                "enum": [
+                  "discuss",
+                  "want",
+                  "must",
+                  "backup",
+                  "rejected"
+                ]
+              }
+            },
+            "required": [
+              "client_ref",
+              "kind",
+              "payload",
+              "sources",
+              "depends_on"
+            ],
+            "additionalProperties": false,
+            "maxProperties": 100
+          },
+          {
+            "type": "object",
+            "properties": {
+              "client_ref": {
+                "type": "string",
+                "maxLength": 10000,
+                "pattern": "\\S"
+              },
+              "kind": {
+                "const": "preferences"
+              },
+              "payload": {
+                "type": "object",
+                "properties": {
+                  "pace": {
+                    "type": "string",
+                    "maxLength": 10000
+                  },
+                  "interests": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "maxLength": 10000,
+                      "pattern": "\\S"
+                    },
+                    "maxItems": 500
+                  },
+                  "avoid": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "maxLength": 10000,
+                      "pattern": "\\S"
+                    },
+                    "maxItems": 500
+                  },
+                  "budget": {
+                    "type": "object",
+                    "properties": {
+                      "amount_minor": {
+                        "type": "string",
+                        "maxLength": 10000,
+                        "pattern": "^\\d+$"
+                      },
+                      "currency": {
+                        "type": "string",
+                        "enum": [
+                          "KRW",
+                          "TWD",
+                          "JPY",
+                          "USD",
+                          "EUR"
+                        ]
+                      },
+                      "unit": {
+                        "type": "string",
+                        "enum": [
+                          "person",
+                          "item",
+                          "night",
+                          "person_night",
+                          "group"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "amount_minor",
+                      "currency"
+                    ],
+                    "additionalProperties": false,
+                    "maxProperties": 100
+                  },
+                  "free_time_minutes": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": [],
+                "additionalProperties": false,
+                "maxProperties": 100
+              },
+              "sources": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "platform": {
+                      "type": "string",
+                      "enum": [
+                        "manual",
+                        "friend",
+                        "map",
+                        "instagram",
+                        "threads",
+                        "facebook",
+                        "youtube",
+                        "tiktok",
+                        "blog",
+                        "official",
+                        "ai",
+                        "file",
+                        "historical_visit"
+                      ]
+                    },
+                    "url": {
+                      "type": "string",
+                      "maxLength": 10000,
+                      "format": "credential-free-https"
+                    },
+                    "title": {
+                      "type": "string",
+                      "maxLength": 10000
+                    },
+                    "provider": {
+                      "type": "string",
+                      "maxLength": 10000
+                    },
+                    "obtained_on": {
+                      "type": "string",
+                      "maxLength": 10000,
+                      "format": "date",
+                      "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                    },
+                    "last_verified_on": {
+                      "type": "string",
+                      "maxLength": 10000,
+                      "format": "date",
+                      "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                    },
+                    "checked_on": {
+                      "type": "string",
+                      "maxLength": 10000,
+                      "format": "date",
+                      "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                    },
+                    "visibility": {
+                      "type": "string",
+                      "enum": [
+                        "public",
+                        "personal",
+                        "group",
+                        "trip"
+                      ]
+                    },
+                    "field": {
+                      "type": "string",
+                      "maxLength": 10000,
+                      "pattern": "\\S"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "estimate",
+                        "verified",
+                        "unconfirmed"
+                      ]
+                    },
+                    "description": {
+                      "type": "string",
+                      "maxLength": 10000
+                    },
+                    "cited_source_refs": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "maxLength": 10000,
+                        "pattern": "\\S"
+                      },
+                      "maxItems": 500
+                    }
+                  },
+                  "required": [
+                    "platform",
+                    "obtained_on",
+                    "visibility",
+                    "field"
+                  ],
+                  "additionalProperties": false,
+                  "maxProperties": 100
+                },
+                "maxItems": 500
+              },
+              "depends_on": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 10000,
+                  "pattern": "\\S"
+                },
+                "maxItems": 500,
+                "uniqueItems": true
+              },
+              "intent": {
+                "type": "string",
+                "enum": [
+                  "discuss",
+                  "want",
+                  "must",
+                  "backup",
+                  "rejected"
+                ]
+              }
+            },
+            "required": [
+              "client_ref",
+              "kind",
+              "payload",
+              "sources",
+              "depends_on"
+            ],
+            "additionalProperties": false,
+            "maxProperties": 100
+          },
+          {
+            "type": "object",
+            "properties": {
+              "client_ref": {
+                "type": "string",
+                "maxLength": 10000,
+                "pattern": "\\S"
+              },
+              "kind": {
+                "const": "favorite"
+              },
+              "payload": {
+                "type": "object",
+                "properties": {
+                  "name_zh": {
+                    "type": "string",
+                    "maxLength": 10000
+                  },
+                  "name_local": {
+                    "type": "string",
+                    "maxLength": 10000
+                  },
+                  "name_en": {
+                    "type": "string",
+                    "maxLength": 10000
+                  },
+                  "branch": {
+                    "type": "string",
+                    "maxLength": 10000
+                  },
+                  "category": {
+                    "type": "string",
+                    "enum": [
+                      "attraction",
+                      "restaurant",
+                      "cafe",
+                      "shopping",
+                      "lodging",
+                      "entertainment",
+                      "nightlife",
+                      "transport",
+                      "amenity",
+                      "emergency_medical",
+                      "other"
+                    ]
+                  },
+                  "address": {
+                    "type": "string",
+                    "maxLength": 10000
+                  },
+                  "country": {
+                    "type": "string",
+                    "maxLength": 10000
+                  },
+                  "city": {
+                    "type": "string",
+                    "maxLength": 10000
+                  },
+                  "district": {
+                    "type": "string",
+                    "maxLength": 10000
+                  },
+                  "description": {
+                    "type": "string",
+                    "maxLength": 10000
+                  },
+                  "url": {
+                    "type": "string",
+                    "maxLength": 10000,
+                    "format": "credential-free-https"
+                  },
+                  "lat": {
+                    "type": "number",
+                    "minimum": -90,
+                    "maximum": 90
+                  },
+                  "lng": {
+                    "type": "number",
+                    "minimum": -180,
+                    "maximum": 180
+                  },
+                  "timezone": {
+                    "type": "string",
+                    "maxLength": 10000,
+                    "pattern": "\\S",
+                    "format": "iana-timezone"
+                  },
+                  "map_ids": {
+                    "type": "object",
+                    "properties": {
+                      "google": {
+                        "type": "string",
+                        "maxLength": 10000,
+                        "pattern": "\\S"
+                      },
+                      "naver": {
+                        "type": "string",
+                        "maxLength": 10000,
+                        "pattern": "\\S"
+                      },
+                      "kakao": {
+                        "type": "string",
+                        "maxLength": 10000,
+                        "pattern": "\\S"
+                      },
+                      "osm": {
+                        "type": "string",
+                        "maxLength": 10000,
+                        "pattern": "\\S"
+                      }
+                    },
+                    "required": [],
+                    "additionalProperties": false,
+                    "maxProperties": 100
+                  },
+                  "official_branch_id": {
+                    "type": "string",
+                    "maxLength": 10000
+                  },
+                  "estimated_cost": {
+                    "type": "object",
+                    "properties": {
+                      "amount_minor": {
+                        "type": "string",
+                        "maxLength": 10000,
+                        "pattern": "^\\d+$"
+                      },
+                      "currency": {
+                        "type": "string",
+                        "enum": [
+                          "KRW",
+                          "TWD",
+                          "JPY",
+                          "USD",
+                          "EUR"
+                        ]
+                      },
+                      "unit": {
+                        "type": "string",
+                        "enum": [
+                          "person",
+                          "item",
+                          "night",
+                          "person_night",
+                          "group"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "amount_minor",
+                      "currency"
+                    ],
+                    "additionalProperties": false,
+                    "maxProperties": 100
+                  },
+                  "hours": {
+                    "type": "string",
+                    "maxLength": 10000
+                  },
+                  "reservation_required": {
+                    "type": "boolean"
+                  },
+                  "website": {
+                    "type": "string",
+                    "maxLength": 10000,
+                    "format": "credential-free-https"
+                  },
+                  "place_ref": {
+                    "type": "string",
+                    "maxLength": 10000
+                  },
+                  "list_ids": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "maxLength": 10000,
+                      "pattern": "\\S"
+                    },
+                    "maxItems": 500
+                  },
+                  "tags": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "maxLength": 10000,
+                      "pattern": "\\S"
+                    },
+                    "maxItems": 500
+                  }
+                },
+                "required": [],
+                "additionalProperties": false,
+                "maxProperties": 100,
+                "anyOf": [
+                  {
+                    "required": [
+                      "name_zh"
+                    ],
+                    "properties": {
+                      "name_zh": {
+                        "type": "string",
+                        "maxLength": 10000,
+                        "pattern": "\\S"
+                      }
+                    }
+                  },
+                  {
+                    "required": [
+                      "name_local"
+                    ],
+                    "properties": {
+                      "name_local": {
+                        "type": "string",
+                        "maxLength": 10000,
+                        "pattern": "\\S"
+                      }
+                    }
+                  },
+                  {
+                    "required": [
+                      "name_en"
+                    ],
+                    "properties": {
+                      "name_en": {
+                        "type": "string",
+                        "maxLength": 10000,
+                        "pattern": "\\S"
+                      }
+                    }
+                  },
+                  {
+                    "required": [
+                      "url"
+                    ],
+                    "properties": {
+                      "url": {
+                        "type": "string",
+                        "maxLength": 10000,
+                        "pattern": "\\S"
+                      }
+                    }
+                  },
+                  {
+                    "required": [
+                      "place_ref"
+                    ],
+                    "properties": {
+                      "place_ref": {
+                        "type": "string",
+                        "maxLength": 10000,
+                        "pattern": "\\S"
+                      }
+                    }
+                  }
+                ]
+              },
+              "sources": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "platform": {
+                      "type": "string",
+                      "enum": [
+                        "manual",
+                        "friend",
+                        "map",
+                        "instagram",
+                        "threads",
+                        "facebook",
+                        "youtube",
+                        "tiktok",
+                        "blog",
+                        "official",
+                        "ai",
+                        "file",
+                        "historical_visit"
+                      ]
+                    },
+                    "url": {
+                      "type": "string",
+                      "maxLength": 10000,
+                      "format": "credential-free-https"
+                    },
+                    "title": {
+                      "type": "string",
+                      "maxLength": 10000
+                    },
+                    "provider": {
+                      "type": "string",
+                      "maxLength": 10000
+                    },
+                    "obtained_on": {
+                      "type": "string",
+                      "maxLength": 10000,
+                      "format": "date",
+                      "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                    },
+                    "last_verified_on": {
+                      "type": "string",
+                      "maxLength": 10000,
+                      "format": "date",
+                      "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                    },
+                    "checked_on": {
+                      "type": "string",
+                      "maxLength": 10000,
+                      "format": "date",
+                      "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                    },
+                    "visibility": {
+                      "type": "string",
+                      "enum": [
+                        "public",
+                        "personal",
+                        "group",
+                        "trip"
+                      ]
+                    },
+                    "field": {
+                      "type": "string",
+                      "maxLength": 10000,
+                      "pattern": "\\S"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "estimate",
+                        "verified",
+                        "unconfirmed"
+                      ]
+                    },
+                    "description": {
+                      "type": "string",
+                      "maxLength": 10000
+                    },
+                    "cited_source_refs": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "maxLength": 10000,
+                        "pattern": "\\S"
+                      },
+                      "maxItems": 500
+                    }
+                  },
+                  "required": [
+                    "platform",
+                    "obtained_on",
+                    "visibility",
+                    "field"
+                  ],
+                  "additionalProperties": false,
+                  "maxProperties": 100
+                },
+                "maxItems": 500
+              },
+              "depends_on": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 10000,
+                  "pattern": "\\S"
+                },
+                "maxItems": 500,
+                "uniqueItems": true
+              },
+              "intent": {
+                "type": "string",
+                "enum": [
+                  "discuss",
+                  "want",
+                  "must",
+                  "backup",
+                  "rejected"
+                ]
+              }
+            },
+            "required": [
+              "client_ref",
+              "kind",
+              "payload",
+              "sources",
+              "depends_on"
+            ],
+            "additionalProperties": false,
+            "maxProperties": 100
+          },
+          {
+            "type": "object",
+            "properties": {
+              "client_ref": {
+                "type": "string",
+                "maxLength": 10000,
+                "pattern": "\\S"
+              },
+              "kind": {
+                "const": "candidate"
+              },
+              "payload": {
+                "type": "object",
+                "properties": {
+                  "name_zh": {
+                    "type": "string",
+                    "maxLength": 10000
+                  },
+                  "name_local": {
+                    "type": "string",
+                    "maxLength": 10000
+                  },
+                  "name_en": {
+                    "type": "string",
+                    "maxLength": 10000
+                  },
+                  "branch": {
+                    "type": "string",
+                    "maxLength": 10000
+                  },
+                  "category": {
+                    "type": "string",
+                    "enum": [
+                      "attraction",
+                      "restaurant",
+                      "cafe",
+                      "shopping",
+                      "lodging",
+                      "entertainment",
+                      "nightlife",
+                      "transport",
+                      "amenity",
+                      "emergency_medical",
+                      "other"
+                    ]
+                  },
+                  "address": {
+                    "type": "string",
+                    "maxLength": 10000
+                  },
+                  "country": {
+                    "type": "string",
+                    "maxLength": 10000
+                  },
+                  "city": {
+                    "type": "string",
+                    "maxLength": 10000
+                  },
+                  "district": {
+                    "type": "string",
+                    "maxLength": 10000
+                  },
+                  "description": {
+                    "type": "string",
+                    "maxLength": 10000
+                  },
+                  "url": {
+                    "type": "string",
+                    "maxLength": 10000,
+                    "format": "credential-free-https"
+                  },
+                  "lat": {
+                    "type": "number",
+                    "minimum": -90,
+                    "maximum": 90
+                  },
+                  "lng": {
+                    "type": "number",
+                    "minimum": -180,
+                    "maximum": 180
+                  },
+                  "timezone": {
+                    "type": "string",
+                    "maxLength": 10000,
+                    "pattern": "\\S",
+                    "format": "iana-timezone"
+                  },
+                  "map_ids": {
+                    "type": "object",
+                    "properties": {
+                      "google": {
+                        "type": "string",
+                        "maxLength": 10000,
+                        "pattern": "\\S"
+                      },
+                      "naver": {
+                        "type": "string",
+                        "maxLength": 10000,
+                        "pattern": "\\S"
+                      },
+                      "kakao": {
+                        "type": "string",
+                        "maxLength": 10000,
+                        "pattern": "\\S"
+                      },
+                      "osm": {
+                        "type": "string",
+                        "maxLength": 10000,
+                        "pattern": "\\S"
+                      }
+                    },
+                    "required": [],
+                    "additionalProperties": false,
+                    "maxProperties": 100
+                  },
+                  "official_branch_id": {
+                    "type": "string",
+                    "maxLength": 10000
+                  },
+                  "estimated_cost": {
+                    "type": "object",
+                    "properties": {
+                      "amount_minor": {
+                        "type": "string",
+                        "maxLength": 10000,
+                        "pattern": "^\\d+$"
+                      },
+                      "currency": {
+                        "type": "string",
+                        "enum": [
+                          "KRW",
+                          "TWD",
+                          "JPY",
+                          "USD",
+                          "EUR"
+                        ]
+                      },
+                      "unit": {
+                        "type": "string",
+                        "enum": [
+                          "person",
+                          "item",
+                          "night",
+                          "person_night",
+                          "group"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "amount_minor",
+                      "currency"
+                    ],
+                    "additionalProperties": false,
+                    "maxProperties": 100
+                  },
+                  "hours": {
+                    "type": "string",
+                    "maxLength": 10000
+                  },
+                  "reservation_required": {
+                    "type": "boolean"
+                  },
+                  "website": {
+                    "type": "string",
+                    "maxLength": 10000,
+                    "format": "credential-free-https"
+                  },
+                  "place_ref": {
+                    "type": "string",
+                    "maxLength": 10000
+                  },
+                  "list_ids": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "maxLength": 10000,
+                      "pattern": "\\S"
+                    },
+                    "maxItems": 500
+                  },
+                  "tags": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "maxLength": 10000,
+                      "pattern": "\\S"
+                    },
+                    "maxItems": 500
+                  }
+                },
+                "required": [],
+                "additionalProperties": false,
+                "maxProperties": 100,
+                "anyOf": [
+                  {
+                    "required": [
+                      "name_zh"
+                    ],
+                    "properties": {
+                      "name_zh": {
+                        "type": "string",
+                        "maxLength": 10000,
+                        "pattern": "\\S"
+                      }
+                    }
+                  },
+                  {
+                    "required": [
+                      "name_local"
+                    ],
+                    "properties": {
+                      "name_local": {
+                        "type": "string",
+                        "maxLength": 10000,
+                        "pattern": "\\S"
+                      }
+                    }
+                  },
+                  {
+                    "required": [
+                      "name_en"
+                    ],
+                    "properties": {
+                      "name_en": {
+                        "type": "string",
+                        "maxLength": 10000,
+                        "pattern": "\\S"
+                      }
+                    }
+                  },
+                  {
+                    "required": [
+                      "url"
+                    ],
+                    "properties": {
+                      "url": {
+                        "type": "string",
+                        "maxLength": 10000,
+                        "pattern": "\\S"
+                      }
+                    }
+                  },
+                  {
+                    "required": [
+                      "place_ref"
+                    ],
+                    "properties": {
+                      "place_ref": {
+                        "type": "string",
+                        "maxLength": 10000,
+                        "pattern": "\\S"
+                      }
+                    }
+                  }
+                ]
+              },
+              "sources": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "platform": {
+                      "type": "string",
+                      "enum": [
+                        "manual",
+                        "friend",
+                        "map",
+                        "instagram",
+                        "threads",
+                        "facebook",
+                        "youtube",
+                        "tiktok",
+                        "blog",
+                        "official",
+                        "ai",
+                        "file",
+                        "historical_visit"
+                      ]
+                    },
+                    "url": {
+                      "type": "string",
+                      "maxLength": 10000,
+                      "format": "credential-free-https"
+                    },
+                    "title": {
+                      "type": "string",
+                      "maxLength": 10000
+                    },
+                    "provider": {
+                      "type": "string",
+                      "maxLength": 10000
+                    },
+                    "obtained_on": {
+                      "type": "string",
+                      "maxLength": 10000,
+                      "format": "date",
+                      "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                    },
+                    "last_verified_on": {
+                      "type": "string",
+                      "maxLength": 10000,
+                      "format": "date",
+                      "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                    },
+                    "checked_on": {
+                      "type": "string",
+                      "maxLength": 10000,
+                      "format": "date",
+                      "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                    },
+                    "visibility": {
+                      "type": "string",
+                      "enum": [
+                        "public",
+                        "personal",
+                        "group",
+                        "trip"
+                      ]
+                    },
+                    "field": {
+                      "type": "string",
+                      "maxLength": 10000,
+                      "pattern": "\\S"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "estimate",
+                        "verified",
+                        "unconfirmed"
+                      ]
+                    },
+                    "description": {
+                      "type": "string",
+                      "maxLength": 10000
+                    },
+                    "cited_source_refs": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "maxLength": 10000,
+                        "pattern": "\\S"
+                      },
+                      "maxItems": 500
+                    }
+                  },
+                  "required": [
+                    "platform",
+                    "obtained_on",
+                    "visibility",
+                    "field"
+                  ],
+                  "additionalProperties": false,
+                  "maxProperties": 100
+                },
+                "maxItems": 500
+              },
+              "depends_on": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 10000,
+                  "pattern": "\\S"
+                },
+                "maxItems": 500,
+                "uniqueItems": true
+              },
+              "intent": {
+                "type": "string",
+                "enum": [
+                  "discuss",
+                  "want",
+                  "must",
+                  "backup",
+                  "rejected"
+                ]
+              }
+            },
+            "required": [
+              "client_ref",
+              "kind",
+              "payload",
+              "sources",
+              "depends_on"
+            ],
+            "additionalProperties": false,
+            "maxProperties": 100
+          },
+          {
+            "type": "object",
+            "properties": {
+              "client_ref": {
+                "type": "string",
+                "maxLength": 10000,
+                "pattern": "\\S"
+              },
+              "kind": {
+                "const": "place"
+              },
+              "payload": {
+                "type": "object",
+                "properties": {
+                  "name_zh": {
+                    "type": "string",
+                    "maxLength": 10000
+                  },
+                  "name_local": {
+                    "type": "string",
+                    "maxLength": 10000
+                  },
+                  "name_en": {
+                    "type": "string",
+                    "maxLength": 10000
+                  },
+                  "branch": {
+                    "type": "string",
+                    "maxLength": 10000
+                  },
+                  "category": {
+                    "type": "string",
+                    "enum": [
+                      "attraction",
+                      "restaurant",
+                      "cafe",
+                      "shopping",
+                      "lodging",
+                      "entertainment",
+                      "nightlife",
+                      "transport",
+                      "amenity",
+                      "emergency_medical",
+                      "other"
+                    ]
+                  },
+                  "address": {
+                    "type": "string",
+                    "maxLength": 10000
+                  },
+                  "country": {
+                    "type": "string",
+                    "maxLength": 10000
+                  },
+                  "city": {
+                    "type": "string",
+                    "maxLength": 10000
+                  },
+                  "district": {
+                    "type": "string",
+                    "maxLength": 10000
+                  },
+                  "description": {
+                    "type": "string",
+                    "maxLength": 10000
+                  },
+                  "url": {
+                    "type": "string",
+                    "maxLength": 10000,
+                    "format": "credential-free-https"
+                  },
+                  "lat": {
+                    "type": "number",
+                    "minimum": -90,
+                    "maximum": 90
+                  },
+                  "lng": {
+                    "type": "number",
+                    "minimum": -180,
+                    "maximum": 180
+                  },
+                  "timezone": {
+                    "type": "string",
+                    "maxLength": 10000,
+                    "pattern": "\\S",
+                    "format": "iana-timezone"
+                  },
+                  "map_ids": {
+                    "type": "object",
+                    "properties": {
+                      "google": {
+                        "type": "string",
+                        "maxLength": 10000,
+                        "pattern": "\\S"
+                      },
+                      "naver": {
+                        "type": "string",
+                        "maxLength": 10000,
+                        "pattern": "\\S"
+                      },
+                      "kakao": {
+                        "type": "string",
+                        "maxLength": 10000,
+                        "pattern": "\\S"
+                      },
+                      "osm": {
+                        "type": "string",
+                        "maxLength": 10000,
+                        "pattern": "\\S"
+                      }
+                    },
+                    "required": [],
+                    "additionalProperties": false,
+                    "maxProperties": 100
+                  },
+                  "official_branch_id": {
+                    "type": "string",
+                    "maxLength": 10000
+                  },
+                  "estimated_cost": {
+                    "type": "object",
+                    "properties": {
+                      "amount_minor": {
+                        "type": "string",
+                        "maxLength": 10000,
+                        "pattern": "^\\d+$"
+                      },
+                      "currency": {
+                        "type": "string",
+                        "enum": [
+                          "KRW",
+                          "TWD",
+                          "JPY",
+                          "USD",
+                          "EUR"
+                        ]
+                      },
+                      "unit": {
+                        "type": "string",
+                        "enum": [
+                          "person",
+                          "item",
+                          "night",
+                          "person_night",
+                          "group"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "amount_minor",
+                      "currency"
+                    ],
+                    "additionalProperties": false,
+                    "maxProperties": 100
+                  },
+                  "hours": {
+                    "type": "string",
+                    "maxLength": 10000
+                  },
+                  "reservation_required": {
+                    "type": "boolean"
+                  },
+                  "website": {
+                    "type": "string",
+                    "maxLength": 10000,
+                    "format": "credential-free-https"
+                  }
+                },
+                "required": [],
+                "additionalProperties": false,
+                "maxProperties": 100,
+                "anyOf": [
+                  {
+                    "required": [
+                      "name_zh"
+                    ],
+                    "properties": {
+                      "name_zh": {
+                        "type": "string",
+                        "maxLength": 10000,
+                        "pattern": "\\S"
+                      }
+                    }
+                  },
+                  {
+                    "required": [
+                      "name_local"
+                    ],
+                    "properties": {
+                      "name_local": {
+                        "type": "string",
+                        "maxLength": 10000,
+                        "pattern": "\\S"
+                      }
+                    }
+                  },
+                  {
+                    "required": [
+                      "name_en"
+                    ],
+                    "properties": {
+                      "name_en": {
+                        "type": "string",
+                        "maxLength": 10000,
+                        "pattern": "\\S"
+                      }
+                    }
+                  },
+                  {
+                    "required": [
+                      "url"
+                    ],
+                    "properties": {
+                      "url": {
+                        "type": "string",
+                        "maxLength": 10000,
+                        "pattern": "\\S"
+                      }
+                    }
+                  }
+                ]
+              },
+              "sources": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "platform": {
+                      "type": "string",
+                      "enum": [
+                        "manual",
+                        "friend",
+                        "map",
+                        "instagram",
+                        "threads",
+                        "facebook",
+                        "youtube",
+                        "tiktok",
+                        "blog",
+                        "official",
+                        "ai",
+                        "file",
+                        "historical_visit"
+                      ]
+                    },
+                    "url": {
+                      "type": "string",
+                      "maxLength": 10000,
+                      "format": "credential-free-https"
+                    },
+                    "title": {
+                      "type": "string",
+                      "maxLength": 10000
+                    },
+                    "provider": {
+                      "type": "string",
+                      "maxLength": 10000
+                    },
+                    "obtained_on": {
+                      "type": "string",
+                      "maxLength": 10000,
+                      "format": "date",
+                      "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                    },
+                    "last_verified_on": {
+                      "type": "string",
+                      "maxLength": 10000,
+                      "format": "date",
+                      "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                    },
+                    "checked_on": {
+                      "type": "string",
+                      "maxLength": 10000,
+                      "format": "date",
+                      "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                    },
+                    "visibility": {
+                      "type": "string",
+                      "enum": [
+                        "public",
+                        "personal",
+                        "group",
+                        "trip"
+                      ]
+                    },
+                    "field": {
+                      "type": "string",
+                      "maxLength": 10000,
+                      "pattern": "\\S"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "estimate",
+                        "verified",
+                        "unconfirmed"
+                      ]
+                    },
+                    "description": {
+                      "type": "string",
+                      "maxLength": 10000
+                    },
+                    "cited_source_refs": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "maxLength": 10000,
+                        "pattern": "\\S"
+                      },
+                      "maxItems": 500
+                    }
+                  },
+                  "required": [
+                    "platform",
+                    "obtained_on",
+                    "visibility",
+                    "field"
+                  ],
+                  "additionalProperties": false,
+                  "maxProperties": 100
+                },
+                "maxItems": 500
+              },
+              "depends_on": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 10000,
+                  "pattern": "\\S"
+                },
+                "maxItems": 500,
+                "uniqueItems": true
+              },
+              "intent": {
+                "type": "string",
+                "enum": [
+                  "discuss",
+                  "want",
+                  "must",
+                  "backup",
+                  "rejected"
+                ]
+              }
+            },
+            "required": [
+              "client_ref",
+              "kind",
+              "payload",
+              "sources",
+              "depends_on"
+            ],
+            "additionalProperties": false,
+            "maxProperties": 100
+          },
+          {
+            "type": "object",
+            "properties": {
+              "client_ref": {
+                "type": "string",
+                "maxLength": 10000,
+                "pattern": "\\S"
+              },
+              "kind": {
+                "const": "itinerary"
+              },
+              "payload": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "maxLength": 10000
+                  },
+                  "plan_id": {
+                    "type": "string",
+                    "maxLength": 10000
+                  },
+                  "place_ref": {
+                    "type": "string",
+                    "maxLength": 10000
+                  },
+                  "date": {
+                    "type": "string",
+                    "maxLength": 10000,
+                    "format": "date",
+                    "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                  },
+                  "start": {
+                    "type": "object",
+                    "properties": {
+                      "date": {
+                        "type": "string",
+                        "maxLength": 10000,
+                        "format": "date",
+                        "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                      },
+                      "time": {
+                        "type": "string",
+                        "maxLength": 10000,
+                        "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+                      },
+                      "timezone": {
+                        "type": "string",
+                        "maxLength": 10000,
+                        "pattern": "\\S",
+                        "format": "iana-timezone"
+                      }
+                    },
+                    "required": [
+                      "date",
+                      "timezone"
+                    ],
+                    "additionalProperties": false,
+                    "maxProperties": 100
+                  },
+                  "end": {
+                    "type": "object",
+                    "properties": {
+                      "date": {
+                        "type": "string",
+                        "maxLength": 10000,
+                        "format": "date",
+                        "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                      },
+                      "time": {
+                        "type": "string",
+                        "maxLength": 10000,
+                        "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+                      },
+                      "timezone": {
+                        "type": "string",
+                        "maxLength": 10000,
+                        "pattern": "\\S",
+                        "format": "iana-timezone"
+                      }
+                    },
+                    "required": [
+                      "date",
+                      "timezone"
+                    ],
+                    "additionalProperties": false,
+                    "maxProperties": 100
+                  },
+                  "participants": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "maxLength": 10000,
+                      "pattern": "\\S"
+                    },
+                    "maxItems": 500
+                  },
+                  "category": {
+                    "type": "string",
+                    "maxLength": 10000
+                  },
+                  "transport": {
+                    "type": "string",
+                    "maxLength": 10000
+                  },
+                  "constraint": {
+                    "type": "string",
+                    "enum": [
+                      "fixed_time",
+                      "fixed_date",
+                      "preferred_slot",
+                      "flexible",
+                      "must_schedule"
+                    ]
+                  },
+                  "must_schedule": {
+                    "type": "boolean"
+                  },
+                  "backup": {
+                    "type": "boolean"
+                  },
+                  "backup_selected": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "date"
+                ],
+                "additionalProperties": false,
+                "maxProperties": 100
+              },
+              "sources": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "platform": {
+                      "type": "string",
+                      "enum": [
+                        "manual",
+                        "friend",
+                        "map",
+                        "instagram",
+                        "threads",
+                        "facebook",
+                        "youtube",
+                        "tiktok",
+                        "blog",
+                        "official",
+                        "ai",
+                        "file",
+                        "historical_visit"
+                      ]
+                    },
+                    "url": {
+                      "type": "string",
+                      "maxLength": 10000,
+                      "format": "credential-free-https"
+                    },
+                    "title": {
+                      "type": "string",
+                      "maxLength": 10000
+                    },
+                    "provider": {
+                      "type": "string",
+                      "maxLength": 10000
+                    },
+                    "obtained_on": {
+                      "type": "string",
+                      "maxLength": 10000,
+                      "format": "date",
+                      "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                    },
+                    "last_verified_on": {
+                      "type": "string",
+                      "maxLength": 10000,
+                      "format": "date",
+                      "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                    },
+                    "checked_on": {
+                      "type": "string",
+                      "maxLength": 10000,
+                      "format": "date",
+                      "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                    },
+                    "visibility": {
+                      "type": "string",
+                      "enum": [
+                        "public",
+                        "personal",
+                        "group",
+                        "trip"
+                      ]
+                    },
+                    "field": {
+                      "type": "string",
+                      "maxLength": 10000,
+                      "pattern": "\\S"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "estimate",
+                        "verified",
+                        "unconfirmed"
+                      ]
+                    },
+                    "description": {
+                      "type": "string",
+                      "maxLength": 10000
+                    },
+                    "cited_source_refs": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "maxLength": 10000,
+                        "pattern": "\\S"
+                      },
+                      "maxItems": 500
+                    }
+                  },
+                  "required": [
+                    "platform",
+                    "obtained_on",
+                    "visibility",
+                    "field"
+                  ],
+                  "additionalProperties": false,
+                  "maxProperties": 100
+                },
+                "maxItems": 500
+              },
+              "depends_on": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 10000,
+                  "pattern": "\\S"
+                },
+                "maxItems": 500,
+                "uniqueItems": true
+              },
+              "intent": {
+                "type": "string",
+                "enum": [
+                  "discuss",
+                  "want",
+                  "must",
+                  "backup",
+                  "rejected"
+                ]
+              }
+            },
+            "required": [
+              "client_ref",
+              "kind",
+              "payload",
+              "sources",
+              "depends_on"
+            ],
+            "additionalProperties": false,
+            "maxProperties": 100
+          },
+          {
+            "type": "object",
+            "properties": {
+              "client_ref": {
+                "type": "string",
+                "maxLength": 10000,
+                "pattern": "\\S"
+              },
+              "kind": {
+                "const": "flight"
+              },
+              "payload": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "maxLength": 10000
+                  },
+                  "airline": {
+                    "type": "string",
+                    "maxLength": 10000
+                  },
+                  "flight_number": {
+                    "type": "string",
+                    "maxLength": 10000
+                  },
+                  "departure_airport": {
+                    "type": "string",
+                    "maxLength": 10000
+                  },
+                  "arrival_airport": {
+                    "type": "string",
+                    "maxLength": 10000
+                  },
+                  "departure": {
+                    "type": "object",
+                    "properties": {
+                      "date": {
+                        "type": "string",
+                        "maxLength": 10000,
+                        "format": "date",
+                        "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                      },
+                      "time": {
+                        "type": "string",
+                        "maxLength": 10000,
+                        "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+                      },
+                      "timezone": {
+                        "type": "string",
+                        "maxLength": 10000,
+                        "pattern": "\\S",
+                        "format": "iana-timezone"
+                      }
+                    },
+                    "required": [
+                      "date",
+                      "time",
+                      "timezone"
+                    ],
+                    "additionalProperties": false,
+                    "maxProperties": 100
+                  },
+                  "arrival": {
+                    "type": "object",
+                    "properties": {
+                      "date": {
+                        "type": "string",
+                        "maxLength": 10000,
+                        "format": "date",
+                        "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                      },
+                      "time": {
+                        "type": "string",
+                        "maxLength": 10000,
+                        "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+                      },
+                      "timezone": {
+                        "type": "string",
+                        "maxLength": 10000,
+                        "pattern": "\\S",
+                        "format": "iana-timezone"
+                      }
+                    },
+                    "required": [
+                      "date",
+                      "time",
+                      "timezone"
+                    ],
+                    "additionalProperties": false,
+                    "maxProperties": 100
+                  },
+                  "participants": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "maxLength": 10000,
+                      "pattern": "\\S"
+                    },
+                    "maxItems": 500
+                  },
+                  "url": {
+                    "type": "string",
+                    "maxLength": 10000,
+                    "format": "credential-free-https"
+                  }
+                },
+                "required": [
+                  "departure",
+                  "arrival"
+                ],
+                "additionalProperties": false,
+                "maxProperties": 100
+              },
+              "sources": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "platform": {
+                      "type": "string",
+                      "enum": [
+                        "manual",
+                        "friend",
+                        "map",
+                        "instagram",
+                        "threads",
+                        "facebook",
+                        "youtube",
+                        "tiktok",
+                        "blog",
+                        "official",
+                        "ai",
+                        "file",
+                        "historical_visit"
+                      ]
+                    },
+                    "url": {
+                      "type": "string",
+                      "maxLength": 10000,
+                      "format": "credential-free-https"
+                    },
+                    "title": {
+                      "type": "string",
+                      "maxLength": 10000
+                    },
+                    "provider": {
+                      "type": "string",
+                      "maxLength": 10000
+                    },
+                    "obtained_on": {
+                      "type": "string",
+                      "maxLength": 10000,
+                      "format": "date",
+                      "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                    },
+                    "last_verified_on": {
+                      "type": "string",
+                      "maxLength": 10000,
+                      "format": "date",
+                      "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                    },
+                    "checked_on": {
+                      "type": "string",
+                      "maxLength": 10000,
+                      "format": "date",
+                      "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                    },
+                    "visibility": {
+                      "type": "string",
+                      "enum": [
+                        "public",
+                        "personal",
+                        "group",
+                        "trip"
+                      ]
+                    },
+                    "field": {
+                      "type": "string",
+                      "maxLength": 10000,
+                      "pattern": "\\S"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "estimate",
+                        "verified",
+                        "unconfirmed"
+                      ]
+                    },
+                    "description": {
+                      "type": "string",
+                      "maxLength": 10000
+                    },
+                    "cited_source_refs": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "maxLength": 10000,
+                        "pattern": "\\S"
+                      },
+                      "maxItems": 500
+                    }
+                  },
+                  "required": [
+                    "platform",
+                    "obtained_on",
+                    "visibility",
+                    "field"
+                  ],
+                  "additionalProperties": false,
+                  "maxProperties": 100
+                },
+                "maxItems": 500
+              },
+              "depends_on": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 10000,
+                  "pattern": "\\S"
+                },
+                "maxItems": 500,
+                "uniqueItems": true
+              },
+              "intent": {
+                "type": "string",
+                "enum": [
+                  "discuss",
+                  "want",
+                  "must",
+                  "backup",
+                  "rejected"
+                ]
+              }
+            },
+            "required": [
+              "client_ref",
+              "kind",
+              "payload",
+              "sources",
+              "depends_on"
+            ],
+            "additionalProperties": false,
+            "maxProperties": 100
+          },
+          {
+            "type": "object",
+            "properties": {
+              "client_ref": {
+                "type": "string",
+                "maxLength": 10000,
+                "pattern": "\\S"
+              },
+              "kind": {
+                "const": "lodging"
+              },
+              "payload": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "maxLength": 10000
+                  },
+                  "place_ref": {
+                    "type": "string",
+                    "maxLength": 10000
+                  },
+                  "address": {
+                    "type": "string",
+                    "maxLength": 10000
+                  },
+                  "check_in": {
+                    "type": "object",
+                    "properties": {
+                      "date": {
+                        "type": "string",
+                        "maxLength": 10000,
+                        "format": "date",
+                        "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                      },
+                      "time": {
+                        "type": "string",
+                        "maxLength": 10000,
+                        "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+                      },
+                      "timezone": {
+                        "type": "string",
+                        "maxLength": 10000,
+                        "pattern": "\\S",
+                        "format": "iana-timezone"
+                      }
+                    },
+                    "required": [
+                      "date",
+                      "timezone"
+                    ],
+                    "additionalProperties": false,
+                    "maxProperties": 100
+                  },
+                  "check_out": {
+                    "type": "object",
+                    "properties": {
+                      "date": {
+                        "type": "string",
+                        "maxLength": 10000,
+                        "format": "date",
+                        "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                      },
+                      "time": {
+                        "type": "string",
+                        "maxLength": 10000,
+                        "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+                      },
+                      "timezone": {
+                        "type": "string",
+                        "maxLength": 10000,
+                        "pattern": "\\S",
+                        "format": "iana-timezone"
+                      }
+                    },
+                    "required": [
+                      "date",
+                      "timezone"
+                    ],
+                    "additionalProperties": false,
+                    "maxProperties": 100
+                  },
+                  "participants": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "maxLength": 10000,
+                      "pattern": "\\S"
+                    },
+                    "maxItems": 500
+                  },
+                  "rooms": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "estimated_cost": {
+                    "type": "object",
+                    "properties": {
+                      "amount_minor": {
+                        "type": "string",
+                        "maxLength": 10000,
+                        "pattern": "^\\d+$"
+                      },
+                      "currency": {
+                        "type": "string",
+                        "enum": [
+                          "KRW",
+                          "TWD",
+                          "JPY",
+                          "USD",
+                          "EUR"
+                        ]
+                      },
+                      "unit": {
+                        "type": "string",
+                        "enum": [
+                          "person",
+                          "item",
+                          "night",
+                          "person_night",
+                          "group"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "amount_minor",
+                      "currency"
+                    ],
+                    "additionalProperties": false,
+                    "maxProperties": 100
+                  },
+                  "url": {
+                    "type": "string",
+                    "maxLength": 10000,
+                    "format": "credential-free-https"
+                  }
+                },
+                "required": [],
+                "additionalProperties": false,
+                "maxProperties": 100
+              },
+              "sources": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "platform": {
+                      "type": "string",
+                      "enum": [
+                        "manual",
+                        "friend",
+                        "map",
+                        "instagram",
+                        "threads",
+                        "facebook",
+                        "youtube",
+                        "tiktok",
+                        "blog",
+                        "official",
+                        "ai",
+                        "file",
+                        "historical_visit"
+                      ]
+                    },
+                    "url": {
+                      "type": "string",
+                      "maxLength": 10000,
+                      "format": "credential-free-https"
+                    },
+                    "title": {
+                      "type": "string",
+                      "maxLength": 10000
+                    },
+                    "provider": {
+                      "type": "string",
+                      "maxLength": 10000
+                    },
+                    "obtained_on": {
+                      "type": "string",
+                      "maxLength": 10000,
+                      "format": "date",
+                      "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                    },
+                    "last_verified_on": {
+                      "type": "string",
+                      "maxLength": 10000,
+                      "format": "date",
+                      "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                    },
+                    "checked_on": {
+                      "type": "string",
+                      "maxLength": 10000,
+                      "format": "date",
+                      "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                    },
+                    "visibility": {
+                      "type": "string",
+                      "enum": [
+                        "public",
+                        "personal",
+                        "group",
+                        "trip"
+                      ]
+                    },
+                    "field": {
+                      "type": "string",
+                      "maxLength": 10000,
+                      "pattern": "\\S"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "estimate",
+                        "verified",
+                        "unconfirmed"
+                      ]
+                    },
+                    "description": {
+                      "type": "string",
+                      "maxLength": 10000
+                    },
+                    "cited_source_refs": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "maxLength": 10000,
+                        "pattern": "\\S"
+                      },
+                      "maxItems": 500
+                    }
+                  },
+                  "required": [
+                    "platform",
+                    "obtained_on",
+                    "visibility",
+                    "field"
+                  ],
+                  "additionalProperties": false,
+                  "maxProperties": 100
+                },
+                "maxItems": 500
+              },
+              "depends_on": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 10000,
+                  "pattern": "\\S"
+                },
+                "maxItems": 500,
+                "uniqueItems": true
+              },
+              "intent": {
+                "type": "string",
+                "enum": [
+                  "discuss",
+                  "want",
+                  "must",
+                  "backup",
+                  "rejected"
+                ]
+              }
+            },
+            "required": [
+              "client_ref",
+              "kind",
+              "payload",
+              "sources",
+              "depends_on"
+            ],
+            "additionalProperties": false,
+            "maxProperties": 100
+          },
+          {
+            "type": "object",
+            "properties": {
+              "client_ref": {
+                "type": "string",
+                "maxLength": 10000,
+                "pattern": "\\S"
+              },
+              "kind": {
+                "const": "transport"
+              },
+              "payload": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "maxLength": 10000
+                  },
+                  "mode": {
+                    "type": "string",
+                    "maxLength": 10000
+                  },
+                  "operator": {
+                    "type": "string",
+                    "maxLength": 10000
+                  },
+                  "route": {
+                    "type": "string",
+                    "maxLength": 10000
+                  },
+                  "departure_station": {
+                    "type": "string",
+                    "maxLength": 10000
+                  },
+                  "arrival_station": {
+                    "type": "string",
+                    "maxLength": 10000
+                  },
+                  "departure": {
+                    "type": "object",
+                    "properties": {
+                      "date": {
+                        "type": "string",
+                        "maxLength": 10000,
+                        "format": "date",
+                        "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                      },
+                      "time": {
+                        "type": "string",
+                        "maxLength": 10000,
+                        "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+                      },
+                      "timezone": {
+                        "type": "string",
+                        "maxLength": 10000,
+                        "pattern": "\\S",
+                        "format": "iana-timezone"
+                      }
+                    },
+                    "required": [
+                      "date",
+                      "timezone"
+                    ],
+                    "additionalProperties": false,
+                    "maxProperties": 100
+                  },
+                  "arrival": {
+                    "type": "object",
+                    "properties": {
+                      "date": {
+                        "type": "string",
+                        "maxLength": 10000,
+                        "format": "date",
+                        "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                      },
+                      "time": {
+                        "type": "string",
+                        "maxLength": 10000,
+                        "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+                      },
+                      "timezone": {
+                        "type": "string",
+                        "maxLength": 10000,
+                        "pattern": "\\S",
+                        "format": "iana-timezone"
+                      }
+                    },
+                    "required": [
+                      "date",
+                      "timezone"
+                    ],
+                    "additionalProperties": false,
+                    "maxProperties": 100
+                  },
+                  "participants": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "maxLength": 10000,
+                      "pattern": "\\S"
+                    },
+                    "maxItems": 500
+                  },
+                  "estimated_cost": {
+                    "type": "object",
+                    "properties": {
+                      "amount_minor": {
+                        "type": "string",
+                        "maxLength": 10000,
+                        "pattern": "^\\d+$"
+                      },
+                      "currency": {
+                        "type": "string",
+                        "enum": [
+                          "KRW",
+                          "TWD",
+                          "JPY",
+                          "USD",
+                          "EUR"
+                        ]
+                      },
+                      "unit": {
+                        "type": "string",
+                        "enum": [
+                          "person",
+                          "item",
+                          "night",
+                          "person_night",
+                          "group"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "amount_minor",
+                      "currency"
+                    ],
+                    "additionalProperties": false,
+                    "maxProperties": 100
+                  },
+                  "url": {
+                    "type": "string",
+                    "maxLength": 10000,
+                    "format": "credential-free-https"
+                  }
+                },
+                "required": [],
+                "additionalProperties": false,
+                "maxProperties": 100
+              },
+              "sources": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "platform": {
+                      "type": "string",
+                      "enum": [
+                        "manual",
+                        "friend",
+                        "map",
+                        "instagram",
+                        "threads",
+                        "facebook",
+                        "youtube",
+                        "tiktok",
+                        "blog",
+                        "official",
+                        "ai",
+                        "file",
+                        "historical_visit"
+                      ]
+                    },
+                    "url": {
+                      "type": "string",
+                      "maxLength": 10000,
+                      "format": "credential-free-https"
+                    },
+                    "title": {
+                      "type": "string",
+                      "maxLength": 10000
+                    },
+                    "provider": {
+                      "type": "string",
+                      "maxLength": 10000
+                    },
+                    "obtained_on": {
+                      "type": "string",
+                      "maxLength": 10000,
+                      "format": "date",
+                      "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                    },
+                    "last_verified_on": {
+                      "type": "string",
+                      "maxLength": 10000,
+                      "format": "date",
+                      "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                    },
+                    "checked_on": {
+                      "type": "string",
+                      "maxLength": 10000,
+                      "format": "date",
+                      "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                    },
+                    "visibility": {
+                      "type": "string",
+                      "enum": [
+                        "public",
+                        "personal",
+                        "group",
+                        "trip"
+                      ]
+                    },
+                    "field": {
+                      "type": "string",
+                      "maxLength": 10000,
+                      "pattern": "\\S"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "estimate",
+                        "verified",
+                        "unconfirmed"
+                      ]
+                    },
+                    "description": {
+                      "type": "string",
+                      "maxLength": 10000
+                    },
+                    "cited_source_refs": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "maxLength": 10000,
+                        "pattern": "\\S"
+                      },
+                      "maxItems": 500
+                    }
+                  },
+                  "required": [
+                    "platform",
+                    "obtained_on",
+                    "visibility",
+                    "field"
+                  ],
+                  "additionalProperties": false,
+                  "maxProperties": 100
+                },
+                "maxItems": 500
+              },
+              "depends_on": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 10000,
+                  "pattern": "\\S"
+                },
+                "maxItems": 500,
+                "uniqueItems": true
+              },
+              "intent": {
+                "type": "string",
+                "enum": [
+                  "discuss",
+                  "want",
+                  "must",
+                  "backup",
+                  "rejected"
+                ]
+              }
+            },
+            "required": [
+              "client_ref",
+              "kind",
+              "payload",
+              "sources",
+              "depends_on"
+            ],
+            "additionalProperties": false,
+            "maxProperties": 100
+          },
+          {
+            "type": "object",
+            "properties": {
+              "client_ref": {
+                "type": "string",
+                "maxLength": 10000,
+                "pattern": "\\S"
+              },
+              "kind": {
+                "const": "reservation"
+              },
+              "payload": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "maxLength": 10000
+                  },
+                  "place_ref": {
+                    "type": "string",
+                    "maxLength": 10000
+                  },
+                  "date": {
+                    "type": "string",
+                    "maxLength": 10000,
+                    "format": "date",
+                    "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                  },
+                  "start": {
+                    "type": "object",
+                    "properties": {
+                      "date": {
+                        "type": "string",
+                        "maxLength": 10000,
+                        "format": "date",
+                        "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                      },
+                      "time": {
+                        "type": "string",
+                        "maxLength": 10000,
+                        "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+                      },
+                      "timezone": {
+                        "type": "string",
+                        "maxLength": 10000,
+                        "pattern": "\\S",
+                        "format": "iana-timezone"
+                      }
+                    },
+                    "required": [
+                      "date",
+                      "timezone"
+                    ],
+                    "additionalProperties": false,
+                    "maxProperties": 100
+                  },
+                  "participants": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "maxLength": 10000,
+                      "pattern": "\\S"
+                    },
+                    "maxItems": 500
+                  },
+                  "url": {
+                    "type": "string",
+                    "maxLength": 10000,
+                    "format": "credential-free-https"
+                  },
+                  "status": {
+                    "type": "string",
+                    "maxLength": 10000
+                  }
+                },
+                "required": [],
+                "additionalProperties": false,
+                "maxProperties": 100
+              },
+              "sources": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "platform": {
+                      "type": "string",
+                      "enum": [
+                        "manual",
+                        "friend",
+                        "map",
+                        "instagram",
+                        "threads",
+                        "facebook",
+                        "youtube",
+                        "tiktok",
+                        "blog",
+                        "official",
+                        "ai",
+                        "file",
+                        "historical_visit"
+                      ]
+                    },
+                    "url": {
+                      "type": "string",
+                      "maxLength": 10000,
+                      "format": "credential-free-https"
+                    },
+                    "title": {
+                      "type": "string",
+                      "maxLength": 10000
+                    },
+                    "provider": {
+                      "type": "string",
+                      "maxLength": 10000
+                    },
+                    "obtained_on": {
+                      "type": "string",
+                      "maxLength": 10000,
+                      "format": "date",
+                      "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                    },
+                    "last_verified_on": {
+                      "type": "string",
+                      "maxLength": 10000,
+                      "format": "date",
+                      "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                    },
+                    "checked_on": {
+                      "type": "string",
+                      "maxLength": 10000,
+                      "format": "date",
+                      "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                    },
+                    "visibility": {
+                      "type": "string",
+                      "enum": [
+                        "public",
+                        "personal",
+                        "group",
+                        "trip"
+                      ]
+                    },
+                    "field": {
+                      "type": "string",
+                      "maxLength": 10000,
+                      "pattern": "\\S"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "estimate",
+                        "verified",
+                        "unconfirmed"
+                      ]
+                    },
+                    "description": {
+                      "type": "string",
+                      "maxLength": 10000
+                    },
+                    "cited_source_refs": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "maxLength": 10000,
+                        "pattern": "\\S"
+                      },
+                      "maxItems": 500
+                    }
+                  },
+                  "required": [
+                    "platform",
+                    "obtained_on",
+                    "visibility",
+                    "field"
+                  ],
+                  "additionalProperties": false,
+                  "maxProperties": 100
+                },
+                "maxItems": 500
+              },
+              "depends_on": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 10000,
+                  "pattern": "\\S"
+                },
+                "maxItems": 500,
+                "uniqueItems": true
+              },
+              "intent": {
+                "type": "string",
+                "enum": [
+                  "discuss",
+                  "want",
+                  "must",
+                  "backup",
+                  "rejected"
+                ]
+              }
+            },
+            "required": [
+              "client_ref",
+              "kind",
+              "payload",
+              "sources",
+              "depends_on"
+            ],
+            "additionalProperties": false,
+            "maxProperties": 100
+          },
+          {
+            "type": "object",
+            "properties": {
+              "client_ref": {
+                "type": "string",
+                "maxLength": 10000,
+                "pattern": "\\S"
+              },
+              "kind": {
+                "const": "estimate"
+              },
+              "payload": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "maxLength": 10000
+                  },
+                  "category": {
+                    "type": "string",
+                    "maxLength": 10000
+                  },
+                  "estimated_cost": {
+                    "type": "object",
+                    "properties": {
+                      "amount_minor": {
+                        "type": "string",
+                        "maxLength": 10000,
+                        "pattern": "^\\d+$"
+                      },
+                      "currency": {
+                        "type": "string",
+                        "enum": [
+                          "KRW",
+                          "TWD",
+                          "JPY",
+                          "USD",
+                          "EUR"
+                        ]
+                      },
+                      "unit": {
+                        "type": "string",
+                        "enum": [
+                          "person",
+                          "item",
+                          "night",
+                          "person_night",
+                          "group"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "amount_minor",
+                      "currency"
+                    ],
+                    "additionalProperties": false,
+                    "maxProperties": 100
+                  },
+                  "quantity": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "participants": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "maxLength": 10000,
+                      "pattern": "\\S"
+                    },
+                    "maxItems": 500
+                  },
+                  "item_ref": {
+                    "type": "string",
+                    "maxLength": 10000
+                  }
+                },
+                "required": [],
+                "additionalProperties": false,
+                "maxProperties": 100
+              },
+              "sources": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "platform": {
+                      "type": "string",
+                      "enum": [
+                        "manual",
+                        "friend",
+                        "map",
+                        "instagram",
+                        "threads",
+                        "facebook",
+                        "youtube",
+                        "tiktok",
+                        "blog",
+                        "official",
+                        "ai",
+                        "file",
+                        "historical_visit"
+                      ]
+                    },
+                    "url": {
+                      "type": "string",
+                      "maxLength": 10000,
+                      "format": "credential-free-https"
+                    },
+                    "title": {
+                      "type": "string",
+                      "maxLength": 10000
+                    },
+                    "provider": {
+                      "type": "string",
+                      "maxLength": 10000
+                    },
+                    "obtained_on": {
+                      "type": "string",
+                      "maxLength": 10000,
+                      "format": "date",
+                      "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                    },
+                    "last_verified_on": {
+                      "type": "string",
+                      "maxLength": 10000,
+                      "format": "date",
+                      "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                    },
+                    "checked_on": {
+                      "type": "string",
+                      "maxLength": 10000,
+                      "format": "date",
+                      "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                    },
+                    "visibility": {
+                      "type": "string",
+                      "enum": [
+                        "public",
+                        "personal",
+                        "group",
+                        "trip"
+                      ]
+                    },
+                    "field": {
+                      "type": "string",
+                      "maxLength": 10000,
+                      "pattern": "\\S"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "estimate",
+                        "verified",
+                        "unconfirmed"
+                      ]
+                    },
+                    "description": {
+                      "type": "string",
+                      "maxLength": 10000
+                    },
+                    "cited_source_refs": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "maxLength": 10000,
+                        "pattern": "\\S"
+                      },
+                      "maxItems": 500
+                    }
+                  },
+                  "required": [
+                    "platform",
+                    "obtained_on",
+                    "visibility",
+                    "field"
+                  ],
+                  "additionalProperties": false,
+                  "maxProperties": 100
+                },
+                "maxItems": 500
+              },
+              "depends_on": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 10000,
+                  "pattern": "\\S"
+                },
+                "maxItems": 500,
+                "uniqueItems": true
+              },
+              "intent": {
+                "type": "string",
+                "enum": [
+                  "discuss",
+                  "want",
+                  "must",
+                  "backup",
+                  "rejected"
+                ]
+              }
+            },
+            "required": [
+              "client_ref",
+              "kind",
+              "payload",
+              "sources",
+              "depends_on"
+            ],
+            "additionalProperties": false,
+            "maxProperties": 100
+          },
+          {
+            "type": "object",
+            "properties": {
+              "client_ref": {
+                "type": "string",
+                "maxLength": 10000,
+                "pattern": "\\S"
+              },
+              "kind": {
+                "const": "guide"
+              },
+              "payload": {
+                "type": "object",
+                "properties": {
+                  "title": {
+                    "type": "string",
+                    "maxLength": 10000
+                  },
+                  "text": {
+                    "type": "string",
+                    "maxLength": 10000
+                  },
+                  "url": {
+                    "type": "string",
+                    "maxLength": 10000,
+                    "format": "credential-free-https"
+                  },
+                  "place_ref": {
+                    "type": "string",
+                    "maxLength": 10000
+                  }
+                },
+                "required": [],
+                "additionalProperties": false,
+                "maxProperties": 100
+              },
+              "sources": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "platform": {
+                      "type": "string",
+                      "enum": [
+                        "manual",
+                        "friend",
+                        "map",
+                        "instagram",
+                        "threads",
+                        "facebook",
+                        "youtube",
+                        "tiktok",
+                        "blog",
+                        "official",
+                        "ai",
+                        "file",
+                        "historical_visit"
+                      ]
+                    },
+                    "url": {
+                      "type": "string",
+                      "maxLength": 10000,
+                      "format": "credential-free-https"
+                    },
+                    "title": {
+                      "type": "string",
+                      "maxLength": 10000
+                    },
+                    "provider": {
+                      "type": "string",
+                      "maxLength": 10000
+                    },
+                    "obtained_on": {
+                      "type": "string",
+                      "maxLength": 10000,
+                      "format": "date",
+                      "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                    },
+                    "last_verified_on": {
+                      "type": "string",
+                      "maxLength": 10000,
+                      "format": "date",
+                      "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                    },
+                    "checked_on": {
+                      "type": "string",
+                      "maxLength": 10000,
+                      "format": "date",
+                      "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                    },
+                    "visibility": {
+                      "type": "string",
+                      "enum": [
+                        "public",
+                        "personal",
+                        "group",
+                        "trip"
+                      ]
+                    },
+                    "field": {
+                      "type": "string",
+                      "maxLength": 10000,
+                      "pattern": "\\S"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "estimate",
+                        "verified",
+                        "unconfirmed"
+                      ]
+                    },
+                    "description": {
+                      "type": "string",
+                      "maxLength": 10000
+                    },
+                    "cited_source_refs": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "maxLength": 10000,
+                        "pattern": "\\S"
+                      },
+                      "maxItems": 500
+                    }
+                  },
+                  "required": [
+                    "platform",
+                    "obtained_on",
+                    "visibility",
+                    "field"
+                  ],
+                  "additionalProperties": false,
+                  "maxProperties": 100
+                },
+                "maxItems": 500
+              },
+              "depends_on": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 10000,
+                  "pattern": "\\S"
+                },
+                "maxItems": 500,
+                "uniqueItems": true
+              },
+              "intent": {
+                "type": "string",
+                "enum": [
+                  "discuss",
+                  "want",
+                  "must",
+                  "backup",
+                  "rejected"
+                ]
+              }
+            },
+            "required": [
+              "client_ref",
+              "kind",
+              "payload",
+              "sources",
+              "depends_on"
+            ],
+            "additionalProperties": false,
+            "maxProperties": 100
+          },
+          {
+            "type": "object",
+            "properties": {
+              "client_ref": {
+                "type": "string",
+                "maxLength": 10000,
+                "pattern": "\\S"
+              },
+              "kind": {
+                "const": "note"
+              },
+              "payload": {
+                "type": "object",
+                "properties": {
+                  "title": {
+                    "type": "string",
+                    "maxLength": 10000
+                  },
+                  "text": {
+                    "type": "string",
+                    "maxLength": 10000
+                  },
+                  "place_ref": {
+                    "type": "string",
+                    "maxLength": 10000
+                  }
+                },
+                "required": [],
+                "additionalProperties": false,
+                "maxProperties": 100
+              },
+              "sources": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "platform": {
+                      "type": "string",
+                      "enum": [
+                        "manual",
+                        "friend",
+                        "map",
+                        "instagram",
+                        "threads",
+                        "facebook",
+                        "youtube",
+                        "tiktok",
+                        "blog",
+                        "official",
+                        "ai",
+                        "file",
+                        "historical_visit"
+                      ]
+                    },
+                    "url": {
+                      "type": "string",
+                      "maxLength": 10000,
+                      "format": "credential-free-https"
+                    },
+                    "title": {
+                      "type": "string",
+                      "maxLength": 10000
+                    },
+                    "provider": {
+                      "type": "string",
+                      "maxLength": 10000
+                    },
+                    "obtained_on": {
+                      "type": "string",
+                      "maxLength": 10000,
+                      "format": "date",
+                      "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                    },
+                    "last_verified_on": {
+                      "type": "string",
+                      "maxLength": 10000,
+                      "format": "date",
+                      "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                    },
+                    "checked_on": {
+                      "type": "string",
+                      "maxLength": 10000,
+                      "format": "date",
+                      "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                    },
+                    "visibility": {
+                      "type": "string",
+                      "enum": [
+                        "public",
+                        "personal",
+                        "group",
+                        "trip"
+                      ]
+                    },
+                    "field": {
+                      "type": "string",
+                      "maxLength": 10000,
+                      "pattern": "\\S"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "estimate",
+                        "verified",
+                        "unconfirmed"
+                      ]
+                    },
+                    "description": {
+                      "type": "string",
+                      "maxLength": 10000
+                    },
+                    "cited_source_refs": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "maxLength": 10000,
+                        "pattern": "\\S"
+                      },
+                      "maxItems": 500
+                    }
+                  },
+                  "required": [
+                    "platform",
+                    "obtained_on",
+                    "visibility",
+                    "field"
+                  ],
+                  "additionalProperties": false,
+                  "maxProperties": 100
+                },
+                "maxItems": 500
+              },
+              "depends_on": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 10000,
+                  "pattern": "\\S"
+                },
+                "maxItems": 500,
+                "uniqueItems": true
+              },
+              "intent": {
+                "type": "string",
+                "enum": [
+                  "discuss",
+                  "want",
+                  "must",
+                  "backup",
+                  "rejected"
+                ]
+              }
+            },
+            "required": [
+              "client_ref",
+              "kind",
+              "payload",
+              "sources",
+              "depends_on"
+            ],
+            "additionalProperties": false,
+            "maxProperties": 100
+          },
+          {
+            "type": "object",
+            "properties": {
+              "client_ref": {
+                "type": "string",
+                "maxLength": 10000,
+                "pattern": "\\S"
+              },
+              "kind": {
+                "const": "checklist"
+              },
+              "payload": {
+                "type": "object",
+                "properties": {
+                  "title": {
+                    "type": "string",
+                    "maxLength": 10000
+                  },
+                  "text": {
+                    "type": "string",
+                    "maxLength": 10000
+                  },
+                  "done": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [],
+                "additionalProperties": false,
+                "maxProperties": 100
+              },
+              "sources": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "platform": {
+                      "type": "string",
+                      "enum": [
+                        "manual",
+                        "friend",
+                        "map",
+                        "instagram",
+                        "threads",
+                        "facebook",
+                        "youtube",
+                        "tiktok",
+                        "blog",
+                        "official",
+                        "ai",
+                        "file",
+                        "historical_visit"
+                      ]
+                    },
+                    "url": {
+                      "type": "string",
+                      "maxLength": 10000,
+                      "format": "credential-free-https"
+                    },
+                    "title": {
+                      "type": "string",
+                      "maxLength": 10000
+                    },
+                    "provider": {
+                      "type": "string",
+                      "maxLength": 10000
+                    },
+                    "obtained_on": {
+                      "type": "string",
+                      "maxLength": 10000,
+                      "format": "date",
+                      "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                    },
+                    "last_verified_on": {
+                      "type": "string",
+                      "maxLength": 10000,
+                      "format": "date",
+                      "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                    },
+                    "checked_on": {
+                      "type": "string",
+                      "maxLength": 10000,
+                      "format": "date",
+                      "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                    },
+                    "visibility": {
+                      "type": "string",
+                      "enum": [
+                        "public",
+                        "personal",
+                        "group",
+                        "trip"
+                      ]
+                    },
+                    "field": {
+                      "type": "string",
+                      "maxLength": 10000,
+                      "pattern": "\\S"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "estimate",
+                        "verified",
+                        "unconfirmed"
+                      ]
+                    },
+                    "description": {
+                      "type": "string",
+                      "maxLength": 10000
+                    },
+                    "cited_source_refs": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "maxLength": 10000,
+                        "pattern": "\\S"
+                      },
+                      "maxItems": 500
+                    }
+                  },
+                  "required": [
+                    "platform",
+                    "obtained_on",
+                    "visibility",
+                    "field"
+                  ],
+                  "additionalProperties": false,
+                  "maxProperties": 100
+                },
+                "maxItems": 500
+              },
+              "depends_on": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 10000,
+                  "pattern": "\\S"
+                },
+                "maxItems": 500,
+                "uniqueItems": true
+              },
+              "intent": {
+                "type": "string",
+                "enum": [
+                  "discuss",
+                  "want",
+                  "must",
+                  "backup",
+                  "rejected"
+                ]
+              }
+            },
+            "required": [
+              "client_ref",
+              "kind",
+              "payload",
+              "sources",
+              "depends_on"
+            ],
+            "additionalProperties": false,
+            "maxProperties": 100
+          },
+          {
+            "type": "object",
+            "properties": {
+              "client_ref": {
+                "type": "string",
+                "maxLength": 10000,
+                "pattern": "\\S"
+              },
+              "kind": {
+                "const": "plan_draft"
+              },
+              "payload": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "maxLength": 10000
+                  },
+                  "description": {
+                    "type": "string",
+                    "maxLength": 10000
+                  }
+                },
+                "required": [],
+                "additionalProperties": false,
+                "maxProperties": 100
+              },
+              "sources": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "platform": {
+                      "type": "string",
+                      "enum": [
+                        "manual",
+                        "friend",
+                        "map",
+                        "instagram",
+                        "threads",
+                        "facebook",
+                        "youtube",
+                        "tiktok",
+                        "blog",
+                        "official",
+                        "ai",
+                        "file",
+                        "historical_visit"
+                      ]
+                    },
+                    "url": {
+                      "type": "string",
+                      "maxLength": 10000,
+                      "format": "credential-free-https"
+                    },
+                    "title": {
+                      "type": "string",
+                      "maxLength": 10000
+                    },
+                    "provider": {
+                      "type": "string",
+                      "maxLength": 10000
+                    },
+                    "obtained_on": {
+                      "type": "string",
+                      "maxLength": 10000,
+                      "format": "date",
+                      "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                    },
+                    "last_verified_on": {
+                      "type": "string",
+                      "maxLength": 10000,
+                      "format": "date",
+                      "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                    },
+                    "checked_on": {
+                      "type": "string",
+                      "maxLength": 10000,
+                      "format": "date",
+                      "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                    },
+                    "visibility": {
+                      "type": "string",
+                      "enum": [
+                        "public",
+                        "personal",
+                        "group",
+                        "trip"
+                      ]
+                    },
+                    "field": {
+                      "type": "string",
+                      "maxLength": 10000,
+                      "pattern": "\\S"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "estimate",
+                        "verified",
+                        "unconfirmed"
+                      ]
+                    },
+                    "description": {
+                      "type": "string",
+                      "maxLength": 10000
+                    },
+                    "cited_source_refs": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "maxLength": 10000,
+                        "pattern": "\\S"
+                      },
+                      "maxItems": 500
+                    }
+                  },
+                  "required": [
+                    "platform",
+                    "obtained_on",
+                    "visibility",
+                    "field"
+                  ],
+                  "additionalProperties": false,
+                  "maxProperties": 100
+                },
+                "maxItems": 500
+              },
+              "depends_on": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 10000,
+                  "pattern": "\\S"
+                },
+                "maxItems": 500,
+                "uniqueItems": true
+              },
+              "intent": {
+                "type": "string",
+                "enum": [
+                  "discuss",
+                  "want",
+                  "must",
+                  "backup",
+                  "rejected"
+                ]
+              }
+            },
+            "required": [
+              "client_ref",
+              "kind",
+              "payload",
+              "sources",
+              "depends_on"
+            ],
+            "additionalProperties": false,
+            "maxProperties": 100
+          },
+          {
+            "type": "object",
+            "properties": {
+              "client_ref": {
+                "type": "string",
+                "maxLength": 10000,
+                "pattern": "\\S"
+              },
+              "kind": {
+                "const": "budget"
+              },
+              "payload": {
+                "type": "object",
+                "properties": {
+                  "category": {
+                    "type": "string",
+                    "maxLength": 10000
+                  },
+                  "custom_label": {
+                    "type": "string",
+                    "maxLength": 10000
+                  },
+                  "scope": {
+                    "type": "string",
+                    "maxLength": 10000
+                  },
+                  "member_id": {
+                    "type": "string",
+                    "maxLength": 10000
+                  },
+                  "amount": {
+                    "type": "object",
+                    "properties": {
+                      "amount_minor": {
+                        "type": "string",
+                        "maxLength": 10000,
+                        "pattern": "^\\d+$"
+                      },
+                      "currency": {
+                        "type": "string",
+                        "enum": [
+                          "KRW",
+                          "TWD",
+                          "JPY",
+                          "USD",
+                          "EUR"
+                        ]
+                      },
+                      "unit": {
+                        "type": "string",
+                        "enum": [
+                          "person",
+                          "item",
+                          "night",
+                          "person_night",
+                          "group"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "amount_minor",
+                      "currency"
+                    ],
+                    "additionalProperties": false,
+                    "maxProperties": 100
+                  }
+                },
+                "required": [],
+                "additionalProperties": false,
+                "maxProperties": 100
+              },
+              "sources": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "platform": {
+                      "type": "string",
+                      "enum": [
+                        "manual",
+                        "friend",
+                        "map",
+                        "instagram",
+                        "threads",
+                        "facebook",
+                        "youtube",
+                        "tiktok",
+                        "blog",
+                        "official",
+                        "ai",
+                        "file",
+                        "historical_visit"
+                      ]
+                    },
+                    "url": {
+                      "type": "string",
+                      "maxLength": 10000,
+                      "format": "credential-free-https"
+                    },
+                    "title": {
+                      "type": "string",
+                      "maxLength": 10000
+                    },
+                    "provider": {
+                      "type": "string",
+                      "maxLength": 10000
+                    },
+                    "obtained_on": {
+                      "type": "string",
+                      "maxLength": 10000,
+                      "format": "date",
+                      "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                    },
+                    "last_verified_on": {
+                      "type": "string",
+                      "maxLength": 10000,
+                      "format": "date",
+                      "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                    },
+                    "checked_on": {
+                      "type": "string",
+                      "maxLength": 10000,
+                      "format": "date",
+                      "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                    },
+                    "visibility": {
+                      "type": "string",
+                      "enum": [
+                        "public",
+                        "personal",
+                        "group",
+                        "trip"
+                      ]
+                    },
+                    "field": {
+                      "type": "string",
+                      "maxLength": 10000,
+                      "pattern": "\\S"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "estimate",
+                        "verified",
+                        "unconfirmed"
+                      ]
+                    },
+                    "description": {
+                      "type": "string",
+                      "maxLength": 10000
+                    },
+                    "cited_source_refs": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "maxLength": 10000,
+                        "pattern": "\\S"
+                      },
+                      "maxItems": 500
+                    }
+                  },
+                  "required": [
+                    "platform",
+                    "obtained_on",
+                    "visibility",
+                    "field"
+                  ],
+                  "additionalProperties": false,
+                  "maxProperties": 100
+                },
+                "maxItems": 500
+              },
+              "depends_on": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 10000,
+                  "pattern": "\\S"
+                },
+                "maxItems": 500,
+                "uniqueItems": true
+              },
+              "intent": {
+                "type": "string",
+                "enum": [
+                  "discuss",
+                  "want",
+                  "must",
+                  "backup",
+                  "rejected"
+                ]
+              }
+            },
+            "required": [
+              "client_ref",
+              "kind",
+              "payload",
+              "sources",
+              "depends_on"
+            ],
+            "additionalProperties": false,
+            "maxProperties": 100
+          },
+          {
+            "type": "object",
+            "properties": {
+              "client_ref": {
+                "type": "string",
+                "maxLength": 10000,
+                "pattern": "\\S"
+              },
+              "kind": {
+                "const": "settings"
+              },
+              "payload": {
+                "type": "object",
+                "properties": {
+                  "timezone": {
+                    "type": "string",
+                    "maxLength": 10000,
+                    "pattern": "\\S",
+                    "format": "iana-timezone"
+                  },
+                  "currency": {
+                    "type": "string",
+                    "enum": [
+                      "KRW",
+                      "TWD",
+                      "JPY",
+                      "USD",
+                      "EUR"
+                    ]
+                  },
+                  "start_date": {
+                    "type": "string",
+                    "maxLength": 10000,
+                    "format": "date",
+                    "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                  },
+                  "end_date": {
+                    "type": "string",
+                    "maxLength": 10000,
+                    "format": "date",
+                    "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                  }
+                },
+                "required": [],
+                "additionalProperties": false,
+                "maxProperties": 100
+              },
+              "sources": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "platform": {
+                      "type": "string",
+                      "enum": [
+                        "manual",
+                        "friend",
+                        "map",
+                        "instagram",
+                        "threads",
+                        "facebook",
+                        "youtube",
+                        "tiktok",
+                        "blog",
+                        "official",
+                        "ai",
+                        "file",
+                        "historical_visit"
+                      ]
+                    },
+                    "url": {
+                      "type": "string",
+                      "maxLength": 10000,
+                      "format": "credential-free-https"
+                    },
+                    "title": {
+                      "type": "string",
+                      "maxLength": 10000
+                    },
+                    "provider": {
+                      "type": "string",
+                      "maxLength": 10000
+                    },
+                    "obtained_on": {
+                      "type": "string",
+                      "maxLength": 10000,
+                      "format": "date",
+                      "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                    },
+                    "last_verified_on": {
+                      "type": "string",
+                      "maxLength": 10000,
+                      "format": "date",
+                      "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                    },
+                    "checked_on": {
+                      "type": "string",
+                      "maxLength": 10000,
+                      "format": "date",
+                      "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                    },
+                    "visibility": {
+                      "type": "string",
+                      "enum": [
+                        "public",
+                        "personal",
+                        "group",
+                        "trip"
+                      ]
+                    },
+                    "field": {
+                      "type": "string",
+                      "maxLength": 10000,
+                      "pattern": "\\S"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "estimate",
+                        "verified",
+                        "unconfirmed"
+                      ]
+                    },
+                    "description": {
+                      "type": "string",
+                      "maxLength": 10000
+                    },
+                    "cited_source_refs": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "maxLength": 10000,
+                        "pattern": "\\S"
+                      },
+                      "maxItems": 500
+                    }
+                  },
+                  "required": [
+                    "platform",
+                    "obtained_on",
+                    "visibility",
+                    "field"
+                  ],
+                  "additionalProperties": false,
+                  "maxProperties": 100
+                },
+                "maxItems": 500
+              },
+              "depends_on": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 10000,
+                  "pattern": "\\S"
+                },
+                "maxItems": 500,
+                "uniqueItems": true
+              },
+              "intent": {
+                "type": "string",
+                "enum": [
+                  "discuss",
+                  "want",
+                  "must",
+                  "backup",
+                  "rejected"
+                ]
+              }
+            },
+            "required": [
+              "client_ref",
+              "kind",
+              "payload",
+              "sources",
+              "depends_on"
+            ],
+            "additionalProperties": false,
+            "maxProperties": 100
+          }
+        ]
+      },
+      "maxItems": 500,
+      "minItems": 1
+    }
+  },
+  "required": [
+    "schema_version",
+    "request_id",
+    "mode",
+    "target",
+    "items"
+  ],
+  "additionalProperties": false,
+  "maxProperties": 100
+}
