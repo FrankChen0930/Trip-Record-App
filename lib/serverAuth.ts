@@ -1,6 +1,8 @@
+import { authorizeHotfixTrip } from './server/hotfix.ts';
+import { ServerDataError } from './server/errors.ts';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 
-export type AuthResult = { client: SupabaseClient; memberId: string; admin: boolean };
+export type AuthResult = { client: SupabaseClient; memberId: string; admin: boolean; userId?: string };
 export class AccessError extends Error {
   status: number;
   constructor(code: string, status: number) { super(code); this.status = status; }
@@ -19,19 +21,13 @@ export async function requireMember(req: Request, factory: (token: string) => Su
   const { data, error } = await client.from('trip_members').select('id,role').eq('user_id', auth.user.id).limit(2);
   if (error) throw new AccessError('AUTHORIZATION_UNAVAILABLE', 503);
   if (data?.length !== 1) throw new AccessError('MEMBER_REQUIRED', 403);
-  return { client, memberId: data[0].id, admin: data[0].role === 'admin' };
+  return { client, memberId: data[0].id, admin: data[0].role === 'admin', userId: auth.user.id };
 }
 export async function requireTrip(auth: AuthResult, tripId: string) {
-  // Explicit check also protects the app-first rollout while RLS is still disabled.
-  const { data: trip, error } = await auth.client.from('trips').select('id,group_id').eq('id', tripId).maybeSingle();
-  if (error) throw new AccessError('AUTHORIZATION_UNAVAILABLE', 503);
-  if (!trip) throw new AccessError('TRIP_FORBIDDEN', 403);
-  if (!auth.admin) {
-    if (!trip.group_id) throw new AccessError('TRIP_FORBIDDEN', 403);
-    const { data, error: groupError } = await auth.client.from('group_members').select('id')
-      .eq('member_id', auth.memberId).eq('group_id', trip.group_id).limit(1);
-    if (groupError) throw new AccessError('AUTHORIZATION_UNAVAILABLE', 503);
-    if (!data?.length) throw new AccessError('TRIP_FORBIDDEN', 403);
+  try { await authorizeHotfixTrip(auth, tripId); }
+  catch (error) {
+    if (error instanceof ServerDataError) throw new AccessError(error.code, error.status);
+    throw error;
   }
 }
 export function authErrorResponse(error: unknown) {

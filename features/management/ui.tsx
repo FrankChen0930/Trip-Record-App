@@ -13,3 +13,6 @@ export function Confirmation({ message, busy, onClose, onConfirm }: { message: s
   useEffect(() => { const dialog = ref.current!; const previous = document.activeElement as HTMLElement | null; dialog.showModal(); return () => { dialog.close(); previous?.focus(); }; }, []);
   return <dialog ref={ref} className="mgmt-dialog mgmt" aria-labelledby="mgmt-confirm-title" aria-describedby="mgmt-confirm-message" onCancel={e => { e.preventDefault(); if (!busy) onClose(); }}><h2 id="mgmt-confirm-title">確認操作</h2><p id="mgmt-confirm-message">{message}</p><div className="mgmt-actions"><Button variant="secondary" disabled={busy} onClick={onClose}>取消</Button><Button disabled={busy} onClick={onConfirm}>{busy ? '處理中…' : '確認'}</Button></div></dialog>;
 }
+
+// Management components share this UI entry point.
+export { LegacyTriagePanel, StorageUsagePanel, MaintenanceStub, AddExistingMember } from './Operations';

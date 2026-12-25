@@ -72,8 +72,8 @@ before(async()=>{
  await db.query("insert into trips(id,name,group_id,organizer_member_id) values($1,'合成旅程',$2,$3)",[id(200),id(10),id(101)]);
  for(const n of [102,104,106]) await db.query("insert into trip_participants(trip_id,member_id,kind) values($1,$2,'one_off')",[id(200),id(n)]);
  await db.query("insert into trip_itinerary(id,trip_id,day,item_type,location,note,map_url) values($1,$2,1,'activity','合成公園','PRIVATE-NOTE','https://example.test/private')",[id(201),id(200)]);
- await db.query("insert into trip_itinerary(trip_id,item_type,location) values($1,'ticket','PRIVATE-TICKET')",[id(200)]);
- await db.query("insert into trip_expenses(trip_id,item_name,amount) values($1,'合成帳務',1)",[id(200)]);
+ await db.query("insert into trip_itinerary(day,trip_id,item_type,location) values(1,$1,'ticket','PRIVATE-TICKET')",[id(200)]);
+ await db.query("insert into trip_expenses(payer,participants,trip_id,item_name,amount) values('合成付款人',array['合成付款人'],$1,'合成帳務',1)",[id(200)]);
  await db.query("insert into trip_memos(trip_id,member_id,content) values($1,$2,'PRIVATE-MEMO')",[id(200),id(101)]);
 });
 after(async()=>{await db?.close();});
@@ -159,7 +159,7 @@ test('A04 explicit binding retains UUID and expense display references; conflict
  await identity(340,'bound@example.test'); await identity(341,'bound@example.test');
  await db.query("insert into trip_members(id,nickname,email) values($1,'合成未綁定','bound@example.test')",[id(342)]);
  await db.query('insert into group_members(group_id,member_id) values($1,$2)',[id(10),id(342)]);
- await db.query("insert into trip_expenses(id,trip_id,payer,participants) values($1,$2,'合成未綁定',array['合成未綁定'])",[id(343),id(200)]);
+ await db.query("insert into trip_expenses(item_name,amount,id,trip_id,payer,participants) values('合成帳目',0,$1,$2,'合成未綁定',array['合成未綁定'])",[id(343),id(200)]);
  const before=await rows('select * from trip_expenses where id=$1',[id(343)]);
  const i=await invite('group_trip','email_bound',{email:'bound@example.test',binding:342});
  assert.equal((await accept(340,i)).memberId,id(342));
@@ -358,8 +358,8 @@ test('A07 media hotfix reference triggers survive; protected Storage stays close
   for(const n of [1,101,103,105]) await as(n,async()=>{assert.equal((await rows('select * from storage.objects')).length,0);});
  } finally {await db.exec('rollback; reset role');}
  assert.equal((await rows("select tgname from pg_trigger where tgname in ('hotfix_cover_reference','hotfix_photo_reference')")).length,2);
- await as(101,()=>error('insert into trip_photos(trip_id,is_storage,storage_path) values($1,true,$2)',[id(200),`trips/${id(41)}/forged.jpg`],'HOTFIX_PHOTO_PATH_INVALID'));
- const [photo]=await rows('insert into trip_photos(trip_id,day) values($1,1) returning id',[id(200)]);
+ await as(101,()=>error("insert into trip_photos(day,url,trip_id,is_storage,storage_path) values(1,'https://media.example.test/synthetic.jpg',$1,true,$2)",[id(200),`trips/${id(41)}/forged.jpg`],'HOTFIX_PHOTO_PATH_INVALID'));
+ const [photo]=await rows("insert into trip_photos(url,trip_id,day) values('https://media.example.test/synthetic.jpg',$1,1) returning id",[id(200)]);
  await as(108,()=>value('select app_trip_shared_content($1)',[id(200)])).then(x=>assert.deepEqual(x.album,[]));
  await as(101,()=>value("select app_publish_trip_item($1,'album',$2,true)",[id(200),photo.id]));
  await as(108,()=>value('select app_trip_shared_content($1)',[id(200)])).then(x=>assert.deepEqual(x.album,[{id:photo.id,day:1}]));
@@ -410,7 +410,7 @@ test('R6 privileged unbound binding requires explicit Owner confirmation at crea
 });
 test('R6 migration snapshot excludes later joiners and switch revokes historical rights',async()=>{
  await member(420,10);
- const [ticket]=await rows("insert into trip_itinerary(trip_id,item_type,location) values($1,'ticket','合成歷史票券') returning id",[id(40)]);
+ const [ticket]=await rows("insert into trip_itinerary(day,trip_id,item_type,location) values(1,$1,'ticket','合成歷史票券') returning id",[id(40)]);
  await db.query("insert into trip_member_ticket_status(itinerary_id,member_name) values($1,'合成歷史同行者')",[ticket.id]);
  await as(2,async()=>{
   assert.ok((await rows('select * from trip_expenses where trip_id=$1',[id(40)])).length>0);

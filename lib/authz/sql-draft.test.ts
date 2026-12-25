@@ -3,15 +3,28 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { PGlite } from '@electric-sql/pglite';
+import { uuid_ossp } from '@electric-sql/pglite/contrib/uuid_ossp';
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 async function database(beforeDraft?: (db: PGlite) => Promise<void>) {
-  const db = new PGlite();
+  const db = new PGlite({ extensions: { uuid_ossp } });
   try {
-    await db.exec(`create schema auth; create table auth.users(id uuid primary key);
+    await db.exec(`create schema extensions; create extension "uuid-ossp" with schema extensions;
+      create schema auth; create table auth.users(id uuid primary key);
       create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('phase1.test_uid',true),'')::uuid $$;
       create role anon; create role authenticated; create role service_role;
       grant usage on schema auth,public to authenticated; grant execute on function auth.uid() to authenticated;`);
     await db.exec(await readFile(new URL('../../supabase/migrations/20261224000000_baseline_inferred.sql', import.meta.url), 'utf8'));
+    const legacyPolicies = ['trip_expenses','trip_itinerary','trip_member_ticket_status','trip_members','trip_photos','trips'];
+    const draft = await readFile(new URL('../../supabase/drafts/phase1/001_permission_model.sql', import.meta.url), 'utf8');
+    await assert.rejects(db.exec(draft), /phase1_unexpected_policies/);
+    await db.exec('rollback');
+    const policies = await db.query<{ tablename: string; policyname: string; permissive: string; roles: string[]; cmd: string; qual: string; with_check: string }>(
+      "select tablename,policyname,permissive,roles,cmd,qual,with_check from pg_policies where schemaname='public' order by tablename");
+    assert.deepEqual(policies.rows.map(p => p.tablename), legacyPolicies);
+    for (const policy of policies.rows) {
+      assert.deepEqual(policy, { tablename: policy.tablename, policyname: policy.tablename, permissive: 'PERMISSIVE', roles: ['anon'], cmd: 'ALL', qual: 'true', with_check: 'true' });
+      await db.exec('drop policy "' + policy.policyname + '" on public."' + policy.tablename + '"');
+    }
     await beforeDraft?.(db);
     await db.exec(await readFile(new URL('../../supabase/drafts/phase1/001_permission_model.sql', import.meta.url), 'utf8'));
     await db.exec(`insert into auth.users(id) values ('${id(1)}'),('${id(2)}'),('${id(3)}'),('${id(4)}');
@@ -27,8 +40,8 @@ async function database(beforeDraft?: (db: PGlite) => Promise<void>) {
       insert into public.trip_participants(trip_id,member_id,kind) values ('${id(30)}','${id(11)}','group_member'),('${id(31)}','${id(11)}','group_member'),('${id(32)}','${id(11)}','group_member');
       commit;
       insert into public.trip_shared_content(trip_id) values ('${id(30)}'),('${id(31)}'),('${id(32)}');
-      insert into public.trip_itinerary(trip_id,location,note) values ('${id(30)}','示範景點','private synthetic note');
-      insert into public.trip_expenses(trip_id,payer,amount) values ('${id(30)}','Alice',0);
+      insert into public.trip_itinerary(day,trip_id,location,note) values (1,'${id(30)}','示範景點','private synthetic note');
+      insert into public.trip_expenses(item_name,participants,trip_id,payer,amount) values ('合成帳目',array['Alice'],'${id(30)}','Alice',0);
       insert into public.wish_places(title) values ('示範未歸屬收藏');
       insert into public.invitations(id,group_id,trip_id,target,mode,max_uses,token_hash,expires_at,created_by_member_id) values
       ('${id(40)}','${id(20)}','${id(30)}','group_trip','quick',1,repeat('a',64),'2027-01-17T00:00:00Z','${id(13)}');
@@ -122,7 +135,7 @@ test('A05 A07 SQL private documents and legacy permissive policies cannot widen 
       create policy legacy_permissive_expenses on public.trip_expenses for select to authenticated using(true);
       insert into public.private_documents(id,trip_id,owner_member_id,object_key) values ('${id(60)}','${id(30)}','${id(11)}','demo/private-document');
       insert into public.private_document_grants(document_id,member_id) values ('${id(60)}','${id(12)}');
-      insert into public.trip_photos(trip_id,media_class,url) values ('${id(30)}','unclassified','demo-unclassified'),('${id(30)}','album','demo-album');`);
+      insert into public.trip_photos(day,trip_id,media_class,url) values (1,'${id(30)}','unclassified','demo-unclassified'),(1,'${id(30)}','album','demo-album');`);
     await login(db, 2);
     assert.equal(await count(db, 'trips'), 0); assert.equal(await count(db, 'trip_expenses'), 0);
     assert.equal(await count(db, 'private_documents'), 0); assert.equal(await count(db, 'trip_photos'), 1);

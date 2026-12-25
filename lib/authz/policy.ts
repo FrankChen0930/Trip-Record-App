@@ -16,7 +16,7 @@ function maintenance(c: AuthzContext, action: TripAction): Decision | undefined 
   const s = c.maintenance;
   if (!s || c.channel === 'mcp' || !owner(c) || s.ownerAccountId !== c.account?.id || !s.reason.trim() || s.endedAt || s.target.type !== 'trip' || s.target.id !== c.trip.id || !s.scope.includes(action)) return;
   const t = Date.parse(c.now), start = Date.parse(s.createdAt), reauth = Date.parse(s.reauthenticatedAt), end = Date.parse(s.expiresAt);
-  if (![t, start, reauth, end].every(Number.isFinite) || t < start || reauth > start || reauth < start - 5 * 60_000 || end <= t || end <= start) return;
+  if (![t, start, reauth, end].every(Number.isFinite) || t < start || reauth > start || reauth < start - 5 * 60_000 || end <= t || end <= start || end > start + 30 * 60_000) return;
   if (readActions.includes(action)) return { ...yes('maintenance_read'), auditRequired: true };
   if (!s.readOnly && s.writeGrants.includes(action) && lifecycleAllows(c.trip, c.now, action)) return { ...yes('maintenance_write'), auditRequired: true };
 }
@@ -142,7 +142,7 @@ export function createMaintenanceSession(c: AuthzContext, input: { id: string; r
   const authority = canCreateGroup(c);
   if (!authority.allow) return { ok: false, reason: authority.reason };
   const now = Date.parse(c.now), reauth = Date.parse(input.reauthenticatedAt), end = Date.parse(input.expiresAt);
-  if (!input.id.trim() || !input.reason.trim() || !input.scope.length || ![now, reauth, end].every(Number.isFinite) || end <= now || reauth > now || reauth < now - 5 * 60_000) return { ok: false, reason: 'invalid_session' };
+  if (!input.id.trim() || !input.reason.trim() || !input.scope.length || ![now, reauth, end].every(Number.isFinite) || end <= now || end > now + 30 * 60_000 || reauth > now || reauth < now - 5 * 60_000) return { ok: false, reason: 'invalid_session' };
   const writeGrants = input.writeGrants ?? [], readOnly = input.readOnly ?? true;
   if (writeGrants.some(action => !input.scope.includes(action) || readActions.includes(action)) || (readOnly && writeGrants.length)) return { ok: false, reason: 'invalid_session' };
   return { ok: true, session: { id: input.id, ownerAccountId: c.account!.id, reason: input.reason.trim(), target: { type: 'trip', id: c.trip.id }, scope: [...input.scope], readOnly, writeGrants: [...writeGrants], reauthenticatedAt: input.reauthenticatedAt, createdAt: c.now, expiresAt: input.expiresAt } };

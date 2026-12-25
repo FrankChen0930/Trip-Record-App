@@ -209,3 +209,9 @@ DB PASS 不涵蓋 Auth users／identities、完整 Supabase services、外部依
 逐欄差異尚待 owner 的唯讀 information_schema listing；不能根據額外欄位數推測欄名或用途，也不能將 inferred migration 升格為 VERIFIED production baseline。
 
 最新狀態取代 §5 real drill blocked、§6.1 重跑要求與 §7.1 尚未完成：DB backup／isolated restore gate 已 PASS，無須因舊 pending 紀錄重跑。§5 schema 核對及 §7.2 仍 OPEN；八個 DIFF 表與 hotfix dependency matrix 見 [Hotfix acceptance](../../hotfix/HOTFIX_1_0_ACCEPTANCE.md)。Phase 1 後續整合、部署及真實 smoke 尚未完成。
+
+## 2026-12-25 continued implementation（wt/phase1-c）
+
+狀態：**IMPLEMENTED / LOCALLY TESTED**。新增共用 server context／Repository／嚴格 authorization service、hotfix 相容委派、既有成員普通入群 RPC、歷史待整理指派／復原、用量統計與 Owner maintenance 草稿／UI stub。所有 production 未核對欄位、缺 lifecycle／作者資料、MCP grant／人類再驗證與 UI 瀏覽器驗收仍明示待辦；不宣稱 Phase 1 完成或上線安全。新增草稿未套 production，Data API 關閉與 hotfix-first 基線不變。
+
+本批交接與檢查見 [CONTINUED_IMPLEMENTATION](CONTINUED_IMPLEMENTATION.md)，API 契約與限制見 [SERVER_DATA_LAYER](SERVER_DATA_LAYER.md)。先前測試數字僅屬歷史紀錄，不涵蓋本批變更。未提交／推送／合併，未執行 build/e2e。

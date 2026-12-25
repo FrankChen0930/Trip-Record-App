@@ -186,3 +186,9 @@ tests/e2e/phase1-rpc.ts
 Focused commands 均為 `LD_LIBRARY_PATH=/home/frank/.local/share/trip-record-pwlibs/root/usr/lib/x86_64-linux-gnu npm run test:e2e -- --project=mobile-pixel tests/e2e/plan.spec.ts`；後兩次另加 `FONTCONFIG_FILE=/tmp/trip-record-c4-fonts.conf`。其中一次字型重現啟動先被既有 isolation lock 拒絕（exit 1，未執行案例）；透過既有 `removeIdleWorkspace` 清理本 checkout 的兩個 bounded E2E snapshots 後繼續，沒有繞過 guard。正式完整 suite 前也只清理這兩個 idle snapshots。`/mnt/d` 本輪可用約 76 GiB，超過 50 GiB reserve。
 
 本輪修改僅 `app/trip/[id]/plan/page.tsx`、`features/management/TripSettings.tsx`、`tests/e2e/phase1-management.spec.ts` 與本文件。未安裝依賴、未連線正式或其他外部服務、未讀取真實 dotenv、未改 SQL／受保護 user files，無 commit／push／merge。Rollback 可僅還原本輪 plan 的兩處 responsive class 及 settings 的 active 條件；不必移除既有 C4 功能或測試。既有管理資料合約與正式整合 open items 仍未驗證。
+
+## Continued implementation（2026-12-25；取代上方 legacy／usage placeholder 狀態）
+
+**IMPLEMENTED / LOCALLY TESTED（合成 unit／PGlite；新增 UI 未做瀏覽器驗收）**：既有可見成員加入朋友圈、Owner／admin 最小待整理清單、受控指派與 Owner 衝突檢查復原、Owner 照片筆數與未知容量卡片已接 typed RPC。只授普通成員；私人旅程不因指派開放；收藏歸屬無來源群組，採 Owner-only 指派。用量門檻為本頁預覽，沒有配額限制或持久化設定。維護模式為 Owner-only 準備 UI stub，醒目顯示尚未啟用；未接再驗證與人類通道前沒有額外權限。
+
+新增 RPC／schema 均 DRAFT，需 005–009 草稿；沿用 membership feature flag、session boundary、components/ui、三主題與 BottomTabs。未執行 build/e2e，舊瀏覽器驗收結果不涵蓋本批畫面。介面及限制見 [SERVER_DATA_LAYER](SERVER_DATA_LAYER.md)，本批精確檢查與完整檔案清單見 [CONTINUED_IMPLEMENTATION](CONTINUED_IMPLEMENTATION.md)。
