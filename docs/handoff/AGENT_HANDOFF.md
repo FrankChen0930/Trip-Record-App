@@ -1,8 +1,14 @@
 # Agent handoff
 
-日期：2026-12-24。新 session 先恢復事實與邊界，勿從舊 roadmap 推斷未做或已做。
+日期：2026-12-25。新 session 先恢復事實與邊界，勿從舊 roadmap 推斷未做或已做。
 
-2026-12-25 晨間狀態指標：先讀 [Overnight report](../reports/OVERNIGHT_DEVELOPMENT_REPORT_20261225.md)、[AI handoff](../reports/OVERNIGHT_AI_HANDOFF_20261225.md)、[Owner actions](../reports/OWNER_ACTIONS_20261225.md)。目前 integration `feat/korea-upgrade-phase-1 @ 779ad84`、hotfix code `rc7 @ 9b5789c`／docs HEAD `0925902`；下方 Phase 0 branch／未授權 Phase 1／備份未執行等為舊快照，依新報告與最新 dated addendum 恢復。main 未動、Data API OFF、SQL 未套用，沒有真服務整合／實機驗收；僅執行 coordinator 已授權範圍。
+2026-12-25 下午最新狀態：先讀 [獨立 AI handoff](../reports/AI_HANDOFF_UPDATED.md)、[Owner 下一步](../reports/OWNER_NEXT_ACTIONS.md)、[Hotfix readiness](../reports/HOTFIX_RELEASE_READINESS_UPDATED.md)、[Schema reconciliation](../reports/SCHEMA_RECONCILIATION_REPORT_20261225.md)、[Phase 1 implementation](../reports/PHASE_1_IMPLEMENTATION_REPORT_20261225.md)、[AI import implementation](../reports/AI_IMPORT_IMPLEMENTATION_REPORT_20261225.md)、[測試與資源](../reports/TEST_AND_RESOURCE_STATUS_20261225.md)。晨間報告保留歷史，不能覆蓋下午 facts。
+
+integration `feat/korea-upgrade-phase-1 @ fb1af82`＋本輪未提交工作；hotfix `hotfix/1.0-security @ 0925902`＋未提交 RC8 diff，rc7 tag `9b5789c` 不變，沒有 rc8 tag。main／origin/main `c3c6686` 未動。已完成 P0-1 八表 reconciliation（81 欄／18 constraints／10 indexes）、P0-2、六 policies inventory、reconcile v2（543/543）；原始 metadata 只在 owner 私有位置。五表仍僅 fingerprint；新 Phase 欄位及 UUID default schema/ACL 不可推測已正式核實。
+
+IMPLEMENTED / LOCALLY TESTED：RC8、Phase 1 server layer／Owner-only triage、ImportService MOCK 與 staging tooling。真服務 INTEGRATION TESTED／產品 PRODUCTION VERIFIED 尚未成立；正式唯讀 facts 為 Owner 回報。Data API OFF、Storage lockdown、R2 public delivery OFF，SQL 未正式套用，維持 BLOCKED／NO-GO；urgent Realtime drop 尚待 Owner。hotfix 候選固定 SHA／tag 後才做真 staging，不能以 integration SHA 替代。匯入今天只可離線 validator／MOCK，真 authorizer／DB adapter 尚未接。
+
+本次文件任務不執行 build／e2e／產品測試、不連網、不讀真實環境檔／憑證、不修改程式／測試、不動未追蹤 user tooling。只允許指定報告與入口連結；後續任務以 coordinator 當次授權為準。
 
 ## 恢復順序
 
@@ -14,7 +20,7 @@
 
 ## Git 與 writer
 
-預期 branch：`feat/korea-upgrade-phase-0`（local only）；baseline tag：`baseline/pre-korea-upgrade-20261224` → `c3c6686`，tag 未 push。main／origin/main／production／last stable 在 facts 檢查時同為 c3c6686，dev HEAD 已有 Phase 0 基礎變更，勿將 dev HEAD 與 production 混為一談。
+目前 branch／候選以上方下午狀態為準；Phase 0 的分支與 baseline tag 為歷史，main／正式基準仍是 `c3c6686`。dev HEAD、未提交 diff、tag 與部署來源必須分別辨識，不能混同。
 
 一個 checkout 只准一位 writer；需要並行寫入時用獨立 worktrees。AGENTS／CLAUDE 等仍是未追蹤 user files，是否公開提交待決定。文件更新不提供 commit／push 授權。
 
@@ -30,10 +36,10 @@ codex exec --sandbox workspace-write "Read AGENTS.md and STATUS.md. <scoped task
 
 先 discover live `ruflo` tools／CLI；namespace **trip-record**，keys：`audit-2026-12-24-plan`、`audit-2026-12-24-result`、`phase-0-status`。只儲存已驗證、無 secrets／個資的摘要；memory 仍須與現有檔案核對，不因 key 存在宣稱讀過或更新過。
 
-- Repo 外 audit 與背景：[Audit](/home/frank/projects/travel-record-project/audit-2026-12-24/TRIP_RECORD_PROJECT_AUDIT.md)、[AI handoff](/home/frank/projects/travel-record-project/audit-2026-12-24/TRIP_RECORD_AI_HANDOFF.md)，evidence 在同目錄 `evidence/`。
-- Phase 0 報告：`docs/phases/phase-0/`（completion report、acceptance、AI handoff、human actions）。原始檢查輸出在 repo 外：`/home/frank/trip-record-backups/phase0-checks/`。
-- Repo 報告：[Infrastructure](../dev/PHASE0_REPORT.md)、[Browser](../testing/BASELINE_RESULTS.md)、[MCP research](../research/MCP_FEASIBILITY_2026-12-24.md)。MCP 為研究轉錄，不代表 Accepted design。
-- 私人備份：`/home/frank/trip-record-backups`，repo 外、mode 700。Git bundle 已驗還原；DB／R2／Storage 未執行。不能讀取其敏感內容來補公開文件。
+- Repo 外 audit、AI handoff、原始 evidence 與私人備份僅稱 owner 私有位置，不在公開文件記私人目錄或內容。
+- Phase 0 歷史報告：`docs/phases/phase-0/`；目前產品成果與 gates 以上方下午報告為準。
+- Repo 報告：[Infrastructure](../dev/PHASE0_REPORT.md)、[Browser](../testing/BASELINE_RESULTS.md)、[MCP research](../research/MCP_FEASIBILITY_2026-12-24.md)。研究不等於已接通服務。
+- 真備份 reconcile v2 已完成；離線索引／物件相符不代表完整 Auth／Storage 服務 restore 或 543 照片真顯示已驗收；不要讀私人資料補公開報告。
 
 ## 硬性禁止與停止條件
 
@@ -44,4 +50,4 @@ codex exec --sandbox workspace-write "Read AGENTS.md and STATUS.md. <scoped task
 - 不建立無上限 logs／screenshots／traces／backups；設定 max-bytes、保留與清理範圍。WSL vhdx 在 Windows **D:**，若 D: free **< 50 GB，停止大量寫入**；工具採 50 GiB reserve，Phase 0 budget 10 GB。歷史 79.1 GB 不是當前可用額度，必須重新量測。
 - Docker 缺失、credentials 不可用、quota／磁碟不明時記 Blocked，不繞過 guard、不放寬 TLS、不將 loopback port 轉送 production。保留 Windows backup 與使用者工作。
 
-目前尚無 Phase 1 執行授權。接手時先回報 Phase 0 Partial、阻礙與下一個已授權的具體任務。
+Phase 1／ImportService 本輪既有成果已獲授權並留未提交；這不擴大到後續產品改動或正式操作。接手依最新報告與當次 scoped task 續行，不回到已過期的「Phase 1 未開始」假設。

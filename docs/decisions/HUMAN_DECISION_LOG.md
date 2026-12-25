@@ -66,3 +66,7 @@
 ## 2026-12-25 — coordinator 核准 Phase 1 batch A
 
 來源：本次 implementation-worker 指派與 [正式規格](../spec/Trip_Record_Phase_1_2_Spec.md) §1.1–1.3、§7.1–7.2。核准本機 `supabase/phase1/` additive SQL／rollback、membership／invitation typed API 與合成測試，不含 UI、production SQL、遠端連線或 Git 提交。平台 Owner 獨立旗標，舊 admin 不升級；group admin 僅 Owner 任命；既有旅程 legacy_group_edit、新旅程 group_shared＋同行共編；不能把整個群組當歷史同行；Owner 平常沒有旅程 bypass。未分離資料採較窄權限，原產品行為不重訂。Owner 標記、6 趟舊主辦人與同行回填屬待確認事實；完整選擇與限制見 [batch A](../phases/phase-1/MEMBERSHIP_INVITATIONS.md)。
+
+## 2026-12-25 — Phase 3 shared ImportService 的本機授權範圍
+
+來源：本次使用者明確指派；沿用正式規格 §6.1 六決策、§6.2 來源、§6.3 權限／模式與 §6.4 共用契約，不改已定產品行為。核准本機服務／MOCK UI（新旗標預設 off）、DRAFT SQL、合成測試與文件；禁止正式環境、真實環境檔、遠端服務及 commit／push／merge／build。另一 worktree 的 server／authz／management／phase1 檔案保持唯讀。DRAFT SQL 本人 memo subset／補空拒絕是現有 schema 與 RLS 的實作限制，並非改成新的產品決策；缺口與結果見 [ImportService](../ai-import/IMPORT_SERVICE.md)。

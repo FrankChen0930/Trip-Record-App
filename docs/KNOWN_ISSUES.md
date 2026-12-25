@@ -66,3 +66,7 @@ P1-8 的 R2 公開存取已停用，但照片顯示須等 hotfix signed URLs 部
 ## 2026-12-25 — batch A 的已知整合缺口
 
 本機 membership／invitation DB 與 typed RPC 層已實作，詳見 [batch A](phases/phase-1/MEMBERSHIP_INVITATIONS.md)。這不等於 A07／A11 全部完成：既有 schema 未分離支出作者、私人票券本人、共用 memo、日記作者與照片上傳者，新旅程對應寫入或讀取暫採拒絕；媒體的 `phase1_media_pending` fence 維持 protected Storage 封鎖，須媒體批次先移除舊全站 admin bypass 並接上文件／同行授權後再 review。摘要封面 null、一般相簿僅索引；Google 顯示名稱／avatar、到期申請狀態持久化、原 UI／cache／Realtime 接線仍待處理。PGlite 的排隊競爭不是獨立 PostgreSQL session 的並行證據。正式 Owner、6 趟 organizer／participants、帳務文字固定 ID 與逐欄 catalog 仍需 Owner 核對，不得直接套用本機 inferred SQL。
+
+## 2026-12-25 — Phase 3 import integration gaps
+
+共用服務與 MOCK UI 本機交付見 [ImportService](ai-import/IMPORT_SERVICE.md)。正式 verified-session authorizer／DB adapter 尚未接通；`NEXT_PUBLIC_FEATURE_AI_IMPORT` 預設 off，開啟仍只用可見標示的 volatile MOCK。DRAFT SQL 僅支援 phase-1 RLS 下的本人 memo 新增；production trips／members 等 DIFF、共享 memo、其餘 kinds／版本／引用、人工清空／鎖定 metadata、receipt API exposure 邊界待處理，SQL fill 明確拒絕。本機 PGlite／MOCK 通過不等於真服務授權／交易／復原驗證。Data API 維持 owner-disabled；本批不授權開啟、套用 SQL 或部署。

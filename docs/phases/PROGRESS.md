@@ -48,3 +48,9 @@ Docker 安裝方式、PostgreSQL client、專用 backup credentials、使用者�
 已依 coordinator 核准範圍新增 hotfix 上層的 additive SQL、保留資料 rollback、typed RPC API 與合成 DB／API 測試；實際結果、規格對照與完成限制見 [batch A 報告](phase-1/MEMBERSHIP_INVITATIONS.md)。舊 admin 不升 Owner；新同行不由群組回填；既有 legacy_group_edit 保留過渡共編。新旅程以限欄 RPC 分享，資料分離不足處採較窄權限，Storage 保持封鎖待媒體批次。Owner 標記、6 趟舊旅程主辦／同行確認、逐欄正式 schema、真正多 session 競爭、UI／媒體／Realtime 等仍未完成，整體 Phase 1 維持 Partial。未讀真實環境檔、未連正式服務、未執行正式 SQL、未 commit／push。
 
 Batch A 最終本機驗證：typecheck／指定 ESLint exit 0；unit 46/46、DB 59/59（本批 18）、scripts 69/69。scripts 在受限沙箱原有子程序遇 EPERM、4 fail，原測試於較寬鬆環境重跑全部通過。E2E 唯一一次 134 passed／4 既有 skipped／0 unexpected，清理 exit 0。完整命令與限制保存在上述 batch A 報告。
+
+## 2026-12-25 — Phase 3 shared import（本機批次）
+
+使用者已指派共用 ImportService、旗標預設 off 的 AI JSON MOCK UI、DRAFT 交易 SQL 與合成測試；實作／逐項驗收／完整命令與限制見 [ImportService completion report](../ai-import/IMPORT_SERVICE.md)。**IMPLEMENTED / LOCALLY TESTED；NOT integration tested，整體 Partial**。正式 session authorizer／DB repository 尚未接通；SQL 只驗證本人 memo 新增 subset，其他 kinds 與全部 fill 仍受 schema／field-state 缺口阻擋。不代表 Phase 3 可上線，沒有遠端、SQL 套用、commit／push／merge／deploy。
+
+本批實際驗證：typecheck exit 0；指定 ESLint 0 errors／1 既有 warning；unit 58/58 files，最後 import-contract＋service 定向 49/49；DB 87/87（本批 6）；scripts 114/114。唯一 E2E 57 passed／2 既有 mobile-only skipped／0 failed，含新手機匯入與 flag-off；cleanup exit 0。scripts 最初受限沙箱失敗，較寬鬆本機重跑通過，未改弱測試。
