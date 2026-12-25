@@ -1,5 +1,8 @@
 'use client';
-import { DETAILED_TRANSPORT } from '@/lib/featureFlags';
+import { LODGING_ALLOCATION, DETAILED_TRANSPORT } from '@/lib/featureFlags';
+import { RoomFields, type RoomDraft } from './RoomFields';
+import { validateRooms } from './lodging';
+import { saveLodging } from './lodgingApi';
 import { TransportForm } from './TransportForm';
 import { useConfirm } from '@/components/ConfirmDialog';
 import { confirmInSession } from '@/features/auth/sessionBoundary';
@@ -25,6 +28,7 @@ export function TravelForm({kind,tripId,initial,memberIds,onSaved,onClose}:{kind
  const {confirm}=useConfirm();
  const [committed,setCommitted]=useState<Booking|undefined>(initial);
 
+ const [rooms,setRooms]=useState<RoomDraft[]>(()=>((initial as Stay|undefined)?.rooms??[]).map(r=>({name:r.name,room_type:r.room_type,amount:decimalPrice(r.price_minor,(initial as Stay).currency),member_ids:r.member_ids})));
  const initialValue=(name:string)=>initial && name in initial ? String((initial as unknown as Record<string,unknown>)[name]??'') : '';
  const save=useTravelSave(async (form:FormData,operation)=>{
    const str=(key:string)=>String(form.get(key)??'').trim();
@@ -48,7 +52,12 @@ export function TravelForm({kind,tripId,initial,memberIds,onSaved,onClose}:{kind
      const cancel=str('free_cancel_until');
      if(cancel && (!/(?:Z|[+-]\d{2}:\d{2})$/.test(cancel)||!Number.isFinite(Date.parse(cancel)))) throw new Error('取消期限須包含日期與時區，例如 2027-01-15T18:00:00+09:00');
      const input={...base,name:str('name'),address:nullable('address'),map_url:nullable('map_url'),check_in_local:checkIn,check_out_local:checkOut,tz,breakfast:form.has('breakfast'),notes:nullable('notes'),free_cancel_until:cancel||null,total_price_minor:price!.price_minor,currency:price!.currency};
-     row=await travelApi.saveBooking('stay',input,form.getAll('member').map(String),committed?.id??null,committed?.version??null,operation);
+     const memberIds=form.getAll('member').map(String);
+     if(LODGING_ALLOCATION){
+       const allocation=rooms.map(r=>({...r,price_minor:bookingPrice(r.amount,str('currency')).price_minor??-1})).map(({name,room_type,price_minor,member_ids})=>({name,room_type,price_minor,member_ids}));
+       validateRooms(allocation,memberIds,input.total_price_minor,input.currency);
+       row=await saveLodging(input,memberIds,allocation,committed?.id??null,committed?.version??null,operation);
+     }else row=await travelApi.saveBooking('stay',input,memberIds,committed?.id??null,committed?.version??null,operation);
    } else if(kind==='transport') {
      const depTz=str('dep_tz'),arrTz=str('arr_tz');
      const dep=time('dep_local',depTz),arr=time('arr_local',arrTz);
@@ -108,6 +117,7 @@ export function TravelForm({kind,tripId,initial,memberIds,onSaved,onClose}:{kind
    {kind!=='transport'&&<fieldset className="space-y-2"><legend>適用成員（可新增、移除或更換）</legend>
      {membersError?<p role="alert">成員載入失敗</p>:membersLoading?<p role="status">載入成員中…</p>:members.map(m=><label className="block" key={m.id}><input type="checkbox" name="member" value={m.id} defaultChecked={memberIds.includes(m.id)||(!initial&&m.id===myId)}/> {m.nickname}</label>)}
    </fieldset>}
+   {kind==='stay'&&LODGING_ALLOCATION&&<RoomFields rooms={rooms} onChange={setRooms} members={members}/>}
    <div className="rounded-xl p-3 bg-[var(--color-surface-muted)]"><h4 className="font-bold">僅自己可見</h4><p className="text-sm">儲存後點「私人資料」填寫訂位碼、座位與票券網址。</p></div>
    {save.isError&&<p role="alert">{save.error.message}</p>}
    <div className="flex gap-3"><Button type="submit" disabled={save.isPending||!!membersError||membersLoading}>儲存{kindLabels[kind]}</Button><Button type="button" variant="ghost" onClick={onClose}>取消</Button></div>

@@ -1,3 +1,4 @@
+import {lodgingRpc} from './lodging-rpc';
 import {transportRpc} from './transport-rpc';
 import {preferencesRpc} from './preferences-rpc';
 import { recycleRpc } from './recycle-rpc.ts';
@@ -169,6 +170,8 @@ export async function installMockBackend({ page, context, baseURL, member = 22, 
       if (url.pathname.startsWith('/rest/v1/rpc/')) {
         const rpcName = url.pathname.split('/').at(-1)!;
         const travelArgs=req.postDataJSON()??{};
+        const lodgingResult=lodgingRpc(rpcName,travelArgs,tables,me,canTrip,()=>id(next++));
+        if(lodgingResult){if(lodgingResult.error)await json({message:lodgingResult.error,code:lodgingResult.code??'42501'},400);else await json(lodgingResult.data);return;}
         const transportResult=transportRpc(rpcName,travelArgs,tables,me,canTrip,()=>id(next++));
         if(transportResult){if(transportResult.error)await json({message:transportResult.error,code:transportResult.code??'42501'},400);else await json(transportResult.data);return;}
         const preferenceResult=preferencesRpc(rpcName,travelArgs,tables,me,canTrip);
