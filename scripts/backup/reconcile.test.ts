@@ -118,3 +118,42 @@ test('dry-run preflight checks real synthetic inputs, permissions and capacity w
   await assert.rejects(preflight({...args,'db-snapshot-time':undefined},checks));
   await chmod(path,0o644);await assert.rejects(preflight(args,checks));
 }));
+
+test('reconcile failures expose stable safe identifiers and preserve numeric exit codes',async()=>scratch(async root=> {
+  const {errorResult,BackupError}=await import('./common.mjs');
+  const {checkDumpChecksum}=await import('./dump-inspect.mjs');
+  const {options}=await import('./reconcile.mjs');
+  const target=join(root,'reports');await mkdir(target,{mode:0o700});
+  const check=async(action:()=>Promise<unknown>,code:string,exit:number)=> {
+    await assert.rejects(action,error=> {
+      const result=errorResult(error);
+      const json=JSON.stringify({state:'error',exit_code:result.exitCode,code:result.code,hint:result.hint});
+      assert.equal(result.code,code);assert.equal(result.exitCode,exit);assert.ok(result.hint.length>0);
+      for(const privateValue of [root,key,'demo-row','private-secret']) assert.ok(!json.includes(privateValue),json);
+      return true;
+    });
+  };
+  await check(async()=>options(['--private-secret']), 'CONFIG_INVALID',28);
+  await check(()=>writeDetailedReport(root,target,'reconcile-../private-secret.json',{}),'INVALID_REPORT_NAME',28);
+  await writeDetailedReport(root,target,'reconcile-r2.json',{});
+  await check(()=>writeDetailedReport(root,target,'reconcile-r2.json',{}),'REPORT_EXISTS',28);
+  await chmod(target,0o755);
+  await check(()=>writeDetailedReport(root,target,'reconcile-photos.json',{}),'TARGET_NOT_PRIVATE',23);
+  await chmod(target,0o500);
+  await check(()=>writeDetailedReport(root,target,'reconcile-photos.json',{}),'TARGET_PERMISSION',22);
+  await chmod(target,0o700);
+  await check(()=>writeDetailedReport(root,root,'reconcile-photos.json',{}),'TARGET_PERMISSION',28);
+  const {symlink}=await import('node:fs/promises');await symlink(target,join(root,'linked'));
+  await check(()=>writeDetailedReport(root,join(root,'linked'),'reconcile-photos.json',{}),'TARGET_PERMISSION',22);
+  await check(()=>readInventory(join(root,'private-secret')),'MANIFEST_MISSING',28);
+  await writeFile(join(target,'SHA256SUMS'),'synthetic checksum',{mode:0o600});
+  await check(()=>checkDumpChecksum(target),'DUMP_MISSING',21);
+  for(const [category,code,exit] of [
+    ['DECRYPTION_FAILED','DECRYPT_FAILED',25],['INSUFFICIENT_DISK_SPACE','INSUFFICIENT_SPACE',26],
+    ['CHECKSUM_MISMATCH','CHECKSUM_MISMATCH',24],['TTY_REQUIRED','TTY_REQUIRED',27],
+    ['CONFIG_INVALID','CONFIG_INVALID',28],['UNEXPECTED_ERROR','UNEXPECTED_ERROR',70],
+  ] as const) await check(async()=>{throw new BackupError(root+key+'private-secret',category);},code,exit);
+  for(const [code,expected,exit] of [['EACCES','TARGET_PERMISSION',22],['EPERM','TARGET_PERMISSION',22],['ENOSPC','INSUFFICIENT_SPACE',26]] as const)
+    await check(async()=>{throw Object.assign(new Error(root+key),{code});},expected,exit);
+  await check(async()=>{throw new Error(root+key);},'UNEXPECTED_ERROR',70);
+}));

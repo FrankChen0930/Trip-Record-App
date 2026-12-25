@@ -1,9 +1,10 @@
 import { createInterface } from 'node:readline';
+import { parseArgs } from 'node:util';
 import { readFile, lstat, realpath, access } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import { join, resolve, dirname, relative, isAbsolute } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { cli, refuse, writeJson, readJson, assertPrivate, guardedReserve, errorResult, requireTool } from './common.mjs';
+import { r2Bucket, refuse, writeJson, readJson, assertPrivate, guardedReserve, errorResult, requireTool } from './common.mjs';
 import { parseCopy, checkDumpChecksum } from './dump-inspect.mjs';
 import { inventory, validateInventory } from './objects.mjs';
 import { thumbKeyFor, isVideoPath, isSafePhotoKey } from '../../features/photos/lib/keys.ts';
@@ -134,8 +135,9 @@ export function reconcile(rows, objects, {kind='r2',origin,storageManifest,detai
 }
 
 export async function readInventory(input,{provider='r2',bucket,snapshot}={}) {
-  if(!input) refuse('Inventory input required');
-  const s=await lstat(input);
+  if(!input) refuse('Inventory input required','CONFIG_INVALID','MANIFEST_MISSING');
+  let s;
+  try {s=await lstat(input);} catch(e) {if(e.code==='ENOENT') refuse('Inventory input missing','CONFIG_INVALID','MANIFEST_MISSING');throw e;}
   let manifest,time,timeSource,bucketVerification='manifest';
   if(s.isDirectory()) {
     await assertPrivate(input,{directory:true});
@@ -168,32 +170,56 @@ export async function readInventory(input,{provider='r2',bucket,snapshot}={}) {
   snapshotTime(time);
   return {...manifest,snapshotTime:time,timeSource,bucketVerification};
 }
-async function reportTarget(root,target,name) {
-  if(!/^reconcile-[a-z]+\.json$/.test(name??'')) refuse('Private report basename required');
+export function validateReportName(name) {
+  if(typeof name!=='string' || name.length>64 || !/^reconcile-[a-z0-9]+(?:-[a-z0-9]+)*\.json$/.test(name))
+    refuse('Private report basename required','CONFIG_INVALID','INVALID_REPORT_NAME');
+  return name;
+}
+export async function reportTarget(root,target,name) {
+  validateReportName(name);
+  if(!target) refuse('Report target required','CONFIG_INVALID','TARGET_PERMISSION');
   const base=await realpath(root),dest=resolve(target);
   const rel=relative(base,dest);
-  if(!rel || rel==='..' || rel.startsWith('../') || isAbsolute(rel)) refuse('Report must be inside private BACKUP_ROOT subdirectory');
+  if(!rel || rel==='..' || rel.startsWith('../') || isAbsolute(rel)) refuse('Report must be inside private BACKUP_ROOT subdirectory','CONFIG_INVALID','TARGET_PERMISSION');
   let current=base;
   await assertPrivate(base,{directory:true});
   for(const part of rel.split('/')) {current=join(current,part);await assertPrivate(current,{directory:true});}
   await access(dest,constants.W_OK);
-  try {await lstat(join(dest,name));refuse('Report already exists');} catch(e) {if(e.code!=='ENOENT') throw e;}
+  try {await lstat(join(dest,name));refuse('Report already exists','CONFIG_INVALID','REPORT_EXISTS');} catch(e) {if(e.code!=='ENOENT') throw e;}
   return join(dest,name);
 }
 export async function writeDetailedReport(root,target,name,details) {
   await writeJson(await reportTarget(root,target,name),details);
 }
-export function options() {
-  return cli({manifest:{type:'string'},'storage-manifest':{type:'string'},'storage-bucket':{type:'string'},
+export function options(argv) {
+  return parseArgs({args:argv??process.argv.slice(2),strict:true,allowPositionals:false,options:{
+    target:{type:'string'},'dry-run':{type:'boolean',default:false},manifest:{type:'string'},'storage-manifest':{type:'string'},'storage-bucket':{type:'string'},
     'storage-snapshot-time':{type:'string'},kind:{type:'string',default:'r2'},report:{type:'string'},
     'backup-root':{type:'string'},'dump-dir':{type:'string'},bucket:{type:'string'},'legacy-origin':{type:'string'},
-    'db-snapshot-time':{type:'string'},'inventory-snapshot-time':{type:'string'}});
+    'db-snapshot-time':{type:'string'},'inventory-snapshot-time':{type:'string'}}}).values;
 }
-export async function preflight(args,{checkDisk=guardedReserve,checkTool=requireTool}={}) {
-  if(!['r2','storage'].includes(args.kind)) refuse('Unknown reconcile kind');
+export function validateOptions(args) {
+  if(!['r2','storage'].includes(args.kind)) refuse('Unknown reconcile kind','CONFIG_INVALID','INVALID_ARGUMENT');
   snapshotTime(args['db-snapshot-time']);
   if(args['legacy-origin']) {try {const u=new URL(args['legacy-origin']);if(u.protocol!=='https:' || u.pathname!=='/' || u.search || u.hash || u.username || u.password) refuse('Invalid legacy origin');} catch {refuse('Invalid legacy origin');}}
-  const root=args['backup-root']??process.env.BACKUP_ROOT;
+  const root=args['backup-root'];
+  if(root && !isAbsolute(root)) refuse('Explicit BACKUP_ROOT or --backup-root required');
+  if(!args.manifest || !args['dump-dir']) refuse('Manifest and dump directory required','CONFIG_INVALID','INVALID_ARGUMENT');
+  if(args.report!==undefined) {validateReportName(args.report);if(!args.target) refuse('Report target required','CONFIG_INVALID','INVALID_ARGUMENT');}
+  for(const key of ['inventory-snapshot-time','storage-snapshot-time']) if(args[key]) snapshotTime(args[key]);
+  if(args.bucket!==undefined) validateBucket(args.bucket,args.kind);
+  if(args['storage-bucket']!==undefined) validateBucket(args['storage-bucket'],'storage');
+  if(args.kind==='storage' && args.bucket && args.bucket!=='trip-covers') refuse('Cover inventory bucket mismatch');
+  return root;
+}
+export function validateBucket(value,kind='r2') {
+  if(kind==='r2') return r2Bucket(value);
+  // Storage bucket identifiers: no path or control syntax.
+  if(typeof value!=='string' || !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,62}$/.test(value)) refuse('Invalid inventory bucket');
+  return value;
+}
+export async function preflight(args,{checkDisk=guardedReserve,checkTool=requireTool}={}) {
+  const root=validateOptions(args)??process.env.BACKUP_ROOT;
   if(!root || !isAbsolute(root)) refuse('Explicit BACKUP_ROOT or --backup-root required');
   await assertPrivate(root,{directory:true});
   if(await realpath(root)!==resolve(root)) refuse('Backup root symlink refused');
@@ -229,5 +255,5 @@ export async function main() {
 }
 // Unlike generic backup entrypoints, ALL console output here is aggregate JSON.
 if(process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href) main().catch(error=> {
-  const result=errorResult(error);console.error(JSON.stringify({state:'error',exit_code:result.exitCode}));process.exitCode=result.exitCode;
+  const result=errorResult(error);console.error(JSON.stringify({state:'error',exit_code:result.exitCode,code:result.code,hint:result.hint}));process.exitCode=result.exitCode;
 });

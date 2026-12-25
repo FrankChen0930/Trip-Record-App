@@ -7,21 +7,41 @@ import { spawnSync } from 'node:child_process';
 
 export const ERROR_CODES = Object.freeze({ ARCHIVE_DIR_MISSING:20, MANIFEST_MISSING:21, PERMISSION_DENIED:22, PERMISSION_TOO_OPEN:23, CHECKSUM_MISMATCH:24, DECRYPTION_FAILED:25, INSUFFICIENT_DISK_SPACE:26, TTY_REQUIRED:27, CONFIG_INVALID:28, UNEXPECTED_ERROR:70 });
 export class BackupError extends Error {
-  constructor(message, category='CONFIG_INVALID') {
-    super(message); this.name='BackupError'; this.category=category; this.exitCode=ERROR_CODES[category];
+  constructor(message, category='CONFIG_INVALID', code=category) {
+    super(message); this.name='BackupError'; this.category=category; this.exitCode=ERROR_CODES[category]; this.safeCode=code;
   }
 }
-export function refuse(message, category) {
+export function refuse(message, category, code) {
   category ??= /capacity|budget exceeded|byte budget|reserve/i.test(message)?'INSUFFICIENT_DISK_SPACE':/checksum|sha-?256 mismatch|receipt mismatch/i.test(message)?'CHECKSUM_MISMATCH':/decrypt/i.test(message)?'DECRYPTION_FAILED':/access denied/i.test(message)?'PERMISSION_DENIED':'CONFIG_INVALID';
-  throw new BackupError(message,category);
+  throw new BackupError(message,category,code);
+}
+const SAFE_HINTS = Object.freeze({
+  INVALID_REPORT_NAME:'Use reconcile-photos.json or reconcile-covers.json (maximum 64 characters).',
+  REPORT_EXISTS:'Choose a new report name; existing reports are never overwritten.',
+  TARGET_PERMISSION:'Check ownership, access and symlinks; directories need 700 and files need 600.',
+  TARGET_NOT_PRIVATE:'Check private directories have mode 700 and files have mode 600.',
+  MANIFEST_MISSING:'Provide an existing private inventory or checksum manifest.',
+  DUMP_MISSING:'Provide the existing private encrypted dump set.',
+  DECRYPT_FAILED:'Check the passphrase and encrypted input integrity.',
+  INSUFFICIENT_SPACE:'Check both filesystem reserves and the byte budget.',
+  INVALID_ARGUMENT:'Check required options and documented flag values.',
+  TTY_REQUIRED:'Run from an interactive terminal.',
+});
+function safeError(error,category) {
+  const mapped={PERMISSION_DENIED:'TARGET_PERMISSION',PERMISSION_TOO_OPEN:'TARGET_NOT_PRIVATE',
+    DECRYPTION_FAILED:'DECRYPT_FAILED',INSUFFICIENT_DISK_SPACE:'INSUFFICIENT_SPACE'};
+  const candidate=error instanceof BackupError?error.safeCode:category;
+  const code=Object.hasOwn(SAFE_HINTS,candidate)?candidate:mapped[candidate]??
+    (Object.hasOwn(ERROR_CODES,candidate)?candidate:'UNEXPECTED_ERROR');
+  return {code,hint:SAFE_HINTS[code]??'Check local inputs and configuration; private details are suppressed.'};
 }
 export function errorResult(error) {
-  if (error instanceof BackupError) return {exitCode:error.exitCode,message:`${error.category}: ${error.message}`};
+  if (error instanceof BackupError) return {...safeError(error,error.category),exitCode:error.exitCode,message:`${error.category}: ${error.message}`};
   const category=['EACCES','EPERM','EROFS'].includes(error?.code)?'PERMISSION_DENIED':error?.code==='ENOSPC'?'INSUFFICIENT_DISK_SPACE':error?.code==='ENOENT'||error instanceof SyntaxError||error instanceof TypeError&&error.code?.startsWith('ERR_PARSE_ARGS')?'CONFIG_INVALID':'UNEXPECTED_ERROR';
   // Only the class identifier survives; never emit messages, filenames or SDK metadata.
   const className=Object.getPrototypeOf(error??{})?.constructor?.name;
   const name=/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(className??'')?className:'Error';
-  return {exitCode:ERROR_CODES[category],message:`${category}: ${category==='UNEXPECTED_ERROR'?`Unexpected ${name}; details suppressed`:'Check local configuration, access and available space'}`};
+  return {...safeError(error,category),exitCode:ERROR_CODES[category],message:`${category}: ${category==='UNEXPECTED_ERROR'?`Unexpected ${name}; details suppressed`:'Check local configuration, access and available space'}`};
 }
 export function reportError(error) { const result=errorResult(error); console.error(result.message); process.exitCode=result.exitCode; }
 export function requireTool(tool) {
@@ -41,14 +61,18 @@ export async function assertPrivate(path,{directory=false,missing='CONFIG_INVALI
 }
 export const GiB = 1024 ** 3;
 export const repoRoot = fileURLToPath(new URL('../../', import.meta.url));
-export function cli(extra = {}) {
-  const { values } = parseArgs({ options: {
+export function cli(extra = {}, args = process.argv.slice(2)) {
+  const { values } = parseArgs({ args, options: {
     config: { type:'string' }, 'env-file': { type:'string' }, 'dry-run': { type:'boolean', default:false },
     target: { type:'string', default:undefined },
     'max-bytes': { type:'string' }, 'min-free-gb': { type:'string', default:'50' },
     ...extra,
   }, strict:true, allowPositionals:false });
   return values;
+}
+export function r2Bucket(value) {
+  if(typeof value!=='string' || !/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/.test(value)) refuse('R2_BUCKET_NAME invalid');
+  return value;
 }
 export function numberOption(value, name, { integer = false, min = 0 } = {}) {
   const n = Number(value);

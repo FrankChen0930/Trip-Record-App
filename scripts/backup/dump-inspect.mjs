@@ -43,7 +43,9 @@ export async function parseCopy(lines, onRow, {requireTables=[],requireColumns={
 export async function checkDumpChecksum(dir) {
   await assertPrivate(dir,{directory:true,missing:'ARCHIVE_DIR_MISSING'});
   await assertPrivate(join(dir,'SHA256SUMS'),{missing:'MANIFEST_MISSING'});
-  const s=await assertPrivate(join(dir,'public.dump.gpg'),{missing:'MANIFEST_MISSING'});
+  let s;
+  try {s=await assertPrivate(join(dir,'public.dump.gpg'),{missing:'MANIFEST_MISSING'});}
+  catch(e) {if(e.category==='MANIFEST_MISSING') e.safeCode='DUMP_MISSING';throw e;}
   if (!s.isFile() || s.isSymbolicLink()) refuse('Dump must be a regular file');
   const sums=await readFile(join(dir,'SHA256SUMS'),'utf8');
   const line=sums.trim().split('\n').find(l=>/^[a-f0-9]{64} [ *]public\.dump\.gpg$/.test(l));

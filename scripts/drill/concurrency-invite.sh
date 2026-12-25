@@ -4,6 +4,7 @@ set -euo pipefail
 set +x
 umask 077
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
+node "$ROOT/scripts/backup/operator-options.mjs" concurrency-invite "$@" || exit $?
 sudo -n true # Owner runs sudo -v separately; never read credentials or dotenv.
 CONTAINER="$(sudo -n docker ps -q --filter label=com.docker.compose.project=trip-record-drill --filter label=com.docker.compose.service=pg)"
 [[ "$CONTAINER" =~ ^[a-f0-9]{12,64}$ ]] || { echo 'One running isolated drill container required'; exit 1; }

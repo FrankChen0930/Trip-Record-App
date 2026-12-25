@@ -1,7 +1,8 @@
+import { backupOptions } from './cli-options.mjs';
 import { readdir } from 'node:fs/promises';
 import { join, dirname } from 'node:path';
 import { homedir } from 'node:os';
-import { cli, entry, refuse, numberOption, safeKey } from './common.mjs';
+import { entry, refuse, numberOption, safeKey } from './common.mjs';
 import { backupDirectories, encryptedSet, plainFiles, exists, quote } from './backup-files.mjs';
 import { hashFile } from './objects.mjs';
 export async function cleanupPlan(root,{days,now=new Date(),config=join(homedir(),'.config/trip-record-backup/backup.env')}={}) {
@@ -46,7 +47,7 @@ export async function cleanupPlan(root,{days,now=new Date(),config=join(homedir(
   return result;
 }
 export async function main() {
-  const args=cli({'backup-root':{type:'string'},days:{type:'string',default:'7'}});
+  const args=backupOptions('cleanup-plan');
   if(!args['dry-run']) refuse('Cleanup planner requires --dry-run; it never deletes');
   const result=await cleanupPlan(args['backup-root']??process.env.BACKUP_ROOT,{days:numberOption(args.days,'--days'),config:args.config});
   console.log(JSON.stringify(result));

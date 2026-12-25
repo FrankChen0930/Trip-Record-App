@@ -3,6 +3,7 @@ set -euo pipefail
 set +x
 umask 077
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
+node "$ROOT/scripts/backup/operator-options.mjs" drill "$@" || exit $?
 COMPOSE="$ROOT/docker/drill/compose.yaml"
 failures=0
 check() {
@@ -51,5 +52,5 @@ case "${1:-}" in
    authenticate
    sudo -n docker compose --env-file /dev/null -f "$COMPOSE" -p trip-record-drill ps -a
    ;;
- *) printf 'Usage: bash scripts/drill/drill.sh {preflight|synthetic [--keep]|real PATH [--keep]|teardown|status|diagnose}\n'; exit 2 ;;
+ *) printf 'Usage: bash scripts/drill/drill.sh {preflight|synthetic [--keep] [--schema-catalog]|real PATH [--keep] [--schema-catalog]|teardown|status|diagnose}\n'; exit 2 ;;
 esac

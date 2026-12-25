@@ -1,3 +1,4 @@
+import { validateBackupOptions } from './cli-options.mjs';
 // Local-only media archive operations. No cloud credentials are required here.
 import { spawn } from 'node:child_process';
 import { createWriteStream } from 'node:fs';
@@ -121,15 +122,24 @@ export async function removeStaging(dir,input,passphrase) {
   await rm(actual,{recursive:true});
   console.log(JSON.stringify({status:'local plaintext staging removed'}));
 }
-export async function main({prompt=readPassphrase,checkDisk=guardedReserve,checkTool=requireTool}={}) {
-  process.umask(0o077);
-  const command=process.argv[2];
-  const {values:args,positionals}=parseArgs({args:process.argv.slice(3),allowPositionals:true,strict:true,options:{config:{type:'string'},input:{type:'string'},manifest:{type:'string'},target:{type:'string'},'max-bytes':{type:'string'},'chunk-bytes':{type:'string'},'remove-staging':{type:'boolean'}}});
+export function parseMediaArgs(argv) {
+  const [command,...rest]=argv;
+  const {values:args,positionals}=parseArgs({args:rest,allowPositionals:true,strict:true,options:{config:{type:'string'},input:{type:'string'},manifest:{type:'string'},target:{type:'string'},'max-bytes':{type:'string'},'chunk-bytes':{type:'string'},'remove-staging':{type:'boolean'}}});
   const dir=resolve(positionals[0]??args.target??'.');
   if (!['encrypt','verify','sample-restore','restore'].includes(command)) refuse('Use encrypt, verify, sample-restore or restore');
   if(positionals.length>1 || (command==='encrypt' && positionals.length)) refuse('Invalid positional arguments');
   if(command!=='encrypt' && !positionals[0]) refuse('Explicit archive directory required');
   if(args['remove-staging'] && command!=='verify') refuse('--remove-staging is available only with verify');
+  if(command==='encrypt') validateBackupOptions('media-archive',args);
+  if(command==='restore') {
+    if(!args.config || !args.target) refuse('Restore config and target required');
+  }
+  if(args['remove-staging'] && !args.input) refuse('--remove-staging requires --input');
+  return {command,args,dir};
+}
+export async function main({prompt=readPassphrase,checkDisk=guardedReserve,checkTool=requireTool}={}) {
+  process.umask(0o077);
+  const {command,args,dir}=parseMediaArgs(process.argv.slice(2));
   let passphrase;
   try {
     if(command==='encrypt') {

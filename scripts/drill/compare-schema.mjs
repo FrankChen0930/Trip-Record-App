@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import { PGlite } from '@electric-sql/pglite';
+import { uuid_ossp } from '@electric-sql/pglite/contrib/uuid_ossp';
 import { sanitizeCatalog } from './report.mjs';
 
 // Header required: table_name,column_name,format_type (or data_type),is_nullable,ordinal_position.
@@ -53,9 +54,9 @@ export function parseCatalog(text) {
   return safe;
 }
 export async function compareSchema(text) {
-  const actual=parseCatalog(text),db=new PGlite();
+  const actual=parseCatalog(text),db=new PGlite({ extensions: { uuid_ossp } });
   try {
-    await db.exec('CREATE SCHEMA auth; CREATE TABLE auth.users(id uuid PRIMARY KEY);');
+    await db.exec('CREATE SCHEMA extensions; CREATE EXTENSION "uuid-ossp" WITH SCHEMA extensions; CREATE ROLE anon; CREATE SCHEMA auth; CREATE TABLE auth.users(id uuid PRIMARY KEY);');
     await db.exec(await readFile(new URL('../../supabase/migrations/20261224000000_baseline_inferred.sql',import.meta.url),'utf8'));
     const {rows}=await db.query(`SELECT c.relname AS table_name,a.attname AS name,format_type(a.atttypid,a.atttypmod) AS format_type,a.attnotnull AS not_null
       FROM pg_class c JOIN pg_attribute a ON a.attrelid=c.oid WHERE c.relnamespace='public'::regnamespace AND c.relkind='r' AND a.attnum>0 AND NOT a.attisdropped ORDER BY c.relname,a.attnum`);

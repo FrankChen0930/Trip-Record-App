@@ -1,5 +1,6 @@
+import { backupOptions } from './cli-options.mjs';
 import { join, dirname, resolve, relative } from 'node:path';
-import { cli, entry, writeJson, refuse, assertPrivate, readJson } from './common.mjs';
+import { entry, writeJson, refuse, assertPrivate, readJson } from './common.mjs';
 import { backupDirectories, encryptedSet, exists } from './backup-files.mjs';
 export async function offsiteList(root) {
   const files=new Set();let sets=0;
@@ -23,7 +24,7 @@ export async function offsiteList(root) {
   return {sets,files:[...files].sort(),note:'只列 ciphertext 與必要私人 metadata；不含明文媒體、SQL、設定或憑證。離站前另行驗證解密與還原。'};
 }
 export async function main() {
-  const args=cli({'backup-root':{type:'string'},output:{type:'string'}});
+  const args=backupOptions('offsite-list');
   const root=args['backup-root']??process.env.BACKUP_ROOT;
   if(!root || !args.output) refuse('--backup-root and private --output required');
   const dest=resolve(args.output),rel=relative(resolve(root),dest);

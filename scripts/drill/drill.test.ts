@@ -5,6 +5,7 @@ import { Readable, Writable } from 'node:stream';
 // @ts-expect-error runtime JS module
 import { inspectAndDrain } from './stream.mjs';
 import { PGlite } from '@electric-sql/pglite';
+import { uuid_ossp } from '@electric-sql/pglite/contrib/uuid_ossp';
 // JS modules are executed directly by Node's test runner.
 // @ts-expect-error no declaration needed for this runtime module
 import { sanitize, errorClassifier, buildReport, TABLES, markdown } from './report.mjs';
@@ -73,7 +74,7 @@ test('compose and runner enforce project isolation and bounded resources', async
 });
 
 test('verification SQL executes on fixture; checks FKs, sequences, indexes, fingerprints and RLS', async () => {
-  const db = new PGlite();
+  const db = new PGlite({ extensions: { uuid_ossp } });
   try {
     const prereq = (await file('./prerequisites.sql')).replace(/^\\.*$/gm,'');
     await db.exec(prereq);
@@ -259,7 +260,7 @@ test('schema catalog preserves metadata only, is idempotent and redacts sensitiv
 });
 
 test('optional SQL catalog captures ordered columns, safe defaults, constraints, indexes and column ACL aggregates', async () => {
-  const db=new PGlite();
+  const db=new PGlite({ extensions: { uuid_ossp } });
   try {
     await db.exec((await file('./prerequisites.sql')).replace(/^\\.*$/gm,''));
     await db.exec(`CREATE TABLE public.catalog_fixture(id uuid DEFAULT gen_random_uuid() PRIMARY KEY, role text NOT NULL DEFAULT 'member', created_at timestamptz DEFAULT now(), enabled boolean DEFAULT false, n numeric DEFAULT 1.5,
@@ -289,7 +290,7 @@ test('schema comparator runs synthetic report and CSV/TSV against PGlite inferre
   const result=await compareSchema(JSON.stringify({modes:[{metrics:{schema_catalog:catalog}}]}));
   const trips=result.find((t:{table:string})=>t.table==='trips');
   assert.equal(trips.present,true);assert.equal(trips.order_matches,false);
-  assert.deepEqual(trips.changes.find((c:{name:string})=>c.name==='name'),{name:'name',baseline:{type:'text',not_null:false},observed:{type:'character varying(20)',not_null:true}});
+  assert.deepEqual(trips.changes.find((c:{name:string})=>c.name==='name'),{name:'name',baseline:{type:'text',not_null:true},observed:{type:'character varying(20)',not_null:true}});
   assert.equal(trips.changes.some((c:{name:string})=>c.name==='extra'),true);
   assert.equal(trips.changes.some((c:{name:string})=>c.name==='cover_url'),true);
   assert.equal(result.find((t:{table:string})=>t.table==='groups').present,false);

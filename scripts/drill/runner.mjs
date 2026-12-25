@@ -1,3 +1,4 @@
+import { operatorOptions } from '../backup/operator-options.mjs';
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { readFile, mkdir, mkdtemp, rm, writeFile, lstat } from 'node:fs/promises';
@@ -175,6 +176,7 @@ async function cleanup() {
   }
 }
 async function main() {
+  operatorOptions('runner',process.argv.slice(2));
   const [action,...args]=process.argv.slice(2);
   if(action==='disk') {console.log('PASS | '+JSON.stringify(await disk()));return;}
   if(action==='diagnose') {

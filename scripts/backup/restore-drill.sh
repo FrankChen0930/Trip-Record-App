@@ -11,6 +11,7 @@ for tool in initdb postgres pg_ctl; do
         exit 2
     fi
 done
+node "$backup_lib_dir/operator-options.mjs" restore-drill "$@" || exit $?
 load_config "$@"; shift 2
 need_tty
 keep=false preserve=false dump_dir= budget= port=55479

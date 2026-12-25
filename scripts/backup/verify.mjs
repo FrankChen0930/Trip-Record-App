@@ -1,6 +1,7 @@
+import { backupOptions } from './cli-options.mjs';
 import { resolve, join } from 'node:path';
 import { lstat, realpath } from 'node:fs/promises';
-import { cli, dryRun, entry, readJson, safeKey, refuse, configure } from './common.mjs';
+import { dryRun, entry, readJson, safeKey, refuse, configure } from './common.mjs';
 import { buildManifest } from './manifest.mjs';
 import { fileVerified, inventory } from './objects.mjs';
 export async function verifyManifest(root, manifest) {
@@ -37,7 +38,7 @@ export async function compareObjects(root, manifest) {
   return {count:checked.count,bytes:checked.bytes};
 }
 export async function main() {
-  const args=cli({'objects-manifest':{type:'string'},'objects-root':{type:'string'},'expected-rows':{type:'string'},'actual-rows':{type:'string'}});
+  const args=backupOptions('verify');
   if (dryRun(args,'verify SHA-256 set + optional inventory counts/object sizes/MD5 + optional row count comparison')) return;
   await configure(args);
   const result=await verifyManifest(args.target,await readJson(join(args.target,'sha256-manifest.json')));

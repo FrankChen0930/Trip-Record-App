@@ -1,10 +1,11 @@
+import { backupOptions } from './cli-options.mjs';
 import { ListObjectsV2Command } from '@aws-sdk/client-s3';
-import { cli, configure, dryRun, entry, writeJson, refuse, guardedReserve } from './common.mjs';
+import { configure, dryRun, entry, writeJson, refuse, guardedReserve } from './common.mjs';
 import { inventory, summary } from './objects.mjs';
 import { connectR2 } from './r2-client.mjs';
 import { join } from 'node:path';
 export async function main() {
-  const args = cli({credentials:{type:'string'}}); if (dryRun(args,'R2 read-only ListObjectsV2 -> r2-inventory.json (requires encrypted --credentials and non-secret --config)')) return;
+  const args = backupOptions('r2-inventory'); if (dryRun(args,'R2 read-only ListObjectsV2 -> r2-inventory.json (requires encrypted --credentials and non-secret --config)')) return;
   await configure(args,{dataTarget:true});
   await guardedReserve(args,0);
   const {client,bucket} = await connectR2(args.credentials);

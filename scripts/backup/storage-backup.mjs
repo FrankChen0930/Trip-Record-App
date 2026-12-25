@@ -1,6 +1,7 @@
+import { backupOptions } from './cli-options.mjs';
 import { Readable } from 'node:stream';
 import { join } from 'node:path';
-import { cli, configure, dryRun, entry, required, refuse, writeJson, readJson, safeKey, privateDir, planCapacity, guardedBudget, guardedReserve } from './common.mjs';
+import { configure, dryRun, entry, required, refuse, writeJson, readJson, safeKey, privateDir, planCapacity, guardedBudget, guardedReserve } from './common.mjs';
 import { inventory, downloadObjects, validateInventory, summary } from './objects.mjs';
 export function storageBase(value) {
   let url; try { url=new URL(value); } catch { refuse('BACKUP_SUPABASE_URL: invalid'); }
@@ -9,7 +10,7 @@ export function storageBase(value) {
   return url.origin;
 }
 export async function main() {
-  const args=cli({manifest:{type:'string'},download:{type:'boolean',default:false},concurrency:{type:'string',default:'2'}});
+  const args=backupOptions('storage-backup');
   if (dryRun(args,'read-only Supabase Storage trip-covers recursive inventory; --download enables guarded download')) return;
   const env=await configure(args,{dataTarget:true}); required(env,['BACKUP_SUPABASE_URL','SUPABASE_SERVICE_ROLE_KEY']);
   await guardedReserve(args,0);

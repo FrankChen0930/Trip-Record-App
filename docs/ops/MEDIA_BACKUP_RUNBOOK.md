@@ -9,6 +9,7 @@ read the existing encrypted dump locally. No application env file is read.
 ```bash
 cd /home/frank/projects/travel-record-project/my-trip-app
 umask 077
+BACKUP_ROOT="$HOME/trip-record-backups"
 CONFIG="$HOME/.config/trip-record-backup/backup.env"
 CREDS="$HOME/.config/trip-record-backup/r2-credentials.gpg"
 ```
@@ -39,14 +40,14 @@ node scripts/backup/r2-readonly-inventory.mjs --credentials "$CREDS" \
 ```
 
 預期：物件數、總 bytes、分類、抽樣讀取、D: 尖峰容量計畫與 PASS/STOP。
-輸出私人 `inventory-<timestamp>/manifest.jsonl` 與 `summary.json`（600）。
+輸出私人 `inventory-<timestamp>-<random>/manifest.jsonl` 與 `summary.json`（600）。
 在自己 terminal 依剛產生的目錄填入下列路徑，勿選部分／失敗的 inventory。
 
 ```bash
-INVENTORY="$HOME/trip-record-backups/r2/inventory-<timestamp>"
+INVENTORY="$HOME/trip-record-backups/r2/inventory-<timestamp>-<random>"
 cat "$INVENTORY/summary.json"
-RUN="$HOME/trip-record-backups/media/$(date -u +%Y%m%dT%H%M%SZ)"
-install -d -m 700 "$RUN"
+RUN="$BACKUP_ROOT/media/$(date -u +%Y%m%dT%H%M%SZ)"
+install -d -m 700 "$BACKUP_ROOT/media" "$RUN"
 # 只有在 review summary、確認尖峰空間足夠後，選擇本次 byte cap；範例 8 GiB。
 BUDGET=8589934592
 ```
@@ -184,19 +185,19 @@ BACKUP_ROOT="$HOME/trip-record-backups"
 DB_SET="$HOME/trip-record-backups/database/<DB_DIR>"
 INVENTORY="$HOME/trip-record-backups/r2/inventory-<INVENTORY_DIR>"
 REPORT_DIR="$BACKUP_ROOT/reconcile/<REPORT_DIR>"
-install -d -m 700 "$REPORT_DIR"
+install -d -m 700 "$BACKUP_ROOT/reconcile" "$REPORT_DIR"
 # 舊 JSONL 沒有 bucket metadata；從 owner 既有紀錄填入，工具不讀雲端憑證。
 BUCKET='<R2_BUCKET>'
 # 先驗 inputs、700/600 權限、checksum、本機工具與雙磁碟 50 GiB reserve；不問密語。
 bash scripts/backup/reconcile.sh --backup-root "$BACKUP_ROOT" --dump-dir "$DB_SET" \
   --kind r2 --manifest "$INVENTORY" --bucket "$BUCKET" \
   --db-snapshot-time '2026-12-24T18:38:00Z' \
-  --target "$REPORT_DIR" --report reconcile-r2.json --dry-run
+  --target "$REPORT_DIR" --report reconcile-photos.json --dry-run
 # owner 的 one-shot reconciliation：相同參數，移除 --dry-run。
 bash scripts/backup/reconcile.sh --backup-root "$BACKUP_ROOT" --dump-dir "$DB_SET" \
   --kind r2 --manifest "$INVENTORY" --bucket "$BUCKET" \
   --db-snapshot-time '2026-12-24T18:38:00Z' \
-  --target "$REPORT_DIR" --report reconcile-r2.json
+  --target "$REPORT_DIR" --report reconcile-photos.json
 ```
 
 第二支指令要求互動 TTY，隱藏輸入 **DB dump 的 GPG 密語**（可與媒體密語不同）。
@@ -245,7 +246,11 @@ Console 僅彙總 JSON，重點欄位：
 權限或播放成功。失敗 exit code 表示格式、權限、checksum、工具或執行錯誤。
 
 可省略 `--report` 只看彙總。指定報告時，既有 `--target` 必須為 BACKUP_ROOT 內的
-700 子目錄，每層禁止 symlink；報告 600、不覆寫。私人報告包含 row ids／keys，
+700 子目錄，每層禁止 symlink；報告 600、不覆寫。名稱遵守
+`^reconcile-[a-z0-9]+(?:-[a-z0-9]+)*\.json$` 且總長 ≤64 字元；
+只允許小寫英數與段間單一連字號，禁止斜線及副檔名以外的點。
+標準名稱為 `reconcile-photos.json`（R2 照片）與 `reconcile-covers.json`（Storage 封面）；
+舊 `reconcile-r2.json`、`reconcile-storage.json` 仍合法。私人報告包含 row ids／keys，
 只留本機供追查，勿印出或分享。不要把 report 放到 Git。
 
 若有本機 Supabase Storage inventory，加上以下選項核對照片 URL 對應 bucket；
@@ -257,9 +262,22 @@ Storage inventory 也必須有時間，舊版可補 owner 的明確紀錄：
 # --storage-snapshot-time '<STORAGE_INVENTORY_ISO_TIME>'
 ```
 
+錯誤 console 保持 `{"state":"error","exit_code":28,"code":"INVALID_REPORT_NAME","hint":"…"}`
+彙總格式；numeric exit codes 保持既有定義，穩定 code／安全提示見
+[CLI 稽核與錯誤碼表](../reports/BACKUP_CLI_AUDIT_20261225.md)。
+
 獨立封面盤點可將 `--kind storage --manifest <PRIVATE_STORAGE_INVENTORY>` 搭配
-`--bucket trip-covers`、DB 時間與 inventory 時間，報告名改成 `reconcile-storage.json`。
-封面使用 `trips.id/cover_url`，照片使用 `trip_photos`，均不修改資料。
+`--bucket trip-covers`、DB 時間與 inventory 時間，報告名改成 `reconcile-covers.json`。
+封面使用 `trips.id/cover_url`，照片使用 `trip_photos`，均不修改資料。實際封面指令：
+
+```bash
+bash scripts/backup/reconcile.sh --backup-root "$BACKUP_ROOT" --dump-dir "$DB_SET" \
+  --kind storage --manifest "$RUN/covers/storage-inventory.json" --bucket trip-covers \
+  --db-snapshot-time '2026-12-24T18:38:00Z' \
+  --target "$REPORT_DIR" --report reconcile-covers.json --dry-run
+```
+
+DB 時間只對上述已驗 primary；更換 dump 時須同步換時間。dry-run 通過後移除該旗標才會詢問密語。
 
 ## A4：plaintext staging cleanup 預演與 off-site 清單
 

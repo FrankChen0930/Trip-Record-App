@@ -2,7 +2,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync, chmodSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { assertPrivate, requireTool, BackupError, refuse } from './common.mjs';
+import { r2Bucket, assertPrivate, requireTool, BackupError, refuse } from './common.mjs';
 import { S3Client } from '@aws-sdk/client-s3';
 export const defaultCredentials = join(homedir(), '.config/trip-record-backup/r2-credentials.gpg');
 const REQUIRED = ['R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY', 'R2_ENDPOINT', 'R2_BUCKET_NAME'];
@@ -42,7 +42,7 @@ export function parseCredentials(text) {
   try { url = new URL(values.R2_ENDPOINT); } catch { throw new BackupError('R2_ENDPOINT is not a URL'); }
   if (url.protocol !== 'https:' || !/^[a-z0-9]+\.r2\.cloudflarestorage\.com$/.test(url.hostname) || url.username || url.password || url.port || url.search || url.hash) throw new BackupError('R2_ENDPOINT must be https://<account>.r2.cloudflarestorage.com');
   if (url.pathname !== '/' && url.pathname !== '') throw new BackupError('R2_ENDPOINT must not include a bucket path');
-  if (!/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/.test(values.R2_BUCKET_NAME)) throw new BackupError('R2_BUCKET_NAME invalid');
+  r2Bucket(values.R2_BUCKET_NAME);
   return values;
 }
 

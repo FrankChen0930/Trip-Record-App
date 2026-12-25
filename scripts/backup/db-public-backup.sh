@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 source "$(dirname -- "$0")/lib.sh"
+node "$backup_lib_dir/operator-options.mjs" db-public-backup "$@" || exit $?
 command=${1:-backup}; shift || true
 if [[ "$command" == gpg-selftest ]]; then
     [[ $# == 0 ]] || fail 'gpg-selftest takes no config or secret.'

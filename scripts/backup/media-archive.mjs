@@ -1,6 +1,7 @@
+import { backupOptions } from './cli-options.mjs';
 import { join, resolve } from 'node:path';
 import { readFile, writeFile, readdir, lstat, realpath, rm, rename } from 'node:fs/promises';
-import { cli, configure, entry, readJson, writeJson, refuse, safeDestination, numberOption, guardedBudget, planCapacity, assertPrivate } from './common.mjs';
+import { configure, entry, readJson, writeJson, refuse, safeDestination, numberOption, guardedBudget, planCapacity, assertPrivate } from './common.mjs';
 import { inventory, fileVerified, hashFile } from './objects.mjs';
 export function chunkEntries(objects, limit) {
   if (!Number.isSafeInteger(limit) || limit<10240 || limit>2*1024**3) refuse('Chunk limit must be 10 KiB..2 GiB');
@@ -71,7 +72,7 @@ export async function verifyChecksums(dir) {
 }
 export async function main() {
   if (process.argv[2]==='checksums') return verifyChecksums(process.argv[3]);
-  const args=cli({input:{type:'string'},manifest:{type:'string'},'chunk-bytes':{type:'string'}});
+  const args=backupOptions('media-archive');
   await prepare(args);
 }
 entry(import.meta,main);

@@ -1,7 +1,8 @@
+import { backupOptions } from './cli-options.mjs';
 import { GetObjectCommand, ListObjectsV2Command } from '@aws-sdk/client-s3';
 import { readFile } from 'node:fs/promises';
 import { join, dirname } from 'node:path';
-import { cli, configure, dryRun, entry, required, writeJson, refuse, assertPrivate, guardedBudget, numberOption } from './common.mjs';
+import { configure, dryRun, entry, required, writeJson, refuse, assertPrivate, guardedBudget, numberOption } from './common.mjs';
 import { downloadObjects, inventory, validateInventory } from './objects.mjs';
 import { connectR2 } from './r2-credentials.mjs';
 
@@ -63,7 +64,7 @@ export async function downloadR2(client,bucket,manifest,args,checkDisk) {
   },checkDisk);
 }
 export async function main() {
-  const args=cli({manifest:{type:'string'},credentials:{type:'string'},relist:{type:'boolean'},concurrency:{type:'string',default:'4'}});
+  const args=backupOptions('r2-download');
   if (dryRun(args,'R2 encrypted credentials, JSONL inventory, bounded resumable download')) return;
   if (!args.relist) required(args,['manifest']);
   await configure(args,{dataTarget:true});

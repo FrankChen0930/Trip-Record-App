@@ -73,6 +73,7 @@ commit;
 
 - **操作目的**：比較 DB 引用與 R2 inventory，量化 unsafe／prefix／shared／missing／unreferenced；保留約 80 分鐘 snapshot skew，不把差異直接當資料遺失。Owner 尚未做這步。
 - **執行環境**：WSL 主 repo，正常使用者、互動 TTY，既有 PG17 相容 pg_restore／GPG；只用已驗證的加密 primary dump 與本機 inventory，不連雲端。依 [Media backup runbook 的 Reconcile 節](../ops/MEDIA_BACKUP_RUNBOOK.md#reconcile-against-the-already-verified-db-backupa3本機一次性)。
+- **目錄權限**：owner 已將 reconcile 目錄設為 700；各層子目錄仍由 preflight 驗證，不自動修寬權限。
 - **完整可複製指令**（先在私下替換路徑及 bucket placeholder）：
 
 ```bash
@@ -83,14 +84,14 @@ INVENTORY="$BACKUP_ROOT/r2/<RUN_DIR>"
 REPORT_DIR="$BACKUP_ROOT/reconcile/<RUN_DIR>"
 BUCKET='<R2_BUCKET>'
 df -Pk /mnt/d
-install -d -m 700 "$REPORT_DIR"
-bash scripts/backup/reconcile.sh --backup-root "$BACKUP_ROOT" --dump-dir "$DB_SET"   --kind r2 --manifest "$INVENTORY" --bucket "$BUCKET"   --db-snapshot-time '2026-12-24T18:38:00Z'   --target "$REPORT_DIR" --report reconcile-r2.json --dry-run
+install -d -m 700 "$BACKUP_ROOT/reconcile" "$REPORT_DIR"
+bash scripts/backup/reconcile.sh --backup-root "$BACKUP_ROOT" --dump-dir "$DB_SET"   --kind r2 --manifest "$INVENTORY" --bucket "$BUCKET"   --db-snapshot-time '2026-12-24T18:38:00Z'   --target "$REPORT_DIR" --report reconcile-photos.json --dry-run
 ```
 
 僅在 dry-run 通過、D: ≥50 GB 且兩側符合工具 50 GiB reserve 後，再執行：
 
 ```bash
-bash scripts/backup/reconcile.sh --backup-root "$BACKUP_ROOT" --dump-dir "$DB_SET"   --kind r2 --manifest "$INVENTORY" --bucket "$BUCKET"   --db-snapshot-time '2026-12-24T18:38:00Z'   --target "$REPORT_DIR" --report reconcile-r2.json
+bash scripts/backup/reconcile.sh --backup-root "$BACKUP_ROOT" --dump-dir "$DB_SET"   --kind r2 --manifest "$INVENTORY" --bucket "$BUCKET"   --db-snapshot-time '2026-12-24T18:38:00Z'   --target "$REPORT_DIR" --report reconcile-photos.json
 ```
 
 舊 JSONL run directory 由工具讀 inventory completion time；若改用沒有時間的 normalized JSON，兩條命令均加 `--inventory-snapshot-time '<OWNER_RECORDED_ISO_TIME>'`，不能用 mtime 或 lastModified 代替。上述 DB 時間只對目前已驗 primary；換 dump 時同步換為真實 backup snapshot time。Storage 比對依 runbook 同節以 `--kind storage`、對應本機 manifest／bucket／snapshot time **另跑**；不提供 service-role credential。
@@ -110,7 +111,7 @@ bash scripts/backup/reconcile.sh --backup-root "$BACKUP_ROOT" --dump-dir "$DB_SE
 cd $HOME/projects/travel-record-project/my-trip-app
 BACKUP_ROOT="$HOME/trip-record-backups"
 REPORT_DIR="$BACKUP_ROOT/reconcile/<RUN_DIR>"
-install -d -m 700 "$REPORT_DIR"
+install -d -m 700 "$BACKUP_ROOT/reconcile" "$REPORT_DIR"
 node scripts/backup/cleanup-plan.mjs --backup-root "$BACKUP_ROOT" --days 7 --dry-run
 node scripts/backup/offsite-list.mjs --backup-root "$BACKUP_ROOT"   --output "$REPORT_DIR/offsite-files.json" --dry-run
 node scripts/backup/offsite-list.mjs --backup-root "$BACKUP_ROOT"   --output "$REPORT_DIR/offsite-files.json"
