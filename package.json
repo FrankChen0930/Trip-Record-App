@@ -25,6 +25,7 @@
     "local:app": "node scripts/local/local-app.mjs",
     "local:stop": "node scripts/local/local-stop.mjs",
     "demo:mock": "node --experimental-strip-types scripts/demo/mock.mjs",
+    "local:demo": "node scripts/local/local-demo.mjs",
     "local:up": "node scripts/local/up.mjs",
     "local:down": "node scripts/local/down.mjs",
     "local:rc8": "node scripts/local/rc8-app.mjs",
