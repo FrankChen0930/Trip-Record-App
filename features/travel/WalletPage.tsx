@@ -1,5 +1,6 @@
 'use client';
-import { RECYCLE_BIN } from '@/lib/featureFlags';
+import { TransportRoute } from './TransportRoute';
+import { RECYCLE_BIN, DETAILED_TRANSPORT } from '@/lib/featureFlags';
 import { recycleRemove } from '@/features/recycle/api';
 import { useTravelSave } from './hooks';
 import { useState } from 'react';
@@ -61,7 +62,7 @@ function EnabledWallet(){
    <details className="mt-6" open><summary className="font-bold">航班、住宿與交通</summary><div className="space-y-3 mt-3">
      {flights.map((f,i)=>{const dep=localTime(f.dep_local,f.dep_tz),arr=localTime(f.arr_local,f.arr_tz);const following=flights.slice(i+1).find(next=>next.dep_airport===f.arr_airport&&data?.passengers.some(p=>p.segment_id===f.id&&data.passengers.some(q=>q.segment_id===next.id&&q.member_id===p.member_id)));let hints:string[]=[];let minutes:number|null=null;try{hints=segmentHints(dep,arr,following?localTime(following.dep_local,following.dep_tz):undefined);minutes=durationMinutes(dep,arr);}catch{hints=['時間資料需核對'];}return <Card key={f.id}><h3 className="font-bold">✈️ {f.flight_no} {f.dep_airport} → {f.arr_airport}</h3><p>{f.dep_local.replace('T',' ').slice(0,16)} {f.dep_tz}</p><p>→ {f.arr_local.replace('T',' ').slice(0,16)} {f.arr_tz}</p><p>{minutes===null?'飛行時間待核對':`飛行 ${minutes} 分鐘`}</p>{hints.map(h=><p className="text-sm" key={h}>{h}</p>)}{actions('flight',f,f.flight_no??'航班')}</Card>;})}
      {data?.stays.map(s=><Card key={s.id}><h3 className="font-bold">🏨 {s.name}</h3><p>{s.address}</p><p>{s.check_in_local.replace('T',' ').slice(0,16)} → {s.check_out_local.replace('T',' ').slice(0,16)} {s.tz}</p><p>{nights(s.check_in_local.slice(0,10),s.check_out_local.slice(0,10))} 晚 · {s.breakfast?'含早餐':'早餐未包含'}</p>{actions('stay',s,s.name)}</Card>)}
-     {data?.transports.map(t=><Card key={t.id}><h3 className="font-bold">{modeLabels[transportModes.indexOf(t.mode)]??'未知'} {t.from_station} → {t.to_station}</h3><p>{t.dep_local?.replace('T',' ').slice(0,16)??'時間未定'} {t.dep_tz}</p><p>{t.status==='verified'?`已查證 ${t.verified_on}`:t.status==='timetable'?'時刻表':'估計'}</p>{actions('transport',t,t.route_no??'交通')}</Card>)}
+     {data?.transports.map(t=><Card key={t.id}><h3 className="font-bold">{modeLabels[transportModes.indexOf(t.mode)]??'未知'} {t.from_station} → {t.to_station}</h3><p>{t.dep_local?.replace('T',' ').slice(0,16)??'時間未定'} {t.dep_tz}</p><p>{t.detailed?'各路段時間來源見明細':t.status==='verified'?`已查證 ${t.verified_on}`:t.status==='timetable'?'時刻表':'估計'}</p>{DETAILED_TRANSPORT&&<TransportRoute transport={t}/>} {actions('transport',t,t.route_no??'交通')}</Card>)}
    </div></details>
    {!!data?.preparation.length&&<section className="mt-6 space-y-2"><h2 className="font-bold">同行準備狀態</h2>{data.preparation.map((p,i)=><Card key={i}>{members.find(m=>m.id===p.member_id)?.nickname??'同行成員'} · {categories[p.category]}<p>{statusLabels[p.reservation_status]} · {statusLabels[p.payment_status]} · {statusLabels[p.ticket_status]}</p></Card>)}</section>}
    </>}

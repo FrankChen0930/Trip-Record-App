@@ -43,13 +43,16 @@ const parseTime = (val: SheetCell): string => {
 };
 
 const parseTransport = (val: SheetCell): string => {
-  if (!val) return '機車';
+  if (!val) return '交通未定';
   const s = String(val).trim().toLowerCase();
   if (/高鐵|hsr|thsr/.test(s)) return '高鐵';
   if (/火車|台鐵|train|區間|自強|莒光/.test(s)) return '火車';
   if (/汽車|開車|car|自駕/.test(s)) return '汽車';
   if (/步行|走路|walk|徒步|散步/.test(s)) return '步行';
-  return '機車';
+  if (/機車|motorcycle|scooter/.test(s)) return '機車';
+  if (/地鐵|捷運|metro|subway/.test(s)) return '捷運／地鐵';
+  if (/公車|bus/.test(s)) return '公車';
+  return '交通未定';
 };
 
 const isTimeValue = (val: SheetCell): boolean => {

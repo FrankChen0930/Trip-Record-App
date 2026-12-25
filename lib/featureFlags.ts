@@ -12,3 +12,6 @@ export const DESTINATIONS = process.env.NEXT_PUBLIC_FEATURE_DESTINATIONS === '1'
 
 /** B07: private personal preferences and explicit trip disclosures. Default off. */
 export const PREFERENCES = process.env.NEXT_PUBLIC_FEATURE_PREFERENCES === '1';
+
+/** B12: ordered route detail; default off. */
+export const DETAILED_TRANSPORT = process.env.NEXT_PUBLIC_FEATURE_DETAILED_TRANSPORT === '1';

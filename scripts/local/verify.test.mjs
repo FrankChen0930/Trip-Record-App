@@ -49,10 +49,10 @@ test('verification imports have no service or CLI side effects',()=>{
   assert.equal(r.status,0,r.stderr);assert.equal(r.stdout,'');
 });
 test('all local browser suites list offline without starting an app or loading service status',()=>{
-  for(const [layer,suite] of [['b','rc8'],['c','korea'],['c','persistence'],['c','feature-c08'],['c','feature-b06'],['c','feature-b07'],['c','features']]) {
+  for(const [layer,suite] of [['b','rc8'],['c','korea'],['c','persistence'],['c','feature-c08'],['c','feature-b06'],['c','feature-b07'],['c','feature-b12'],['c','features']]) {
     const r=spawnSync(process.execPath,[join(root,'node_modules/@playwright/test/cli.js'),'test','--config',join(root,'playwright.local.config.ts'),'--list'],{
       cwd:root,encoding:'utf8',timeout:20000,env:{PATH:process.env.PATH,LOCAL_LAYER:layer,LOCAL_SUITE:suite,LOCAL_APP_URL:'http://127.0.0.1:3000',LOCAL_SHOTS:'/tmp/local-shots-offline'},
     });
-    assert.equal(r.status,0,r.stderr);assert.match(r.stdout,new RegExp(`${suite==='features'?'feature-c08':suite}\\.spec\\.ts`));assert.match(r.stdout,suite==='features'?/Total: 3 tests in 3 files/:/Total: 1 test in 1 file/);
+    assert.equal(r.status,0,r.stderr);assert.match(r.stdout,new RegExp(`${suite==='features'?'feature-c08':suite}\\.spec\\.ts`));assert.match(r.stdout,suite==='features'?/Total: 4 tests in 4 files/:/Total: 1 test in 1 file/);
   }
 });

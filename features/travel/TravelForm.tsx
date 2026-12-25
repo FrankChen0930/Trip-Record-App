@@ -1,4 +1,6 @@
 'use client';
+import { DETAILED_TRANSPORT } from '@/lib/featureFlags';
+import { TransportForm } from './TransportForm';
 import { useConfirm } from '@/components/ConfirmDialog';
 import { confirmInSession } from '@/features/auth/sessionBoundary';
 import { useState } from 'react';
@@ -66,6 +68,7 @@ export function TravelForm({kind,tripId,initial,memberIds,onSaved,onClose}:{kind
  });
  const field=(name:string,label:string,type='text',required=false,defaultValue='')=><label key={name} className="block text-sm">{label}<Input name={name} type={type} required={required} defaultValue={initialValue(name)||defaultValue}/></label>;
  const select=(name:string,label:string,values:Record<string,string>)=><label className="block text-sm">{label}<select className="travel-select" name={name} defaultValue={initialValue(name)||Object.keys(values)[0]}>{Object.entries(values).map(([value,text])=><option key={value} value={value}>{text}</option>)}</select></label>;
+ if(kind==='transport'&&DETAILED_TRANSPORT) return <TransportForm tripId={tripId} initial={initial as Transport|undefined} onSaved={onSaved} onClose={onClose}/>;
  return <form className="space-y-3" onSubmit={async e=>{e.preventDefault();await save.mutateAsync(new FormData(e.currentTarget)).catch(()=>{});}}>
    <h3 className="font-bold">{initial?'編輯':'新增'}{kindLabels[kind]}</h3>
    {kind==='flight'?<>

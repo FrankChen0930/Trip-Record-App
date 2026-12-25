@@ -19,7 +19,8 @@ function load(path: string, dependencies: Record<string, unknown> = {}) {
     module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX,
   } }).outputText;
   new Function('require', 'exports', 'requestAnimationFrame', 'cancelAnimationFrame', 'localStorage', compiled)((name: string) => {
-    if (name==='@/lib/featureFlags') return {DESTINATIONS:false};
+    if (name==='@/lib/featureFlags') return {DESTINATIONS:false,PREFERENCES:false};
+    if (name==='@/features/preferences/PreferencesPanel') return {PreferencesPanel:()=>null};
     if (name==='@/features/destinations/hooks') return {useDestinations:()=>({query:{data:undefined}})};
     if (name.includes('sessionBoundary')) return boundary;
     if (name === 'react/jsx-runtime') return { jsx, jsxs: jsx };

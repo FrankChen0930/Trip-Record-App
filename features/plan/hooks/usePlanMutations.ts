@@ -13,7 +13,7 @@ const refreshPlan = (client: QueryClient, tripId: string | undefined) => Promise
 
 // 拖曳備選項目到時間格：新旅程保留候選及附屬資料，舊旅程沿用搬移流程。
 // defaultTransport：旅程主要交通工具（p10，trips.default_transport）
-export function useAssignBucket(tripId: string | undefined, defaultTransport = '機車', trip?: { legacy_eligible?: boolean; version?: number } | null) {
+export function useAssignBucket(tripId: string | undefined, defaultTransport = '交通未定', trip?: { legacy_eligible?: boolean; version?: number } | null) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (vars: { bucketItem: BucketItem; day: number; time: string }) => {
@@ -75,7 +75,7 @@ export function useAssignBucket(tripId: string | undefined, defaultTransport = '
   });
 }
 
-export function useInsertItinerary(tripId: string | undefined, defaultTransport = '機車') {
+export function useInsertItinerary(tripId: string | undefined, defaultTransport = '交通未定') {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (vars: { day: number; time: string; title: string }) => {

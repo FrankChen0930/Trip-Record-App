@@ -1,3 +1,4 @@
+import { itineraryTransport } from '@/features/travel/transport';
 import type { CSSProperties, Ref } from 'react';
 import type { ItineraryItem } from '@/lib/types';
 import type { TravelLeg as Leg } from '@/features/map/hooks/useOsrmRoute';
@@ -36,7 +37,7 @@ export default function TimelineStop({ readOnly=false, item, index, last, highli
       {leg && <TravelLeg leg={leg} />}
       <div className="detail-time">
         {item.start_time?.slice(0, 5) || '時間未定'}
-        <small>{transportEmoji[item.transport_type] || '🚏'} {item.transport_type}</small>
+        <small>{transportEmoji[item.transport_type] || '🚏'} {itineraryTransport(item.transport_type)}</small>
         {item.end_time && <small>至 {item.end_time.slice(0, 5)}</small>}
       </div>
       <div className="detail-node"><b>{index + 1}</b></div>

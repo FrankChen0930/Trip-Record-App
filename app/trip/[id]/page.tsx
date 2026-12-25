@@ -77,7 +77,7 @@ export default function TripMasterPage() {
   const [startTime, setStartTime] = useState(DESTINATIONS ? '' : '08:00');
   const [endTime, setEndTime] = useState('');
   const [location, setLocation] = useState('');
-  const [transport, setTransport] = useState('機車');
+  const [transport, setTransport] = useState('交通未定');
   const [itemType, setItemType] = useState('activity');
   const [note, setNote] = useState('');
   const [mapUrl, setMapUrl] = useState('');
@@ -166,7 +166,7 @@ export default function TripMasterPage() {
   const resetForm = () => {
     setEditingId(null); setLocation(''); setNote(''); setMapUrl(''); setSpotUrls({});
     setStartTime(DESTINATIONS ? '' : '08:00'); setEndTime('');
-    setTransport(tripInfo?.default_transport ?? '機車'); // p10：預設帶旅程主要交通工具
+    setTransport(tripInfo?.default_transport ?? '交通未定'); // p10：預設帶旅程主要交通工具
     setItemType('activity');
     setCoord(null);
   };
@@ -278,11 +278,11 @@ export default function TripMasterPage() {
               )}
             </div>
 
-            <select value={transport} onChange={e => setTransport(e.target.value)} className="w-full bg-[var(--color-bg-page)] p-4 rounded-xl outline-none font-bold appearance-none">
+            <select aria-label="交通方式" value={transport} onChange={e => setTransport(e.target.value)} className="w-full bg-[var(--color-bg-page)] p-4 rounded-xl outline-none font-bold appearance-none">
               {itemType === 'ticket' ? (
                 <><option>高鐵</option><option>火車</option><option>其他</option></>
               ) : (
-                <><option>機車</option><option>汽車</option><option>火車</option><option>高鐵</option><option>步行</option></>
+                <><option>交通未定</option><option>機車</option><option>汽車</option><option>火車</option><option>高鐵</option><option>步行</option></>
               )}
             </select>
             <textarea value={note} onChange={e => setNote(e.target.value)} className="w-full bg-[var(--color-bg-page)] p-4 rounded-xl h-24 outline-none resize-none font-medium focus:ring-2 focus:ring-[var(--color-primary)] transition-all" placeholder="備註..." />

@@ -282,7 +282,7 @@ export default function PlanPage() {
   // 下游有 useMemo 依賴（bucketPlaceIds/bucketTitles），需要穩定的參考
   const bucketList = useMemo(() => planData?.bucketList ?? [], [planData]);
   // p10：新卡預設帶旅程主要交通工具
-  const defaultTransport = tripInfo?.default_transport ?? '機車';
+  const defaultTransport = tripInfo?.default_transport ?? '交通未定';
   const assignBucket = useAssignBucket(tripId, defaultTransport, tripInfo);
   const insertItinerary = useInsertItinerary(tripId, defaultTransport);
   const removeItinerary = useRemoveItinerary(tripId);
@@ -434,7 +434,7 @@ export default function PlanPage() {
   const [editingItin, setEditingItin] = useState<ItineraryItem | null>(null);
   const [itinTime, setItinTime] = useState('08:00');
   const [itinTitle, setItinTitle] = useState('');
-  const [itinTransport, setItinTransport] = useState('機車');
+  const [itinTransport, setItinTransport] = useState('交通未定');
   const [itinNote, setItinNote] = useState('');
   const [itinCoord, setItinCoord] = useState<PlaceCoord | null>(null);
 
@@ -953,7 +953,7 @@ export default function PlanPage() {
             同時套用到現有的 {itinerary.length} 張行程卡
           </label>
           <div className="grid grid-cols-2 gap-2">
-            {(['機車', '汽車', '火車', '高鐵', '步行'] as const).map(t => (
+            {(['交通未定', '機車', '汽車', '火車', '高鐵', '步行'] as const).map(t => (
               <button
                 key={t}
                 onClick={() => pickTransport(t)}
@@ -1041,8 +1041,8 @@ export default function PlanPage() {
               <input value={itinTitle} onChange={e => setItinTitle(e.target.value)} placeholder="行程名稱" className="w-2/3 bg-[var(--color-bg-page)] p-4 rounded-xl outline-none font-bold focus:ring-2 focus:ring-[var(--color-primary)]" />
             </div>
             <PlaceLocateField query={itinTitle} value={itinCoord} onChange={setItinCoord} />
-            <select value={itinTransport} onChange={e => setItinTransport(e.target.value)} className="w-full bg-[var(--color-bg-page)] p-4 rounded-xl outline-none font-bold appearance-none">
-              <option>機車</option><option>汽車</option><option>火車</option><option>高鐵</option><option>步行</option>
+            <select aria-label="交通方式" value={itinTransport} onChange={e => setItinTransport(e.target.value)} className="w-full bg-[var(--color-bg-page)] p-4 rounded-xl outline-none font-bold appearance-none">
+              <option>交通未定</option><option>機車</option><option>汽車</option><option>火車</option><option>高鐵</option><option>步行</option>
             </select>
             <textarea value={itinNote} onChange={e => setItinNote(e.target.value)} className="w-full bg-[var(--color-bg-page)] p-4 rounded-xl h-20 outline-none resize-none font-medium focus:ring-2 focus:ring-[var(--color-primary)]" placeholder="備註..." />
             <button type="submit" disabled={updateItineraryItem.isPending} className="w-full py-4 bg-[var(--color-primary)] text-on-primary rounded-xl font-bold shadow-lg hover:bg-[var(--color-primary-strong)] disabled:opacity-50">儲存</button>

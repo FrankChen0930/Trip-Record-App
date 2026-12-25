@@ -1,3 +1,4 @@
+import {transportRpc} from './transport-rpc';
 import {preferencesRpc} from './preferences-rpc';
 import { recycleRpc } from './recycle-rpc.ts';
 import {recordsRpc} from './records-rpc.ts';
@@ -168,6 +169,8 @@ export async function installMockBackend({ page, context, baseURL, member = 22, 
       if (url.pathname.startsWith('/rest/v1/rpc/')) {
         const rpcName = url.pathname.split('/').at(-1)!;
         const travelArgs=req.postDataJSON()??{};
+        const transportResult=transportRpc(rpcName,travelArgs,tables,me,canTrip,()=>id(next++));
+        if(transportResult){if(transportResult.error)await json({message:transportResult.error,code:transportResult.code??'42501'},400);else await json(transportResult.data);return;}
         const preferenceResult=preferencesRpc(rpcName,travelArgs,tables,me,canTrip);
         if(preferenceResult){if(preferenceResult.error)await json({message:preferenceResult.error,code:'42501'},400);else await json(preferenceResult.data);return;}
         if(['app_destinations_read','app_destinations_write','app_destination_candidate'].includes(rpcName)) {
