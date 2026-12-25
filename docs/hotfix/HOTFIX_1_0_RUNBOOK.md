@@ -29,10 +29,12 @@ git diff --stat
 
 ### 0.15 緊急 Realtime 單表止曝（先於備份及 core）
 
-- 目的：目前只有 public.trip_itinerary 發布，該表 RLS disabled；Data API OFF 不會阻擋 anon-key subscriber 收取變更。位置：owner SQL Editor，postgres。Production impact：**yes**（只移除 publication membership，不刪 rows）。
+- 目的：先前確認只有 public.trip_itinerary 發布，但 owner 可能已在 Dashboard 移除；該表 RLS disabled；Data API OFF 不會阻擋 anon-key subscriber 收取變更。位置：owner SQL Editor，postgres。Production impact：**yes**（只移除 publication membership，不刪 rows）。
 - 操作：審查完整 `supabase/hotfix/realtime_drop_trip_itinerary_only.sql` 後執行；不需要 core marker。交易內先後都有唯讀 membership 查詢；拒絕 all-table/schema publications 與 OID drift，只 DROP public.trip_itinerary，不動未知表。
-- 預期：只發布 itinerary 的現況變成空 membership，其他 entries 若存在原樣保留；私有 snapshot 保留。保存去識別化前後結果。
-- 停止：任何 scope／OID drift → ROLLBACK，交 coordinator。`.rollback.sql` 只恢復原 itinerary membership，會重新開啟未受 RLS 保護的 Realtime 暴露；不作日常 rollback，由 owner 明確接受風險才用。
+- 預期：只發布 itinerary 的現況變成空 membership，其他 entries 若存在原樣保留；私有首次 snapshot 保留。若 Dashboard 已移除且沒有腳本 snapshot，記錄 `was_published=false` 並 NOTICE `REALTIME_ALREADY_UNPUBLISHED`，安全跳過，不改 membership；Dashboard 本身不會產生此 snapshot。若 publication 整個不存在，記錄 NULL OID／false 並 NOTICE `REALTIME_PUBLICATION_ABSENT`，不建立 publication。保存去識別化前後結果。
+- 唯讀判讀：preflight／postcheck 的 `publication_status` 區分 `published`／`not published`／`publication absent`／`all-tables`／`schema-scoped`；後兩者仍是必須停止審查的 scope drift，不能當成安全跳過。
+- 停止：任何 scope／OID drift → ROLLBACK，交 coordinator。`.rollback.sql` 僅在自身 snapshot 的 `was_published=true` 時加回 itinerary，會重新開啟未受 RLS 保護的 Realtime 暴露；false 不加回，absent 不建立 publication。無 snapshot（含空 snapshot）一律 `REALTIME_RESTORE_SNAPSHOT_REQUIRED`；publication OID 改變一律 `REALTIME_PUBLICATION_DRIFT`。不作日常 rollback，由 owner 明確接受風險才用。
+- 回滾順序防護（規格 §0.1、§2.1(2/6)、A07）：只要 00400 的私有 snapshot 有紀錄，urgent rollback 一律拒絕 `REALTIME_00400_SNAPSHOT_ACTIVE`。00400 rollback 保留 snapshot，因此執行後防護仍有效；不要刪 snapshot 繞過。交 coordinator 審查後續還原需求，避免跨腳本重開暴露。
 
 **RC8 必要順序：緊急 Realtime drop → fresh backups／reconcile → preflight → 00100 → 00500 → 00600 → optional 00400 → Storage 00200／caller validation → Data API gate → 真實 OAuth／媒體／Realtime smoke。** 00300 Storage cleanup 仍為獨立後續可選步驟。所有 SQL 草稿均未由 agent 套正式環境。
 
@@ -482,7 +484,8 @@ select set_config('app_hotfix.check_other_photo','legacy/b.jpg',false);
 
 - 目的：app 已停全部 channels，但 hostile subscribers 不受 app flag 控制。位置：SQL Editor＋owner 私有決策紀錄。Production impact：**yes**（publication DDL，無 row 修改）。
 - 操作：API OFF、core 完成，先用 preflight/postcheck inventory 核對 `supabase_realtime` 的 table membership／scope／replica identity。Owner 可選貼完整 `supabase/hotfix/20261225000400_realtime_publication.sql`（自帶交易）；不改 app flag。
-- 預期：13 app tables 全不在該 publication，其他表／options／replica identity 不變；私有首次 snapshot 保留。若 absent publication 為安全 no-op；FOR ALL TABLES／schema-scoped publication／OID drift 會拒絕，不能跳 guard。還要審查其他 publications，不能以此檔宣稱所有 replication 已關。
+- 預期：13 app tables 全不在該 publication，其他表／options／replica identity 不變；私有首次 snapshot 保留。若 absent publication 為安全 no-op 並 NOTICE `REALTIME_PUBLICATION_ABSENT`；FOR ALL TABLES／schema-scoped publication／OID drift 會拒絕，不能跳 guard。還要審查其他 publications，不能以此檔宣稱所有 replication 已關。
+- Snapshot 順序：urgent → 00100 → 00400 時，00400 僅記錄 urgent 移除後的實際 membership；00400 rollback 不會加回 itinerary。若 Dashboard 已移除且直接執行 00400（core 已完成），同樣不推測或重建 itinerary membership，只恢復實際首次 snapshot 子集。
 - 停止／回滾：unexpected subscriber 需求／scope drift／移錯表→ROLLBACK；已 commit 撤回用 `supabase/hotfix/20261225000400_realtime_publication.rollback.sql`，**在 core rollback 之前**，只還原首次 snapshot membership。此 rollback 重引 DELETE exposure；不為單純回退 app 自動重開 publication。
 - 若 owner 保留任何敏感 publication：必須明文記錄「已理解 authenticated hostile subscriber（含 unbound）可能收到 DELETE PK／metadata；app OFF／Data API OFF 不保證阻止」，由 owner 簽時間／範圍／理由／後續期限。未簽維持 **PENDING OWNER RISK ACCEPTANCE，NO-GO**。若移除，仍須 §6 真 hostile subscriber（既存與重連）無事件的證據；SQL／PGlite 不模擬 WAL delivery。
 

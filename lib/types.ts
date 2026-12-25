@@ -1,6 +1,8 @@
 // ===== 資料庫型別定義 =====
 
 export interface Trip {
+  version?: number;
+  shared_preview?: boolean;
   base_currency?: string;
   id: string;
   name: string;

@@ -24,6 +24,7 @@ for (const path of ['photos/urls', 'photos/presign', 'photos/object', 'places/se
     const code = ts.transpileModule(readFileSync(`app/api/${path}/route.ts`, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
     runInNewContext(code, { exports, require: (name: string) => {
       if (name === '@/lib/serverAuth') return { requireMember: authorize, authErrorResponse, AccessError };
+      if (name === '@/lib/server/mediaWrite') return { authorizeMediaWrite };
       if (name === '@/lib/apiGuard') return { checkOrigin };
       if (name === '@/lib/photoUrls') return { photoUrlsResponse: (req: Request, deps: { sign: (key: string, ttl: number) => Promise<string> }) => photoUrlsResponse(req, { ...deps, authorize }) };
       if (name === 'next/server') return { NextResponse: Response };
@@ -42,6 +43,7 @@ for (const path of ['photos/urls', 'photos/presign', 'photos/object', 'places/se
 
 import { requireTrip } from './serverAuth.ts';
 import { thumbKeyFor, isPhotoObjectKey, isVideoPath } from '../features/photos/lib/keys.ts';
+import { authorizeMediaWrite } from './server/mediaWrite.ts';
 import { deletePhoto } from '../features/photos/lib/deletePhoto.ts';
 
 const tripId = '11111111-1111-4111-8111-111111111111';
@@ -59,7 +61,7 @@ const bodies: Record<string, object> = {
 function routeHarness(path: string, caller: string, failService = false, missingPhoto = false) {
   let serviceCalls = 0, bodyReads = 0;
   const filters: [string, unknown][] = [];
-  const photo = { id: photoId, trip_id: tripId, is_storage: true, storage_path: `trips/${tripId}/day1/${photoId}.jpg` };
+  const photo = { created_by: 'demo-member', id: photoId, trip_id: tripId, is_storage: true, storage_path: `trips/${tripId}/day1/${photoId}.jpg` };
   const client = {
     auth: { getUser: async () => ({ data: { user: { id: 'demo-user' } }, error: caller === 'Invalid token' || caller === 'Expired token' ? { message: 'synthetic auth failure' } : null }) },
     rpc: async (name: string) => { assert.equal(name, 'app_photo_object_shared'); return { data: false, error: null }; },
@@ -85,6 +87,7 @@ function routeHarness(path: string, caller: string, failService = false, missing
   class Command { input: unknown; constructor(input: unknown) { this.input = input; } }
   runInNewContext(code, { exports, crypto: globalThis.crypto, require: (name: string) => {
     if (name === '@/lib/serverAuth') return { requireMember: authorize, requireTrip, authErrorResponse, AccessError };
+    if (name === '@/lib/server/mediaWrite') return { authorizeMediaWrite };
     if (name === '@/lib/apiGuard') return { checkOrigin };
     if (name === '@/lib/photoUrls') return { photoUrlsResponse: (req: Request, deps: { sign: (key: string, ttl: number) => Promise<string> }) => photoUrlsResponse(req, { ...deps, authorize }) };
     if (name === '@/features/photos/lib/keys') return { thumbKeyFor, isPhotoObjectKey, isVideoPath };

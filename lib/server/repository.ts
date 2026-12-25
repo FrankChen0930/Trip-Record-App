@@ -33,20 +33,28 @@ export class SupabaseRepository implements Repository {
   }
   async resource(_actor: Actor, _kind: ResourceFacts['kind'], _id: string): Promise<ResourceFacts | null> {
     void _actor; void _kind; void _id;
-    // No verified uploader/expense-author/document-grant columns. Never trust request ownership.
+    if (_kind === 'expense') {
+      const row = checked(await this.client.from('trip_expenses').select('id,trip_id,created_by').eq('id', _id).maybeSingle()) as { id: string; trip_id: string; created_by: string | null } | null;
+      // Historical authors are unknown. Never infer ownership from text payer/participants.
+      return row?.created_by ? { id: row.id, tripId: row.trip_id, kind: 'expense', ownerMemberId: row.created_by } : null;
+    }
+    // Media uploader/document grants remain unverified; never trust request ownership.
     return null;
   }
 
   async trip(actor: Actor, tripId: string): Promise<TripFacts | null> {
     const t = checked(await this.client.rpc('app_trip_authorization_facts', { p_trip: tripId })) as {
       id: string; groupId: string; organizerMemberId: string | null; visibility: Trip['visibility']; participants: TripParticipant[];
+      lifecycle?: 'planning' | 'ongoing' | 'completed' | 'archived'; manualLifecycle?: 'planning' | 'ongoing' | 'completed' | 'archived' | null; version?: number; startLocalDate?: string; endLocalDate?: string;
     } | null;
     if (!t || !t.groupId) return null;
     return { trip: {
       id: t.id, name: '', groupId: t.groupId, organizerMemberId: t.organizerMemberId ?? '', visibility: t.visibility,
-      // No verified lifecycle column exists. Fail closed for writes until lifecycle reconciliation.
-      lifecycle: 'archived', startLocalDate: '', endLocalDate: '',
-      startTimezone: 'UTC', endTimezone: 'UTC', version: 0, reopenRecords: [],
+      // Missing/unrecognized state stays locked; SQL and server share the persisted four-state model.
+      lifecycle: persistedLifecycle(t.manualLifecycle ?? t.lifecycle),
+      lifecyclePersisted: true,
+      startLocalDate: t.startLocalDate ?? '', endLocalDate: t.endLocalDate ?? '',
+      startTimezone: 'UTC', endTimezone: 'UTC', version: t.version ?? 0, reopenRecords: [],
     }, participants: t.participants.filter(p => p.memberId === actor.member.id && p.tripId === tripId) };
 
   }
@@ -62,3 +70,7 @@ export class MemoryRepository implements Repository {
   async trip(_actor: Actor, tripId: string) { return structuredClone(this.trips.find(t => t.trip.id === tripId) ?? null); }
 }
 export type TrustedFacts = Pick<AuthzContext, 'account' | 'member' | 'memberships' | 'participants' | 'trip'>;
+
+function persistedLifecycle(value: unknown): Trip['lifecycle'] {
+  return value === 'planning' ? 'planning' : value === 'ongoing' ? 'traveling' : value === 'completed' ? 'completed' : 'archived';
+}

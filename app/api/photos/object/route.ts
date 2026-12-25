@@ -18,14 +18,16 @@ export async function DELETE(req: NextRequest) {
     if (error) throw new AccessError('AUTHORIZATION_UNAVAILABLE', 503);
     if (!photo) throw new AccessError('PHOTO_FORBIDDEN', 403);
     await requireTrip(auth, photo.trip_id);
-    // No uploader column in inferred schema. Dump review must confirm before deployment.
+    // Never infer authorship of historical photos. DB DELETE remains authoritative
+    // for live ownership, lifecycle and organizer audit, including racing revocations.
+    if (!photo.created_by) throw new AccessError('PHOTO_FORBIDDEN', 403);
     let keys: string[] = [];
     if (photo.is_storage) {
       if (!isPhotoObjectKey(photo.storage_path) || !photo.storage_path.startsWith(`trips/${photo.trip_id}/`))
         throw new AccessError('INVALID_PHOTO_KEY', 400);
       keys = [photo.storage_path, ...(!isVideoPath(photo.storage_path) ? [thumbKeyFor(photo.storage_path)] : [])];
     }
-    // Retain DB row on R2 error so a retry remains authorized. R2 + Postgres cannot be atomic.
+    // DB denial must leave all objects intact. Cleanup follows the authorized DB deletion.
     const failure = await deletePhoto(auth.client, photoId, keys,
       key => getR2Client().send(new DeleteObjectCommand({ Bucket: R2_BUCKET, Key: key })));
     if (failure) throw new AccessError(failure.code, failure.status);

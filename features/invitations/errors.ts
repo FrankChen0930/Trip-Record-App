@@ -20,6 +20,8 @@ export const RPC_MESSAGES = {
   APPLICATION_NOT_PENDING: '申請已處理，請重新整理。',
   INVITATION_REQUIRED: '請透過指定邀請綁定成員身分。',
   INVALID_INPUT: '輸入資料不完整或格式錯誤。',
+  TRIP_VERSION_CONFLICT: '旅程已被其他人更新，請重新整理後再試。',
+  TRIP_LIFECYCLE_LOCKED: '此旅程已完成或封存，無法修改內容。',
   REQUEST_FAILED: '操作失敗，請稍後重試。',
 } as const;
 export type MembershipErrorCode = keyof typeof RPC_MESSAGES;

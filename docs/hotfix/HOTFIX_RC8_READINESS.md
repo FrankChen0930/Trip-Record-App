@@ -18,6 +18,8 @@
 
 可選 00700 member identity unique hardening 本輪未新增：現有 RPC table lock／normalized ambiguity fail-closed 保留，沒有自動修／搬歷史資料。若未來新增，必須 transaction lock＋duplicate precheck，與正式切換另案審查。
 
+Realtime urgent robustness 補註（規格 §0.1、§2.1(2/6)、A07）：本機合成測試覆蓋仍發布、Dashboard 已移除且無 snapshot、publication absent，以及 urgent → 00100 → 00400 → rollback。Dashboard 不產生腳本 snapshot；urgent 安全跳過時記錄 false，rollback 不加回；publication absent 不建立 publication，scope／OID drift 仍拒絕。00400 snapshot 存在即以 `REALTIME_00400_SNAPSHOT_ACTIVE` 阻擋 urgent rollback（00400 rollback 後仍保留此防護）。preflight／postcheck 明列五種 publication 狀態。正式狀態與 WAL delivery 仍待 owner 驗證，本補註不代表正式套用。
+
 ## 前輪 RC8 指令結果（歷史；R11 本輪結果見文末）
 
 | Exact command | Exit／結果 |

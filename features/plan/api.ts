@@ -1,3 +1,4 @@
+import { updateTripWithVersion } from '@/features/trips/updateTrip';
 import { supabase } from '@/lib/supabase/client';
 
 export interface AccommodationFields {
@@ -36,8 +37,8 @@ export const planApi = {
     supabase.from('trip_bucket_list').delete().eq('id', id).select('id'),
 
   // p10：旅程主要交通工具
-  setTripDefaultTransport: (tripId: string | undefined, transport: string) =>
-    supabase.from('trips').update({ default_transport: transport }).eq('id', tripId as string).select('id'),
+  setTripDefaultTransport: (tripId: string | undefined, transport: string, expectedVersion?: number) =>
+    updateTripWithVersion(supabase, tripId as string, { default_transport: transport }, expectedVersion, process.env.NEXT_PUBLIC_FEATURE_PHASE1_MEMBERSHIP === '1'),
   updateAllItineraryTransport: (tripId: string | undefined, transport: string) =>
     supabase.from('trip_itinerary').update({ transport_type: transport }).eq('trip_id', tripId as string).select('id'),
 

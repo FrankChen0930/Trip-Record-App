@@ -115,7 +115,7 @@ test('phase1 participant helper narrows writes; validation rejects invalid timez
  update trips set legacy_group_edit=false where id='${id(40)}';`);
  await as(2,async()=>{
    assert.equal((await rows('update flight_segments set notes=notes returning id')).length,0);
-   assert.equal((await rows('select * from flight_segments')).length,1,'observer retains public travel access');
+   assert.equal((await rows('select * from flight_segments')).length,0,'observer cannot read passenger-only flights');
    assert.equal((await rows('select * from wallet_items')).length,0,'observer cannot retain ticket access through a holder link');
    assert.equal((await rows('select * from booking_private_details')).length,0,'observer cannot retain owner/grant access');
    await assert.rejects(db.query("insert into transport_segments(trip_id,mode) values($1,'walk')",[id(40)]),e=>e.code==='42501');

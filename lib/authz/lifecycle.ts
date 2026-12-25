@@ -8,6 +8,7 @@ function localDate(now: string, timezone: string): string {
 }
 export function computeLifecycle(trip: Trip, now: string): Lifecycle {
   if (trip.manualLifecycle) return trip.manualLifecycle;
+  if (trip.lifecyclePersisted) return trip.lifecycle;
   if (trip.lifecycle === 'completed' || trip.lifecycle === 'archived') return trip.lifecycle;
   if (localDate(now, trip.startTimezone) < trip.startLocalDate) return 'planning';
   return localDate(now, trip.endTimezone) > trip.endLocalDate ? 'wrap_up' : 'traveling';

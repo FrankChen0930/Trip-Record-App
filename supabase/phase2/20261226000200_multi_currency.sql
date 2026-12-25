@@ -83,4 +83,18 @@ begin
 end $$;
 drop trigger if exists currency_base_guard on public.trips;
 create trigger currency_base_guard before update on public.trips for each row execute function public.currency_guard_base();
+grant select(base_currency),insert(base_currency),update(base_currency) on public.trips to authenticated;
+-- In the cumulative Phase 1 layer, FX/budgets are shared financial content too.
+do $$ declare t text; op text; expr text; begin
+ if to_regprocedure('app_phase1.content_lifecycle_guard()') is not null then
+  foreach t in array array['trip_fx_rates','trip_category_budgets'] loop
+   execute format('create trigger phase1_lifecycle before insert or update or delete on public.%I for each row execute function app_phase1.content_lifecycle_guard()',t);
+   foreach op in array array['INSERT','UPDATE','DELETE'] loop
+    expr:=format('public.app_trip_content_writable(trip_id,%L,%L)',t,op);
+    execute format('create policy lifecycle_%s on public.%I as restrictive for %s to authenticated %s',lower(op),t,op,
+     case when op='INSERT' then 'with check ('||expr||')' when op='UPDATE' then 'using ('||expr||') with check ('||expr||')' else 'using ('||expr||')' end);
+   end loop;
+  end loop;
+ end if;
+end $$;
 commit;

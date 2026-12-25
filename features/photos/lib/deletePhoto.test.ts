@@ -67,10 +67,11 @@ test('R3-6: RPC errors, missing RPC and malformed results fail closed without de
   }
 });
 
-test('R3-6: R2 failure retains the row for an authorized retry', async () => {
+test('R12: R2 cleanup failure retains objects after the authorized DB deletion', async () => {
   const { state, run } = fake({ r2Error: true });
   await assert.rejects(run(), /synthetic R2 failure/);
-  assert.equal(state.rowPresent, true);
+  assert.equal(state.rowPresent, false);
+  assert.deepEqual([...state.objects], [original, thumbnail]);
 });
 
 test('R3-6: row deletion errors and zero affected rows never report success', async () => {
@@ -88,4 +89,13 @@ test('R3-6: external photo deletion removes only its row', async () => {
   assert.equal(state.rowPresent, false);
   assert.deepEqual(state.rpcCalls, []);
   assert.deepEqual([...state.objects], [original, thumbnail]);
+});
+
+
+test('R12: DB denial never removes unshared objects', async () => {
+  for (const options of [{ deleteError: true }, { removedCount: 0 }]) {
+    const { state, run } = fake(options);
+    assert.deepEqual(await run(), { code: 'PHOTO_DELETE_FAILED', status: 409 });
+    assert.deepEqual([...state.objects], [original, thumbnail]);
+  }
 });

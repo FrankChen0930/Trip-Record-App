@@ -69,7 +69,7 @@
     ],
     "INSERT",
     null,
-    "(travel_can_edit(travel_ref_trip('flight_segment'::text, segment_id)) AND app_can_read_member(member_id))"
+    "(travel_flight_assign(segment_id) AND app_can_read_member(member_id))"
   ],
   [
     "public",
@@ -80,7 +80,7 @@
       "authenticated"
     ],
     "SELECT",
-    "travel_can_read(travel_ref_trip('flight_segment'::text, segment_id))",
+    "(travel_flight_read(segment_id) AND (member_id = app_current_member_id()))",
     null
   ],
   [
@@ -104,7 +104,7 @@
       "authenticated"
     ],
     "SELECT",
-    "travel_can_read(trip_id)",
+    "travel_flight_read(id)",
     null
   ],
   [
@@ -452,7 +452,7 @@
       "authenticated"
     ],
     "SELECT",
-    "travel_can_read(travel_ref_trip('lodging_stay'::text, stay_id))",
+    "travel_can_read_private(travel_ref_trip('lodging_stay'::text, stay_id))",
     null
   ],
   [
@@ -476,7 +476,7 @@
       "authenticated"
     ],
     "SELECT",
-    "travel_can_read(trip_id)",
+    "travel_can_read_private(trip_id)",
     null
   ],
   [
@@ -512,7 +512,7 @@
       "authenticated"
     ],
     "SELECT",
-    "travel_can_read(trip_id)",
+    "travel_can_read_private(trip_id)",
     null
   ],
   [
@@ -538,6 +538,42 @@
     "ALL",
     "false",
     "false"
+  ],
+  [
+    "public",
+    "trip_accommodations",
+    "lifecycle_delete",
+    "RESTRICTIVE",
+    [
+      "authenticated"
+    ],
+    "DELETE",
+    "app_trip_content_writable(trip_id, 'trip_accommodations'::text, 'DELETE'::text)",
+    null
+  ],
+  [
+    "public",
+    "trip_accommodations",
+    "lifecycle_insert",
+    "RESTRICTIVE",
+    [
+      "authenticated"
+    ],
+    "INSERT",
+    null,
+    "app_trip_content_writable(trip_id, 'trip_accommodations'::text, 'INSERT'::text)"
+  ],
+  [
+    "public",
+    "trip_accommodations",
+    "lifecycle_update",
+    "RESTRICTIVE",
+    [
+      "authenticated"
+    ],
+    "UPDATE",
+    "app_trip_content_writable(trip_id, 'trip_accommodations'::text, 'UPDATE'::text)",
+    "app_trip_content_writable(trip_id, 'trip_accommodations'::text, 'UPDATE'::text)"
   ],
   [
     "public",
@@ -646,6 +682,42 @@
     "ALL",
     "false",
     "false"
+  ],
+  [
+    "public",
+    "trip_bucket_list",
+    "lifecycle_delete",
+    "RESTRICTIVE",
+    [
+      "authenticated"
+    ],
+    "DELETE",
+    "app_trip_content_writable(trip_id, 'trip_bucket_list'::text, 'DELETE'::text)",
+    null
+  ],
+  [
+    "public",
+    "trip_bucket_list",
+    "lifecycle_insert",
+    "RESTRICTIVE",
+    [
+      "authenticated"
+    ],
+    "INSERT",
+    null,
+    "app_trip_content_writable(trip_id, 'trip_bucket_list'::text, 'INSERT'::text)"
+  ],
+  [
+    "public",
+    "trip_bucket_list",
+    "lifecycle_update",
+    "RESTRICTIVE",
+    [
+      "authenticated"
+    ],
+    "UPDATE",
+    "app_trip_content_writable(trip_id, 'trip_bucket_list'::text, 'UPDATE'::text)",
+    "app_trip_content_writable(trip_id, 'trip_bucket_list'::text, 'UPDATE'::text)"
   ],
   [
     "public",
@@ -769,6 +841,42 @@
   ],
   [
     "public",
+    "trip_category_budgets",
+    "lifecycle_delete",
+    "RESTRICTIVE",
+    [
+      "authenticated"
+    ],
+    "DELETE",
+    "app_trip_content_writable(trip_id, 'trip_category_budgets'::text, 'DELETE'::text)",
+    null
+  ],
+  [
+    "public",
+    "trip_category_budgets",
+    "lifecycle_insert",
+    "RESTRICTIVE",
+    [
+      "authenticated"
+    ],
+    "INSERT",
+    null,
+    "app_trip_content_writable(trip_id, 'trip_category_budgets'::text, 'INSERT'::text)"
+  ],
+  [
+    "public",
+    "trip_category_budgets",
+    "lifecycle_update",
+    "RESTRICTIVE",
+    [
+      "authenticated"
+    ],
+    "UPDATE",
+    "app_trip_content_writable(trip_id, 'trip_category_budgets'::text, 'UPDATE'::text)",
+    "app_trip_content_writable(trip_id, 'trip_category_budgets'::text, 'UPDATE'::text)"
+  ],
+  [
+    "public",
     "trip_expenses",
     "hotfix_guard_anon",
     "RESTRICTIVE",
@@ -782,13 +890,49 @@
   [
     "public",
     "trip_expenses",
+    "lifecycle_delete",
+    "RESTRICTIVE",
+    [
+      "authenticated"
+    ],
+    "DELETE",
+    "app_trip_content_writable(trip_id, 'trip_expenses'::text, 'DELETE'::text)",
+    null
+  ],
+  [
+    "public",
+    "trip_expenses",
+    "lifecycle_insert",
+    "RESTRICTIVE",
+    [
+      "authenticated"
+    ],
+    "INSERT",
+    null,
+    "app_trip_content_writable(trip_id, 'trip_expenses'::text, 'INSERT'::text)"
+  ],
+  [
+    "public",
+    "trip_expenses",
+    "lifecycle_update",
+    "RESTRICTIVE",
+    [
+      "authenticated"
+    ],
+    "UPDATE",
+    "app_trip_content_writable(trip_id, 'trip_expenses'::text, 'UPDATE'::text)",
+    "app_trip_content_writable(trip_id, 'trip_expenses'::text, 'UPDATE'::text)"
+  ],
+  [
+    "public",
+    "trip_expenses",
     "phase1_allow_delete",
     "PERMISSIVE",
     [
       "authenticated"
     ],
     "DELETE",
-    "(app_can_edit_trip(trip_id) AND (EXISTS ( SELECT 1\n   FROM trips t\n  WHERE ((t.id = trip_expenses.trip_id) AND t.legacy_eligible AND t.legacy_group_edit))))",
+    "(app_trip_writable(trip_id) AND (created_by = app_current_member_id()))",
     null
   ],
   [
@@ -801,7 +945,7 @@
     ],
     "INSERT",
     null,
-    "(app_can_edit_trip(trip_id) AND (EXISTS ( SELECT 1\n   FROM trips t\n  WHERE ((t.id = trip_expenses.trip_id) AND t.legacy_eligible AND t.legacy_group_edit))))"
+    "(app_trip_writable(trip_id) AND (created_by = app_current_member_id()))"
   ],
   [
     "public",
@@ -824,8 +968,8 @@
       "authenticated"
     ],
     "UPDATE",
-    "(app_can_edit_trip(trip_id) AND (EXISTS ( SELECT 1\n   FROM trips t\n  WHERE ((t.id = trip_expenses.trip_id) AND t.legacy_eligible AND t.legacy_group_edit))))",
-    "(app_can_edit_trip(trip_id) AND (EXISTS ( SELECT 1\n   FROM trips t\n  WHERE ((t.id = trip_expenses.trip_id) AND t.legacy_eligible AND t.legacy_group_edit))))"
+    "(app_trip_writable(trip_id) AND (created_by = app_current_member_id()))",
+    "(app_trip_writable(trip_id) AND (created_by = app_current_member_id()))"
   ],
   [
     "public",
@@ -836,7 +980,7 @@
       "authenticated"
     ],
     "DELETE",
-    "(app_can_edit_trip(trip_id) AND (EXISTS ( SELECT 1\n   FROM trips t\n  WHERE ((t.id = trip_expenses.trip_id) AND t.legacy_eligible AND t.legacy_group_edit))))",
+    "(app_trip_writable(trip_id) AND (created_by = app_current_member_id()))",
     null
   ],
   [
@@ -849,7 +993,7 @@
     ],
     "INSERT",
     null,
-    "(app_can_edit_trip(trip_id) AND (EXISTS ( SELECT 1\n   FROM trips t\n  WHERE ((t.id = trip_expenses.trip_id) AND t.legacy_eligible AND t.legacy_group_edit))))"
+    "(app_trip_writable(trip_id) AND (created_by = app_current_member_id()))"
   ],
   [
     "public",
@@ -872,8 +1016,8 @@
       "authenticated"
     ],
     "UPDATE",
-    "(app_can_edit_trip(trip_id) AND (EXISTS ( SELECT 1\n   FROM trips t\n  WHERE ((t.id = trip_expenses.trip_id) AND t.legacy_eligible AND t.legacy_group_edit))))",
-    "(app_can_edit_trip(trip_id) AND (EXISTS ( SELECT 1\n   FROM trips t\n  WHERE ((t.id = trip_expenses.trip_id) AND t.legacy_eligible AND t.legacy_group_edit))))"
+    "(app_trip_writable(trip_id) AND (created_by = app_current_member_id()))",
+    "(app_trip_writable(trip_id) AND (created_by = app_current_member_id()))"
   ],
   [
     "public",
@@ -898,6 +1042,42 @@
     "ALL",
     "app_can_access_trip(trip_id)",
     "(app_can_access_trip(trip_id) AND (recorded_by = app_current_member_id()))"
+  ],
+  [
+    "public",
+    "trip_fx_rates",
+    "lifecycle_delete",
+    "RESTRICTIVE",
+    [
+      "authenticated"
+    ],
+    "DELETE",
+    "app_trip_content_writable(trip_id, 'trip_fx_rates'::text, 'DELETE'::text)",
+    null
+  ],
+  [
+    "public",
+    "trip_fx_rates",
+    "lifecycle_insert",
+    "RESTRICTIVE",
+    [
+      "authenticated"
+    ],
+    "INSERT",
+    null,
+    "app_trip_content_writable(trip_id, 'trip_fx_rates'::text, 'INSERT'::text)"
+  ],
+  [
+    "public",
+    "trip_fx_rates",
+    "lifecycle_update",
+    "RESTRICTIVE",
+    [
+      "authenticated"
+    ],
+    "UPDATE",
+    "app_trip_content_writable(trip_id, 'trip_fx_rates'::text, 'UPDATE'::text)",
+    "app_trip_content_writable(trip_id, 'trip_fx_rates'::text, 'UPDATE'::text)"
   ],
   [
     "public",
@@ -910,6 +1090,42 @@
     "ALL",
     "false",
     "false"
+  ],
+  [
+    "public",
+    "trip_itinerary",
+    "lifecycle_delete",
+    "RESTRICTIVE",
+    [
+      "authenticated"
+    ],
+    "DELETE",
+    "app_trip_content_writable(trip_id, 'trip_itinerary'::text, 'DELETE'::text)",
+    null
+  ],
+  [
+    "public",
+    "trip_itinerary",
+    "lifecycle_insert",
+    "RESTRICTIVE",
+    [
+      "authenticated"
+    ],
+    "INSERT",
+    null,
+    "app_trip_content_writable(trip_id, 'trip_itinerary'::text, 'INSERT'::text)"
+  ],
+  [
+    "public",
+    "trip_itinerary",
+    "lifecycle_update",
+    "RESTRICTIVE",
+    [
+      "authenticated"
+    ],
+    "UPDATE",
+    "app_trip_content_writable(trip_id, 'trip_itinerary'::text, 'UPDATE'::text)",
+    "app_trip_content_writable(trip_id, 'trip_itinerary'::text, 'UPDATE'::text)"
   ],
   [
     "public",
@@ -1018,6 +1234,42 @@
     "ALL",
     "false",
     "false"
+  ],
+  [
+    "public",
+    "trip_journals",
+    "lifecycle_delete",
+    "RESTRICTIVE",
+    [
+      "authenticated"
+    ],
+    "DELETE",
+    "app_trip_content_writable(trip_id, 'trip_journals'::text, 'DELETE'::text)",
+    null
+  ],
+  [
+    "public",
+    "trip_journals",
+    "lifecycle_insert",
+    "RESTRICTIVE",
+    [
+      "authenticated"
+    ],
+    "INSERT",
+    null,
+    "app_trip_content_writable(trip_id, 'trip_journals'::text, 'INSERT'::text)"
+  ],
+  [
+    "public",
+    "trip_journals",
+    "lifecycle_update",
+    "RESTRICTIVE",
+    [
+      "authenticated"
+    ],
+    "UPDATE",
+    "app_trip_content_writable(trip_id, 'trip_journals'::text, 'UPDATE'::text)",
+    "app_trip_content_writable(trip_id, 'trip_journals'::text, 'UPDATE'::text)"
   ],
   [
     "public",
@@ -1126,6 +1378,42 @@
     "ALL",
     "false",
     "false"
+  ],
+  [
+    "public",
+    "trip_member_ticket_status",
+    "lifecycle_delete",
+    "RESTRICTIVE",
+    [
+      "authenticated"
+    ],
+    "DELETE",
+    "app_trip_content_writable(( SELECT i.trip_id\n   FROM trip_itinerary i\n  WHERE (i.id = trip_member_ticket_status.itinerary_id)), 'trip_member_ticket_status'::text, 'DELETE'::text)",
+    null
+  ],
+  [
+    "public",
+    "trip_member_ticket_status",
+    "lifecycle_insert",
+    "RESTRICTIVE",
+    [
+      "authenticated"
+    ],
+    "INSERT",
+    null,
+    "app_trip_content_writable(( SELECT i.trip_id\n   FROM trip_itinerary i\n  WHERE (i.id = trip_member_ticket_status.itinerary_id)), 'trip_member_ticket_status'::text, 'INSERT'::text)"
+  ],
+  [
+    "public",
+    "trip_member_ticket_status",
+    "lifecycle_update",
+    "RESTRICTIVE",
+    [
+      "authenticated"
+    ],
+    "UPDATE",
+    "app_trip_content_writable(( SELECT i.trip_id\n   FROM trip_itinerary i\n  WHERE (i.id = trip_member_ticket_status.itinerary_id)), 'trip_member_ticket_status'::text, 'UPDATE'::text)",
+    "app_trip_content_writable(( SELECT i.trip_id\n   FROM trip_itinerary i\n  WHERE (i.id = trip_member_ticket_status.itinerary_id)), 'trip_member_ticket_status'::text, 'UPDATE'::text)"
   ],
   [
     "public",
@@ -1346,6 +1634,42 @@
   [
     "public",
     "trip_memos",
+    "lifecycle_delete",
+    "RESTRICTIVE",
+    [
+      "authenticated"
+    ],
+    "DELETE",
+    "app_trip_content_writable(trip_id, 'trip_memos'::text, 'DELETE'::text)",
+    null
+  ],
+  [
+    "public",
+    "trip_memos",
+    "lifecycle_insert",
+    "RESTRICTIVE",
+    [
+      "authenticated"
+    ],
+    "INSERT",
+    null,
+    "app_trip_content_writable(trip_id, 'trip_memos'::text, 'INSERT'::text)"
+  ],
+  [
+    "public",
+    "trip_memos",
+    "lifecycle_update",
+    "RESTRICTIVE",
+    [
+      "authenticated"
+    ],
+    "UPDATE",
+    "app_trip_content_writable(trip_id, 'trip_memos'::text, 'UPDATE'::text)",
+    "app_trip_content_writable(trip_id, 'trip_memos'::text, 'UPDATE'::text)"
+  ],
+  [
+    "public",
+    "trip_memos",
     "phase1_allow_delete",
     "PERMISSIVE",
     [
@@ -1478,13 +1802,49 @@
   [
     "public",
     "trip_photos",
+    "lifecycle_delete",
+    "RESTRICTIVE",
+    [
+      "authenticated"
+    ],
+    "DELETE",
+    "app_trip_content_writable(trip_id, 'trip_photos'::text, 'DELETE'::text)",
+    null
+  ],
+  [
+    "public",
+    "trip_photos",
+    "lifecycle_insert",
+    "RESTRICTIVE",
+    [
+      "authenticated"
+    ],
+    "INSERT",
+    null,
+    "app_trip_content_writable(trip_id, 'trip_photos'::text, 'INSERT'::text)"
+  ],
+  [
+    "public",
+    "trip_photos",
+    "lifecycle_update",
+    "RESTRICTIVE",
+    [
+      "authenticated"
+    ],
+    "UPDATE",
+    "app_trip_content_writable(trip_id, 'trip_photos'::text, 'UPDATE'::text)",
+    "app_trip_content_writable(trip_id, 'trip_photos'::text, 'UPDATE'::text)"
+  ],
+  [
+    "public",
+    "trip_photos",
     "phase1_allow_delete",
     "PERMISSIVE",
     [
       "authenticated"
     ],
     "DELETE",
-    "(app_can_edit_trip(trip_id) AND (EXISTS ( SELECT 1\n   FROM trips t\n  WHERE ((t.id = trip_photos.trip_id) AND t.legacy_eligible AND t.legacy_group_edit))))",
+    "((app_trip_role(trip_id) = ANY (ARRAY['organizer'::text, 'participant'::text])) AND (created_by IS NOT NULL) AND ((created_by = app_current_member_id()) OR (app_trip_role(trip_id) = 'organizer'::text)))",
     null
   ],
   [
@@ -1520,8 +1880,8 @@
       "authenticated"
     ],
     "UPDATE",
-    "(app_can_edit_trip(trip_id) AND (EXISTS ( SELECT 1\n   FROM trips t\n  WHERE ((t.id = trip_photos.trip_id) AND t.legacy_eligible AND t.legacy_group_edit))))",
-    "(app_can_edit_trip(trip_id) AND (EXISTS ( SELECT 1\n   FROM trips t\n  WHERE ((t.id = trip_photos.trip_id) AND t.legacy_eligible AND t.legacy_group_edit))))"
+    "((app_trip_role(trip_id) = ANY (ARRAY['organizer'::text, 'participant'::text])) AND (created_by IS NOT NULL) AND ((created_by = app_current_member_id()) OR (app_trip_role(trip_id) = 'organizer'::text)))",
+    "((app_trip_role(trip_id) = ANY (ARRAY['organizer'::text, 'participant'::text])) AND (created_by IS NOT NULL) AND ((created_by = app_current_member_id()) OR (app_trip_role(trip_id) = 'organizer'::text)))"
   ],
   [
     "public",
@@ -1532,7 +1892,7 @@
       "authenticated"
     ],
     "DELETE",
-    "(app_can_edit_trip(trip_id) AND (EXISTS ( SELECT 1\n   FROM trips t\n  WHERE ((t.id = trip_photos.trip_id) AND t.legacy_eligible AND t.legacy_group_edit))))",
+    "((app_trip_role(trip_id) = ANY (ARRAY['organizer'::text, 'participant'::text])) AND (created_by IS NOT NULL) AND ((created_by = app_current_member_id()) OR (app_trip_role(trip_id) = 'organizer'::text)))",
     null
   ],
   [
@@ -1568,8 +1928,8 @@
       "authenticated"
     ],
     "UPDATE",
-    "(app_can_edit_trip(trip_id) AND (EXISTS ( SELECT 1\n   FROM trips t\n  WHERE ((t.id = trip_photos.trip_id) AND t.legacy_eligible AND t.legacy_group_edit))))",
-    "(app_can_edit_trip(trip_id) AND (EXISTS ( SELECT 1\n   FROM trips t\n  WHERE ((t.id = trip_photos.trip_id) AND t.legacy_eligible AND t.legacy_group_edit))))"
+    "((app_trip_role(trip_id) = ANY (ARRAY['organizer'::text, 'participant'::text])) AND (created_by IS NOT NULL) AND ((created_by = app_current_member_id()) OR (app_trip_role(trip_id) = 'organizer'::text)))",
+    "((app_trip_role(trip_id) = ANY (ARRAY['organizer'::text, 'participant'::text])) AND (created_by IS NOT NULL) AND ((created_by = app_current_member_id()) OR (app_trip_role(trip_id) = 'organizer'::text)))"
   ],
   [
     "public",
@@ -1582,6 +1942,42 @@
     "ALL",
     "false",
     "false"
+  ],
+  [
+    "public",
+    "trips",
+    "lifecycle_delete",
+    "RESTRICTIVE",
+    [
+      "authenticated"
+    ],
+    "DELETE",
+    "app_trip_content_writable(id, 'trips'::text, 'DELETE'::text)",
+    null
+  ],
+  [
+    "public",
+    "trips",
+    "lifecycle_insert",
+    "RESTRICTIVE",
+    [
+      "authenticated"
+    ],
+    "INSERT",
+    null,
+    "true"
+  ],
+  [
+    "public",
+    "trips",
+    "lifecycle_update",
+    "RESTRICTIVE",
+    [
+      "authenticated"
+    ],
+    "UPDATE",
+    "app_trip_content_writable(id, 'trips'::text, 'UPDATE'::text)",
+    "app_trip_content_writable(id, 'trips'::text, 'UPDATE'::text)"
   ],
   [
     "public",

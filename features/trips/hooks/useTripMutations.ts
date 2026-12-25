@@ -8,10 +8,10 @@ import { tripsApi, type TripPayload } from '../api';
 export function useSaveTrip() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async (vars: { id: string | null; payload: TripPayload; coverFile?: File | null; onTripSaved?: (tripId: string) => void }) => {
+    mutationFn: async (vars: { id: string | null; payload: TripPayload; expectedVersion?: number; coverFile?: File | null; onTripSaved?: (tripId: string) => void }) => {
       const operation = captureSessionOperation();
       const result = vars.id
-        ? await operation.run(() => tripsApi.update(vars.id!, vars.payload))
+        ? await operation.run(() => tripsApi.update(vars.id!, vars.payload, vars.expectedVersion))
         : await operation.run(() => tripsApi.create(vars.payload));
       requireMutationRows(result);
       const tripId = vars.id ?? (Array.isArray(result.data) ? result.data[0]?.id : result.data?.id);
@@ -20,7 +20,7 @@ export function useSaveTrip() {
       if (vars.coverFile) {
         try {
           const coverUrl = await operation.run(() => tripsApi.uploadCover(vars.coverFile!, tripId));
-          requireMutationRows(await operation.run(() => tripsApi.update(tripId, { ...vars.payload, cover_url: coverUrl })));
+          requireMutationRows(await operation.run(() => tripsApi.update(tripId, { ...vars.payload, cover_url: coverUrl }, (Array.isArray(result.data) ? result.data[0] : result.data)?.version)));
         } catch (error) {
           if (isSessionChangedError(error)) throw error;
           await operation.run(() => queryClient.invalidateQueries({ queryKey: ['trips'] }));

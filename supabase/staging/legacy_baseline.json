@@ -1,7 +1,7 @@
 {
   "warning": "STAGING-ONLY, reproduces insecure legacy ACL; apply only to an isolated staging project with synthetic data; never to production",
   "layer": "legacy_baseline",
-  "sourceHead": "fb1af820c2a9ae201789b075bc8d04bab2074006",
+  "sourceHead": "1a5e6be20defb0b8cb5a982cf515f0445ec6efa8",
   "sourceDirty": true,
   "generated": true,
   "blocked": [],

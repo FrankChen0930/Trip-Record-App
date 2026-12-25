@@ -53,3 +53,42 @@ test('realtime rollback composes with core rollback without CASCADE or losing th
   assert.equal((await db.query("select to_regnamespace('app_hotfix_1_0') as core")).rows[0].core, 'app_hotfix_1_0');
   assert.equal((await db.query('select count(*)::int as n from app_hotfix_realtime_1_0.publication_restore')).rows[0].n, 1);
 }));
+
+test('00400 alone after Dashboard removal restores the exact pre-state without itinerary',async()=>fixture(async db=>{
+  await db.exec('create table public.demo_unrelated(id uuid primary key); create publication supabase_realtime for table public.trip_itinerary,public.groups,public.demo_unrelated; alter publication supabase_realtime drop table public.trip_itinerary');
+  const before=await tables(db);
+  await db.exec(forward); await db.exec(forward);
+  assert.deepEqual(await tables(db),['demo_unrelated']);
+  assert.deepEqual((await db.query('select tables from app_hotfix_realtime_1_0.publication_restore')).rows[0].tables,['groups']);
+  await db.exec(rollback); await db.exec(rollback);
+  assert.deepEqual(await tables(db),before);
+}));
+test('00400 absence emits explicit safe skip NOTICE without creating publication',async()=>fixture(async db=>{
+  const notices=[];
+  await db.exec(forward,{onNotice:n=>notices.push(n.message)});
+  assert.ok(notices.includes('REALTIME_PUBLICATION_ABSENT'));
+  assert.equal((await db.query("select count(*)::int n from pg_publication where pubname='supabase_realtime'")).rows[0].n,0);
+}));
+test('preflight and postcheck distinguish all five publication states without changing catalogs',async()=>fixture(async db=>{
+  await db.exec(await sql('20261225000100_hotfix_rls.sql'));
+  const states=[
+    ['publication absent',null],
+    ['not published','create publication supabase_realtime for table public.groups'],
+    ['published','create publication supabase_realtime for table public.trip_itinerary'],
+    ['all-tables','create publication supabase_realtime for all tables'],
+    ['schema-scoped','create publication supabase_realtime for tables in schema public'],
+  ];
+  for (const [state,setup] of states) {
+    await db.exec('drop publication if exists supabase_realtime');
+    if(setup) await db.exec(setup);
+    const before=await tables(db);
+    for (const file of ['preflight_readonly.sql','postcheck_readonly.sql']) {
+      const reports=await db.exec(await sql(file));
+      const report=reports.flatMap(r=>r.rows??[]).find(r=>r.table_name==='trip_itinerary' && 'publication_status' in r);
+      assert.ok(report,`${file}: explicit state row required`);
+      assert.equal(report.publication_status,state,file);
+      assert.equal(report.published,['published','all-tables','schema-scoped'].includes(state));
+      assert.deepEqual(await tables(db),before);
+    }
+  }
+}));

@@ -1,3 +1,4 @@
+import { updateTripWithVersion } from './updateTrip';
 import { captureSessionOperation } from '@/features/auth/sessionBoundary';
 import { supabase } from '@/lib/supabase/client';
 
@@ -25,10 +26,10 @@ export const tripsApi = {
       .not('lat', 'is', null).order('id').range(from, to),
 
   create: (payload: TripPayload) =>
-    supabase.from('trips').insert([payload]).select('id').single(),
+    supabase.from('trips').insert([payload]).select(process.env.NEXT_PUBLIC_FEATURE_PHASE1_MEMBERSHIP === '1' ? 'id,version' : 'id').returns<{ id: string; version?: number }[]>().single(),
 
-  update: (id: string, payload: TripPayload) =>
-    supabase.from('trips').update(payload).eq('id', id).select('id'),
+  update: (id: string, payload: TripPayload, expectedVersion?: number) =>
+    updateTripWithVersion(supabase, id, { ...payload }, expectedVersion, process.env.NEXT_PUBLIC_FEATURE_PHASE1_MEMBERSHIP === '1'),
 
   remove: (id: string) =>
     supabase.from('trips').delete().eq('id', id).select('id'),

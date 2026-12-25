@@ -1,3 +1,4 @@
+import { authorizeMediaWrite } from '@/lib/server/mediaWrite';
 import { thumbKeyFor } from '@/features/photos/lib/keys';
 import { requireMember, requireTrip, authErrorResponse } from '@/lib/serverAuth';
 import { checkOrigin } from '@/lib/apiGuard';
@@ -42,6 +43,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'INVALID_MEDIA_SIZE_OR_TYPE' }, { status: 400 });
     }
     await requireTrip(auth, tripId);
+    await authorizeMediaWrite(auth, tripId);
 
     const key = `trips/${tripId}/day${dayNum}/${crypto.randomUUID()}.${String(ext).toLowerCase()}`;
     const uploadUrl = await getSignedUrl(

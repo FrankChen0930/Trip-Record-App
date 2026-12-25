@@ -336,7 +336,7 @@ export default function PlanPage() {
   const pickTransport = async (transport: string) => {
     if (!writesAllowed.current) return;
     try {
-      await setDefaultTransport.mutateAsync({ transport, applyToExisting: applyTransportToExisting });
+      await setDefaultTransport.mutateAsync({ transport, applyToExisting: applyTransportToExisting, expectedVersion: tripInfo?.version });
       toast(applyTransportToExisting ? `主要交通已設為${transport}，並套用到現有行程卡` : `主要交通已設為${transport}，之後的新行程卡都會預設${transport}`, 'success');
       setTransportOpen(false);
       setApplyTransportToExisting(false);

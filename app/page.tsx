@@ -1,4 +1,5 @@
 'use client';
+import { membershipEnabled } from '@/features/management/hooks';
 
 import { confirmInSession, isSessionChangedError } from '@/features/auth/sessionBoundary';
 import QueryError from '@/components/QueryError';
@@ -53,6 +54,7 @@ export default function HomePage() {
   const today = localToday();
 
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [editingVersion, setEditingVersion] = useState<number | undefined>(undefined);
   const [name, setName] = useState('');
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
@@ -79,7 +81,7 @@ export default function HomePage() {
   }, [myId, groupMembers]);
 
   // Admin sees all; other members see their authorized groups.
-  const filteredTrips = useMemo(() => filterHomeTrips(trips, { isAdmin, myId, myGroupIds }, activeGroupFilter),
+  const filteredTrips = useMemo(() => filterHomeTrips(trips, { isAdmin, myId, myGroupIds }, activeGroupFilter, membershipEnabled),
     [trips, myId, isAdmin, myGroupIds, activeGroupFilter]);
 
   const visibleTripIds = filteredTrips.map(trip => trip.id);
@@ -131,7 +133,7 @@ export default function HomePage() {
       group_id: selectedGroupId || null,
     };
     try {
-      await saveTrip.mutateAsync({ id: editingId, payload, coverFile, onTripSaved: setEditingId });
+      await saveTrip.mutateAsync({ id: editingId, payload, expectedVersion: editingVersion, coverFile, onTripSaved: setEditingId });
       toast(editingId ? '旅程變更已儲存' : '新旅程已開啟！', 'success');
       closeModal();
     } catch (error) {
@@ -146,7 +148,7 @@ export default function HomePage() {
   };
 
   const openEditModal = (trip: Trip) => {
-    setEditingId(trip.id); setName(trip.name); setStartDate(trip.start_date);
+    setEditingId(trip.id); setEditingVersion(trip.version); setName(trip.name); setStartDate(trip.start_date);
     setEndDate(trip.end_date || ''); setCoverUrl(trip.cover_url || '');
     setSelectedGroupId(tripGroupSelection(isAdmin, availableGroups.map(group => group.id), trip.group_id || null)); setModalOpen(true);
   };

@@ -10,7 +10,7 @@ begin
  select * into strict saved from app_hotfix_realtime_1_0.publication_restore;
  select oid into pub from pg_catalog.pg_publication where pubname='supabase_realtime';
  if saved.publication_oid is distinct from pub then raise exception 'REALTIME_PUBLICATION_DRIFT'; end if;
- if pub is null then return; end if;
+ if pub is null then raise notice 'REALTIME_PUBLICATION_ABSENT'; return; end if;
  if exists(select 1 from pg_catalog.pg_publication where oid=pub and puballtables)
  or exists(select 1 from pg_catalog.pg_publication_namespace where pnpubid=pub)
  then raise exception 'REALTIME_PUBLICATION_SCOPE_REVIEW_REQUIRED'; end if;

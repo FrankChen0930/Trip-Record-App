@@ -39,10 +39,11 @@ test('manifest plan verifies digests, enforces phase dependency order including 
   assert.equal(b.length, 5);
   await assert.rejects(plan({ layer: 'legacy_baseline', from: 'hotfix_baseline' }), /LAYER_ORDER/);
   const c = await plan({ layer: 'upgrade', from: 'hotfix_baseline' });
-  assert.equal(c.length, 9);
-  assert.ok(c.slice(0, 6).every(entry => entry.path.startsWith('supabase/phase1/')));
-  assert.ok(c.slice(6, 8).every(entry => entry.path.startsWith('supabase/phase2/')));
-  assert.equal(c[8].path, 'supabase/phase3/20261226000400_import_batches.sql');
+  assert.equal(c.length, 10);
+  assert.equal(c[6].path, 'supabase/phase1/20261226001000_trip_lifecycle.sql');
+  assert.ok(c.slice(0, 7).every(entry => entry.path.startsWith('supabase/phase1/')));
+  assert.ok(c.slice(7, 9).every(entry => entry.path.startsWith('supabase/phase2/')));
+  assert.equal(c[9].path, 'supabase/phase3/20261226000400_import_batches.sql');
   const manifest = await loadLayer('hotfix_baseline');
   assert.ok(manifest.optional[0].after.includes('00600'));
   assert.ok(manifest.optional[0].before.includes('00200'));

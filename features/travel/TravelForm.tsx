@@ -27,6 +27,11 @@ export function TravelForm({kind,tripId,initial,memberIds,onSaved,onClose}:{kind
    const time=(key:string,tz:string)=>{const value=str(key);try{if(value) instant(value,tz);}catch{throw new Error('當地日期時間或時區無效，請核對日光節約時間');}return value||null;};
    const tz=str('tz')||'Asia/Seoul';
    if(!isTimeZone(tz)) throw new Error('請填寫有效的 IANA 時區，例如 Asia/Seoul');
+   if (kind==='flight' && committed && !initial) {
+     const selected=form.getAll('member').map(String), missing=selected.filter(id=>!linked.includes(id));
+     await travelApi.addMembers('flight',committed.id,missing,operation);
+     operation.assert(); setLinked([...linked,...missing]);
+   }
    const base={trip_id:tripId};
    const price=kind==='stay'||kind==='transport'?bookingPrice(str('amount'),str('currency')):null;
    let row:Booking;

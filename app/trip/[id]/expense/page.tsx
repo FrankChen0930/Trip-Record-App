@@ -244,7 +244,7 @@ export default function TripExpensePage() {
       <div className="fixed top-0 left-0 w-full z-0 h-[280px] overflow-hidden bg-[var(--color-photo-base)]">
         <img
           alt=""
-          src={coverUrl || "https://images.unsplash.com/photo-1554224155-6726b3ff858f"}
+          src={coverUrl || "/default-trip-cover.svg"}
           className="w-full h-full object-cover"
           style={{ opacity, transform: reducedMotion ? undefined : `scale(${1 + scrollY * 0.001})` }}
         />

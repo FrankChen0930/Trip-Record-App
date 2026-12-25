@@ -27,10 +27,12 @@ export const test = base.extend<{ mock: { writes: Write[]; blocked: string[]; ta
       photo.storage_path = `trips/${photo.trip_id}/day${photo.day}/synthetic-${photo.id}.jpg`;
       photo.url = '';
     }
+    for (const trip of tables.trips) trip.version ??= 1;
     for (const [index, trip] of tables.trips.entries()) trip.cover_url = index === 0
       ? `http://127.0.0.1:54321/storage/v1/object/public/trip-covers/covers/${trip.id}/legacy.jpg`
       : `covers/${trip.id}/synthetic.jpg`;
     if (phase1) seedPhase1(tables);
+    for (const trip of tables.trips) trip.version ??= 1;
     let signedSequence = 0;
     let next = 1000;
     // Synthetic auth session, no PIN/local identity. 99 represents signed-in unbound.
@@ -52,7 +54,9 @@ export const test = base.extend<{ mock: { writes: Write[]; blocked: string[]; ta
     const switchActor = async (actor: number) => {
       await changeSession(actor);
     };
-    const canTrip = (tripId: unknown) => !!me && tables.trips.some(t => t.id === tripId && (me.role === 'admin' || myGroups.includes(t.group_id)));
+    const canTrip = (tripId: unknown) => !!me && tables.trips.some(t => t.id === tripId && (phase1
+      ? me.status === 'active' && (t.organizer_member_id === me.id || tables.trip_participants.some(p => p.trip_id === tripId && p.member_id === me.id))
+      : me.role === 'admin' || myGroups.includes(t.group_id)));
     const canRead = (table: string, row: Row): boolean => {
       if (!me) return false;
       const refTrip = (kind: unknown, ref: unknown) => tables[kind === 'flight_segment' ? 'flight_segments' : kind === 'lodging_stay' ? 'lodging_stays' : kind === 'transport_segment' ? 'transport_segments' : 'wallet_items'].find(r => r.id === ref)?.trip_id;
@@ -63,6 +67,7 @@ export const test = base.extend<{ mock: { writes: Write[]; blocked: string[]; ta
       if (table === 'lodging_stay_members') return canTrip(refTrip('lodging_stay',row.stay_id));
       if (table === 'travel_preparation_status') return false; // baseline has no organizer field
       if (table === 'trips') return canTrip(row.id);
+      if (table === 'trip_members' && phase1 && tables.trip_participants.some(p => p.member_id === row.id && canTrip(p.trip_id))) return true;
       if (table === 'trip_members') return me.role === 'admin' || row.id === me.id || tables.group_members.some(g => g.member_id === row.id && myGroups.includes(g.group_id));
       if (table === 'groups' || table === 'group_members') return me.role === 'admin' || myGroups.includes(table === 'groups' ? row.id : row.group_id);
       if (table === 'wish_places') return me.role === 'admin' || row.found_by === me.id;
@@ -199,11 +204,11 @@ export const test = base.extend<{ mock: { writes: Write[]; blocked: string[]; ta
               const keys = url.searchParams.get('on_conflict')?.split(',');
               const existing = req.headers().prefer?.includes('resolution=merge-duplicates') && keys ? tables[table].find(r => keys.every(k => r[k] === row[k])) : undefined;
               if (existing) { Object.assign(existing, row); return existing; }
-              const created = { id: id(next++), created_at: '2026-12-24T00:00:00Z', ...(['flight_segments','lodging_stays','transport_segments','wallet_items','booking_private_details'].includes(table) ? { version: 1 } : {}), ...row };
+              const created = { id: id(next++), created_at: '2026-12-24T00:00:00Z', ...(['trips','flight_segments','lodging_stays','transport_segments','wallet_items','booking_private_details'].includes(table) ? { version: 1 } : {}), ...row };
               tables[table].push(created); return created;
             });
           }
-          if (method === 'PATCH') rows.forEach(row => Object.assign(row, body));
+          if (method === 'PATCH') rows.forEach(row => { Object.assign(row, body); if (phase1 && table === 'trips') row.version = Number(row.version) + 1; });
           if (method === 'DELETE') tables[table] = tables[table].filter(row => !rows.includes(row));
           if (!req.headers().prefer?.includes('return=representation')) { await route.fulfill({ status: 204 }); return; }
         }

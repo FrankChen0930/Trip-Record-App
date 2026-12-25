@@ -49,11 +49,18 @@ from pg_catalog.pg_publication_tables pt
 join pg_catalog.pg_namespace n on n.nspname=pt.schemaname
 join pg_catalog.pg_class c on c.relnamespace=n.oid and c.relname=pt.tablename
 where pt.pubname='supabase_realtime' order by pt.schemaname,pt.tablename;
--- Includes unpublished public tables; d=default, f=full, i=index, n=nothing.
+-- Explicit state includes absent publication and unpublished public tables.
 select c.relname as table_name,c.relreplident as replica_identity,
  exists(select 1 from pg_catalog.pg_publication_tables pt where pt.pubname='supabase_realtime'
- and pt.schemaname=n.nspname and pt.tablename=c.relname) as published
+   and pt.schemaname=n.nspname and pt.tablename=c.relname) as published,
+ case when p.oid is null then 'publication absent'
+   when p.puballtables then 'all-tables'
+   when exists(select 1 from pg_catalog.pg_publication_namespace pn where pn.pnpubid=p.oid) then 'schema-scoped'
+   when exists(select 1 from pg_catalog.pg_publication_tables pt where pt.pubname=p.pubname
+     and pt.schemaname=n.nspname and pt.tablename=c.relname) then 'published'
+   else 'not published' end as publication_status
 from pg_catalog.pg_class c join pg_catalog.pg_namespace n on n.oid=c.relnamespace
+left join pg_catalog.pg_publication p on p.pubname='supabase_realtime'
 where n.nspname='public' and c.relkind in ('r','p') order by c.relname;
 select p.pubname,n.nspname as published_schema
 from pg_catalog.pg_publication_namespace pn

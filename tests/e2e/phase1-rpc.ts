@@ -32,6 +32,13 @@ export function phase1Rpc(tables: Record<string, Row[]>, current: () => Row | un
     application.status = 'approved';
     return result;
   }
+  const tripRole = (tripId: unknown) => {
+    const me = current(), trip = tables.trips.find(t => t.id === tripId);
+    if (!me || me.status !== 'active' || !trip) return 'none';
+    if (trip.organizer_member_id === me.id) return 'organizer';
+    if (tables.trip_participants.some(p => p.trip_id === tripId && p.member_id === me.id)) return 'participant';
+    return trip.visibility !== 'private' && tables.group_members.some(g => g.member_id === me.id && g.group_id === trip.group_id) ? 'spectator' : 'none';
+  };
   return (name: string, args: Row): { data?: unknown; error?: unknown } | null => {
     if (!name.startsWith('app_') || name === 'app_list_members') return null;
     try {
@@ -65,14 +72,24 @@ export function phase1Rpc(tables: Record<string, Row[]>, current: () => Row | un
       else if (name === 'app_approve_application') data = approve(args.p_id);
       else if (name === 'app_reject_application') { const a = applications.find(a => a.id === args.p_id)!; if (!admin(invitations.find(i => i.id === a.invitation_id)?.groupId)) return error('INVITE_FORBIDDEN'); a.status = 'rejected'; }
       else if (name === 'app_revoke_invitation') { const i = invitations.find(i => i.id === args.p_id)!; if (!admin(i.groupId)) return error('INVITE_FORBIDDEN'); i.revokedAt = new Date().toISOString(); }
-      else if (name === 'app_trip_role') data = tables.trips.some(t => t.id === args.p_trip && t.organizer_member_id === me?.id) ? 'organizer' : tables.trip_participants.some(p => p.trip_id === args.p_trip && p.member_id === me?.id) ? 'participant' : 'none';
+      else if (name === 'app_trip_role') data = tripRole(args.p_trip);
+      else if (name === 'app_trip_summaries') data = tables.trips.filter(t => tripRole(t.id) !== 'none').map(t => ({ id: t.id, name: t.name, start_date: t.start_date, end_date: t.end_date, cover_url: null }));
+      else if (name === 'app_trip_shared_content') {
+        const trip = tables.trips.find(t => t.id === args.p_trip);
+        data = tripRole(args.p_trip) !== 'none' && trip?.visibility === 'group_shared' ? {
+          itinerary: tables.trip_itinerary.filter(i => i.trip_id === args.p_trip && i.phase1_shared && i.item_type === 'activity').map(i => ({ id: i.id, day: i.day, startTime: i.start_time, endTime: i.end_time, location: i.location, lat: i.lat, lng: i.lng })), places: [], album: [],
+        } : null;
+      }
       else if (name === 'app_list_trip_participants') {
-        if (!tables.trips.some(t => t.id === args.p_trip && t.organizer_member_id === me?.id)) return error('TRIP_FORBIDDEN');
+        if (!['organizer','participant'].includes(tripRole(args.p_trip))) return error('TRIP_FORBIDDEN');
         data = tables.trip_participants.filter(p => p.trip_id === args.p_trip).map(p => ({ ...p, nickname: tables.trip_members.find(m => m.id === p.member_id)?.nickname }));
       } else if (name === 'app_set_trip_visibility' || name === 'app_add_trip_participant' || name === 'app_remove_trip_participant') {
         const trip = tables.trips.find(t => t.id === args.p_trip)!;
         if (trip.organizer_member_id !== me?.id) return error('ORGANIZER_REQUIRED');
-        if (name === 'app_set_trip_visibility') trip.visibility = args.p_visibility;
+        if (name === 'app_set_trip_visibility') {
+          if (args.p_expected_version !== trip.version) return error('TRIP_VERSION_CONFLICT');
+          trip.visibility = args.p_visibility; trip.version = Number(trip.version) + 1;
+        }
         else if (name === 'app_add_trip_participant') tables.trip_participants.push({ trip_id: trip.id, member_id: args.p_member, kind: 'group_member' });
         else tables.trip_participants = tables.trip_participants.filter(p => p.trip_id !== trip.id || p.member_id !== args.p_member);
       } else if (name === 'app_set_member_status') { if (me?.platform_role !== 'owner') return error('OWNER_REQUIRED'); tables.trip_members.find(m => m.id === args.p_member)!.status = args.p_status; }

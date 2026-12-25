@@ -1,6 +1,7 @@
 -- LOCAL ONLY. Disable flag first. Export new data before any destructive rollback.
 -- Fail closed if dropping columns/tables would lose Phase 2 financial information.
 begin;
+revoke select(base_currency),insert(base_currency),update(base_currency) on public.trips from authenticated;
 do $$ begin
   if exists(select 1 from public.trip_expenses where currency <> 'TWD' or kind <> 'actual' or category <> 'other' or custom_label <> '' or fx_rate_to_base is not null)
     or exists(select 1 from public.trips where base_currency <> 'TWD')

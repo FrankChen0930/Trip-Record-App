@@ -105,16 +105,21 @@ test('RC8 ticket index aborts on duplicates, never repairs data, serializes chec
   await db.exec(await sql(`${ticket}.rollback.sql`)); await db.exec(duplicate);
   assert.equal(await count(db,'select count(*)::int n from trip_member_ticket_status'),3);
 }));
-test('RC8 production Realtime subset forward/rollback, urgent script before core removes only itinerary',async()=>fixture(async db=>{
+test('RC8 production Realtime subset forward/rollback',async()=>fixture(async db=>{
   const members=async()=> (await db.query("select tablename from pg_publication_tables where pubname='supabase_realtime' order by tablename")).rows.map(r=>r.tablename);
   await db.exec('create publication supabase_realtime for table public.trip_itinerary');
   await db.exec(await sql(`${h1}.sql`));
   await db.exec(await sql('20261225000400_realtime_publication.sql')); assert.deepEqual(await members(),[]);
   await db.exec(await sql('20261225000400_realtime_publication.rollback.sql')); assert.deepEqual(await members(),['trip_itinerary']);
   await db.exec(await sql(`${h1}.rollback.sql`));
-  await db.exec('alter publication supabase_realtime add table public.groups');
+}));
+test('RC8 urgent script before core removes only itinerary idempotently and restores exactly it',async()=>fixture(async db=>{
+  const members=async()=> (await db.query("select tablename from pg_publication_tables where pubname='supabase_realtime' order by tablename")).rows.map(r=>r.tablename);
+  await db.exec('create publication supabase_realtime for table public.trip_itinerary,public.groups');
   const urgent=await sql('realtime_drop_trip_itinerary_only.sql');
   await db.exec(urgent); await db.exec(urgent); assert.deepEqual(await members(),['groups']);
+  assert.equal((await db.query('select was_published from app_hotfix_realtime_urgent.snapshot')).rows[0].was_published,true);
+  await db.exec(await sql('realtime_drop_trip_itinerary_only.rollback.sql'));
   await db.exec(await sql('realtime_drop_trip_itinerary_only.rollback.sql')); assert.deepEqual(await members(),['groups','trip_itinerary']);
 }));
 test('RC8 restrictive anonymous guards deny all 13 tables even after accidental table re-grants',async()=>fixture(async db=>{
@@ -144,4 +149,57 @@ test('RC8 restrictive anonymous guards deny all 13 tables even after accidental 
     await assert.rejects(db.query(inserts[t]),e=>e.code==='42501');
   }
   await db.exec('reset role');
+}));
+
+const urgentName = 'realtime_drop_trip_itinerary_only';
+const realtimeName = '20261225000400_realtime_publication';
+const realtimeTables = async db => (await db.query("select tablename from pg_publication_tables where pubname='supabase_realtime' order by tablename")).rows.map(r => r.tablename);
+async function noticeExec(db, name, expected) {
+  const notices = [];
+  await db.exec(await sql(name), { onNotice: n => notices.push(n.message) });
+  assert.ok(notices.includes(expected), `expected NOTICE ${expected}; got ${notices}`);
+}
+test('RC8 urgent Dashboard removal without snapshot safely records false and never republishes', async()=>fixture(async db=>{
+  await db.exec('create publication supabase_realtime for table public.trip_itinerary,public.groups; alter publication supabase_realtime drop table public.trip_itinerary');
+  await reject(db,await sql(`${urgentName}.rollback.sql`),/REALTIME_RESTORE_SNAPSHOT_REQUIRED/);
+  for (let i=0;i<2;i++) await noticeExec(db,`${urgentName}.sql`,'REALTIME_ALREADY_UNPUBLISHED');
+  assert.deepEqual((await db.query('select was_published from app_hotfix_realtime_urgent.snapshot')).rows,[{was_published:false}]);
+  await db.exec(await sql(`${urgentName}.rollback.sql`));
+  assert.deepEqual(await realtimeTables(db),['groups']);
+}));
+test('RC8 urgent absent publication safely records absence and rollback never creates it; later OID is drift', async()=>fixture(async db=>{
+  for (let i=0;i<2;i++) await noticeExec(db,`${urgentName}.sql`,'REALTIME_PUBLICATION_ABSENT');
+  assert.deepEqual((await db.query('select publication_oid,was_published from app_hotfix_realtime_urgent.snapshot')).rows,[{publication_oid:null,was_published:false}]);
+  await db.exec(await sql(`${urgentName}.rollback.sql`));
+  assert.equal(await count(db,"select count(*)::int n from pg_publication where pubname='supabase_realtime'"),0);
+  await db.exec('create publication supabase_realtime for table public.trip_itinerary');
+  for (const suffix of ['.sql','.rollback.sql']) await reject(db,await sql(urgentName+suffix),/REALTIME_PUBLICATION_DRIFT/);
+}));
+for (const scope of ['for all tables','for tables in schema public']) {
+  test(`RC8 urgent rejects ${scope} without a snapshot or membership changes`,async()=>fixture(async db=>{
+    await db.exec(`create publication supabase_realtime ${scope}`);
+    const before=await realtimeTables(db);
+    await reject(db,await sql(`${urgentName}.sql`),/REALTIME_PUBLICATION_SCOPE_REVIEW_REQUIRED/);
+    assert.deepEqual(await realtimeTables(db),before);
+    assert.equal((await db.query("select to_regclass('app_hotfix_realtime_urgent.snapshot') s")).rows[0].s,null);
+  }));
+}
+test('RC8 urgent rejects replaced publication OID in forward and rollback',async()=>fixture(async db=>{
+  await db.exec('create publication supabase_realtime for table public.trip_itinerary');
+  await db.exec(await sql(`${urgentName}.sql`));
+  await db.exec('drop publication supabase_realtime; create publication supabase_realtime for table public.groups');
+  for (const suffix of ['.sql','.rollback.sql']) await reject(db,await sql(urgentName+suffix),/REALTIME_PUBLICATION_DRIFT/);
+  assert.deepEqual(await realtimeTables(db),['groups']);
+}));
+test('RC8 urgent then core then 00400 rollback never republishes itinerary; urgent rollback is fenced by retained 00400 snapshot',async()=>fixture(async db=>{
+  await db.exec('create publication supabase_realtime for table public.trip_itinerary,public.groups');
+  await db.exec(await sql(`${urgentName}.sql`));
+  await db.exec(await sql(`${h1}.sql`));
+  await db.exec(await sql(`${realtimeName}.sql`));
+  await reject(db,await sql(`${urgentName}.rollback.sql`),/REALTIME_00400_SNAPSHOT_ACTIVE/);
+  assert.deepEqual(await realtimeTables(db),[]);
+  await db.exec(await sql(`${realtimeName}.rollback.sql`));
+  assert.deepEqual(await realtimeTables(db),['groups']);
+  await reject(db,await sql(`${urgentName}.rollback.sql`),/REALTIME_00400_SNAPSHOT_ACTIVE/);
+  assert.deepEqual(await realtimeTables(db),['groups']);
 }));

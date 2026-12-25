@@ -1,3 +1,6 @@
+import { membershipEnabled } from '@/features/management/hooks';
+import { membershipsApi } from '@/features/memberships/api';
+import { mergeTripSummaries } from '@/features/home/tripVisibility';
 import { queryError } from '@/lib/queryError';
 import { useQuery } from '@tanstack/react-query';
 import { tripsApi } from '../api';
@@ -10,7 +13,9 @@ export function useTrips() {
     queryFn: async (): Promise<Trip[]> => {
       const { data, error, status } = await tripsApi.list();
       if (error) throw queryError(error, status);
-      return data ?? [];
+      if (!membershipEnabled) return data ?? [];
+      const summaries = await membershipsApi.summaries();
+      return mergeTripSummaries(data ?? [], summaries);
     },
   });
 }

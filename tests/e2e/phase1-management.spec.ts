@@ -208,3 +208,74 @@ test('email-bound acceptance rejects wrong email, revoke blocks subsequent previ
   await page.goto(`/invite/${token}`);
   await expect(page.getByRole('main').getByRole('alert')).toContainText('此邀請已撤銷');
 });
+
+for (const kind of ['cross_group', 'one_off']) test(`Batch 1: ${kind} companion sees home trip, enters and retains unbound split member`, async ({ page, mock }) => {
+  const trip = mock.tables.trips.find(t => t.id === id(40))!;
+  trip.visibility = 'private';
+  mock.tables.trip_participants.push({ trip_id: id(40), member_id: id(22), kind }, { trip_id: id(40), member_id: id(24), kind: 'unbound' });
+  if (kind === 'one_off') mock.tables.group_members = mock.tables.group_members.filter(g => g.member_id !== id(22));
+  await page.goto('/members');
+  await mock.switchActor(22);
+  await page.goto('/');
+  await expect(page.locator(`[data-trip-card="${id(40)}"]`)).toContainText(String(trip.name));
+  await page.locator(`[data-trip-card="${id(40)}"] a`).click();
+  await expect(page.getByRole('heading', { name: String(trip.name), exact: true })).toBeVisible();
+  await expect(page.getByText('無法存取旅程', { exact: true })).toHaveCount(0);
+  await page.goto(`/trip/${id(40)}/expense`);
+  await page.locator('button.fab-button').click();
+  await expect(page.locator('.modal-content').getByRole('button', { name: '合成歷史旅伴', exact: true })).toBeVisible();
+  await page.reload();
+  await expect(page.locator('button.fab-button')).toBeVisible();
+  await expect(page.getByText('無法存取旅程', { exact: true })).toHaveCount(0);
+  expect(mock.blocked).toEqual([]);
+});
+
+test('Batch 1: spectator gets shared projection on any child route; limited summary and outsider denial', async ({ page, mock }) => {
+  const trip = mock.tables.trips.find(t => t.id === id(40))!;
+  trip.visibility = 'group_shared';
+  const item = mock.tables.trip_itinerary.find(i => i.trip_id === id(40))!;
+  item.phase1_shared = true;
+  item.note = '合成秘密註記不可外流';
+  await page.goto('/'); // Owner is a group spectator; ownership gives no participant bypass.
+  const card = page.locator(`[data-trip-card="${id(40)}"]`);
+  await expect(card).toBeVisible();
+  await expect(card.getByRole('button')).toHaveCount(0);
+  const privateReads: string[] = [];
+  page.on('request', request => {
+    const path = new URL(request.url()).pathname;
+    if (['trip_expenses', 'flight_segments', 'lodging_stays', 'app_list_trip_participants'].some(t => path.endsWith(`/${t}`))) privateReads.push(path);
+  });
+  await page.goto(`/trip/${id(40)}/expense`);
+  await expect(page.getByText('群組分享・僅供瀏覽')).toBeVisible();
+  await expect(page.getByRole('heading', { name: '分享行程', exact: true })).toBeVisible();
+  await expect(page.getByText(String(item.location), { exact: false })).toBeVisible();
+  await expect(page.getByText('合成秘密註記不可外流')).toHaveCount(0);
+  expect(privateReads).toEqual([]);
+  trip.visibility = 'limited';
+  await page.reload();
+  await expect(page.getByText('群組分享・僅供瀏覽')).toBeVisible();
+  await expect(page.getByRole('heading', { name: '分享行程', exact: true })).toHaveCount(0);
+  await mock.switchActor(22);
+  await page.goto('/');
+  await expect(page.locator(`[data-trip-card="${id(40)}"]`)).toHaveCount(0);
+  await page.goto(`/trip/${id(40)}`);
+  await expect(page.getByRole('heading', { name: '無法存取旅程', exact: true })).toBeVisible();
+  expect(mock.blocked).toEqual([]);
+});
+
+test('R12: stale trip settings show Traditional Chinese conflict and preserve newer visibility', async ({ page, mock }) => {
+  await page.goto('/members');
+  await mock.switchActor(21);
+  await page.goto(`/trip/${id(40)}/settings`);
+  await expect(page.getByLabel('旅程可見性')).toHaveValue('limited');
+  const trip = mock.tables.trips.find(t => t.id === id(40))!;
+  const expectedVersion = trip.version;
+  trip.version = Number(trip.version) + 1;
+  trip.visibility = 'private';
+  await page.getByLabel('旅程可見性').selectOption('group_shared');
+  await page.getByRole('dialog').getByRole('button', { name: '確認', exact: true }).click();
+  await expect(page.getByRole('main').getByRole('alert')).toContainText('旅程已被其他人更新，請重新整理後再試。');
+  expect(trip.visibility).toBe('private');
+  expect(mock.writes.find(w => w.table === 'app_set_trip_visibility')?.body).toMatchObject({ p_expected_version: expectedVersion });
+  expect(mock.blocked).toEqual([]);
+});

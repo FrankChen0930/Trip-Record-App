@@ -9,6 +9,8 @@ drop table public.lodging_stay_members;
 drop table public.lodging_stays;
 drop table public.flight_segment_passengers;
 drop table public.flight_segments;
+drop function public.travel_flight_read(uuid);
+drop function public.travel_flight_assign(uuid);
 drop function public.travel_guard_update();
 drop function public.travel_validate();
 drop function public.travel_ref_trip(text,uuid);

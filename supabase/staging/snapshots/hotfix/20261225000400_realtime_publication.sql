@@ -34,7 +34,7 @@ begin
  end if;
  select * into strict saved from app_hotfix_realtime_1_0.publication_restore;
  if saved.publication_oid is distinct from pub then raise exception 'REALTIME_PUBLICATION_DRIFT'; end if;
- if pub is null then return; end if;
+ if pub is null then raise notice 'REALTIME_PUBLICATION_ABSENT'; return; end if;
  for target in select tablename from pg_catalog.pg_publication_tables
  where pubname='supabase_realtime' and schemaname='public' and tablename=any(targets) loop
    execute format('alter publication supabase_realtime drop table public.%I',target);

@@ -30,7 +30,16 @@ export const travelApi = {
     return {flights,stays,transports,wallet,passengers,guests,holders,preparation};
   },
   async create<K extends TravelTable>(table: K, input: Input<TravelTables[K]>, operation: SessionOperation = captureSessionOperation()): Promise<TravelTables[K]> {
-    enabled(); const {data,error}=await operation.run(() => supabase.from(table).insert(input).select('*').single());
+    enabled();
+    // A new flight is not readable until its passenger links exist. Use a local UUID,
+    // check the INSERT result, then let the existing member-link step and refresh resolve visibility.
+    if (table === 'flight_segments') {
+      const id = crypto.randomUUID();
+      const { error } = await operation.run(() => supabase.from(table).insert({ ...input, id }));
+      if (error) throw new Error(error.message);
+      return { ...input, id, version: 1 } as TravelTables[K];
+    }
+    const {data,error}=await operation.run(() => supabase.from(table).insert(input).select('*').single());
     if(error) throw new Error(error.message); return data as TravelTables[K];
   },
   async update<K extends TravelTable>(table: K, id: string, version: number, input: Partial<Input<TravelTables[K]>>, operation: SessionOperation = captureSessionOperation()): Promise<TravelTables[K]> {

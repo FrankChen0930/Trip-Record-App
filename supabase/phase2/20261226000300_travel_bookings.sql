@@ -114,6 +114,23 @@ language sql stable security definer set search_path='' as $$
  union all select trip_id from public.wallet_items where kind='wallet_item' and id=ref) refs
  where public.travel_can_read(refs.trip_id)
 $$;
+-- B10: a booking row is visible only to its passengers, even to an organizer.
+create function public.travel_flight_read(segment uuid) returns boolean
+language sql stable security definer set search_path='' as $$
+ select exists(select 1 from public.flight_segments f join public.flight_segment_passengers p on p.segment_id=f.id
+ where f.id=segment and p.member_id=public.app_current_member_id() and public.travel_can_read_private(f.trip_id))
+$$;
+revoke all on function public.travel_flight_read(uuid) from public,anon;
+grant execute on function public.travel_flight_read(uuid) to authenticated;
+-- Only the booking creator may assign passengers. A non-passenger participant
+-- must not self-grant visibility to a guessed/previously known flight ID.
+create function public.travel_flight_assign(segment uuid) returns boolean
+language sql stable security definer set search_path='' as $$
+ select exists(select 1 from public.flight_segments f where f.id=segment
+ and f.created_by=public.app_current_member_id() and public.travel_can_edit(f.trip_id))
+$$;
+revoke all on function public.travel_flight_assign(uuid) from public,anon;
+grant execute on function public.travel_flight_assign(uuid) to authenticated;
 -- Validate referenced rows, same-trip links, zones and elapsed times at the DB boundary.
 create function public.travel_validate() returns trigger language plpgsql set search_path='' as $$
 declare data jsonb; zone text; dep timestamptz; arr timestamptz;
@@ -168,17 +185,17 @@ create trigger travel_version before update on public.wallet_items for each row 
 create trigger travel_validate before insert or update on public.booking_private_details for each row execute function public.travel_validate();
 create trigger travel_version before update on public.booking_private_details for each row execute function public.travel_guard_update();
 alter table public.flight_segments enable row level security;
-create policy travel_read on public.flight_segments for select to authenticated using(public.travel_can_read(trip_id));
+create policy travel_read on public.flight_segments for select to authenticated using(public.travel_flight_read(id));
 create policy travel_insert on public.flight_segments for insert to authenticated with check(public.travel_can_edit(trip_id) and created_by=public.app_current_member_id());
 create policy travel_update on public.flight_segments for update to authenticated using(public.travel_can_edit(trip_id)) with check(public.travel_can_edit(trip_id));
 -- Deletion/restore is deferred: no DELETE grant tonight.
 alter table public.lodging_stays enable row level security;
-create policy travel_read on public.lodging_stays for select to authenticated using(public.travel_can_read(trip_id));
+create policy travel_read on public.lodging_stays for select to authenticated using(public.travel_can_read_private(trip_id));
 create policy travel_insert on public.lodging_stays for insert to authenticated with check(public.travel_can_edit(trip_id));
 create policy travel_update on public.lodging_stays for update to authenticated using(public.travel_can_edit(trip_id)) with check(public.travel_can_edit(trip_id));
 -- Deletion/restore is deferred: no DELETE grant tonight.
 alter table public.transport_segments enable row level security;
-create policy travel_read on public.transport_segments for select to authenticated using(public.travel_can_read(trip_id));
+create policy travel_read on public.transport_segments for select to authenticated using(public.travel_can_read_private(trip_id));
 create policy travel_insert on public.transport_segments for insert to authenticated with check(public.travel_can_edit(trip_id));
 create policy travel_update on public.transport_segments for update to authenticated using(public.travel_can_edit(trip_id)) with check(public.travel_can_edit(trip_id));
 -- Deletion/restore is deferred: no DELETE grant tonight.
@@ -187,10 +204,10 @@ create policy travel_read on public.wallet_items for select to authenticated usi
 create policy travel_insert on public.wallet_items for insert to authenticated with check(public.travel_can_edit(trip_id) and created_by=public.app_current_member_id());
 create policy travel_update on public.wallet_items for update to authenticated using(public.travel_can_edit(trip_id) and public.travel_wallet_read(id)) with check(public.travel_can_edit(trip_id) and public.travel_wallet_read(id));
 alter table public.flight_segment_passengers enable row level security;
-create policy travel_read on public.flight_segment_passengers for select to authenticated using(public.travel_can_read(public.travel_ref_trip('flight_segment',segment_id)));
-create policy travel_insert on public.flight_segment_passengers for insert to authenticated with check(public.travel_can_edit(public.travel_ref_trip('flight_segment',segment_id)) and public.app_can_read_member(member_id));
+create policy travel_read on public.flight_segment_passengers for select to authenticated using(public.travel_flight_read(segment_id) and member_id=public.app_current_member_id());
+create policy travel_insert on public.flight_segment_passengers for insert to authenticated with check(public.travel_flight_assign(segment_id) and public.app_can_read_member(member_id));
 alter table public.lodging_stay_members enable row level security;
-create policy travel_read on public.lodging_stay_members for select to authenticated using(public.travel_can_read(public.travel_ref_trip('lodging_stay',stay_id)));
+create policy travel_read on public.lodging_stay_members for select to authenticated using(public.travel_can_read_private(public.travel_ref_trip('lodging_stay',stay_id)));
 create policy travel_insert on public.lodging_stay_members for insert to authenticated with check(public.travel_can_edit(public.travel_ref_trip('lodging_stay',stay_id)) and public.app_can_read_member(member_id));
 alter table public.wallet_item_holders enable row level security;
 create policy travel_read on public.wallet_item_holders for select to authenticated using(public.travel_wallet_read(wallet_item_id));
@@ -242,4 +259,13 @@ revoke all on function public.travel_ref_trip(text,uuid) from public,anon,authen
 grant execute on function public.travel_ref_trip(text,uuid) to authenticated;
 revoke all on function public.travel_guard_update() from public,anon,authenticated;
 revoke all on function public.travel_validate() from public,anon,authenticated;
+-- Optional cumulative Phase 1 fence also covers future definer RPC writes.
+-- Standalone hotfix+travel rehearsal retains its original lifecycle predicates.
+do $$ declare t text; begin
+ if to_regprocedure('app_phase1.content_lifecycle_guard()') is not null then
+  foreach t in array array['flight_segments','flight_segment_passengers','lodging_stays','lodging_stay_members','transport_segments','wallet_items','wallet_item_holders','booking_private_details'] loop
+   execute format('create trigger phase1_lifecycle before insert or update or delete on public.%I for each row execute function app_phase1.content_lifecycle_guard()',t);
+  end loop;
+ end if;
+end $$;
 commit;

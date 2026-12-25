@@ -86,9 +86,9 @@ export function useInsertItinerary(tripId: string | undefined, defaultTransport 
 export function useSetDefaultTransport(tripId: string | undefined) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async (vars: { transport: string; applyToExisting: boolean }) => {
+    mutationFn: async (vars: { transport: string; applyToExisting: boolean; expectedVersion?: number }) => {
       const operation = captureSessionOperation();
-      const result = await operation.run(() => planApi.setTripDefaultTransport(tripId, vars.transport));
+      const result = await operation.run(() => planApi.setTripDefaultTransport(tripId, vars.transport, vars.expectedVersion));
       requireMutationRows(result);
       if (vars.applyToExisting) {
         const { error } = await operation.run(() => planApi.updateAllItineraryTransport(tripId, vars.transport));
