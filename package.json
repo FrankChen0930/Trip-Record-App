@@ -26,6 +26,7 @@
     "local:stop": "node scripts/local/local-stop.mjs",
     "demo:mock": "node --experimental-strip-types scripts/demo/mock.mjs",
     "local:demo": "node scripts/local/local-demo.mjs",
+    "test:db:real": "node scripts/local/test-db-real.mjs",
     "local:up": "node scripts/local/up.mjs",
     "local:upgrade": "node scripts/local/local-upgrade.mjs",
     "local:down": "node scripts/local/down.mjs",
@@ -61,6 +62,7 @@
     "@types/react-dom": "^19",
     "eslint": "^9.39.5",
     "eslint-config-next": "16.5.3",
+    "pg": "8.23.1",
     "supabase": "^3.8.0",
     "tailwindcss": "^4",
     "typescript": "^5"

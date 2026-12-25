@@ -20,13 +20,14 @@ export async function bootstrap(options = {}) {
 
 /** In-memory service fixture shared by local and staging tests; no dotenv or network. */
 export async function bootstrapServices(options = {}) {
-  const db = new PGlite({ ...options, extensions: { ...options.extensions, uuid_ossp } });
+  const real = Boolean(process.env.DB_TEST_URL);
+  const db = real ? await (await import('./real-postgres.mjs')).realDatabase() : new PGlite({ ...options, extensions: { ...options.extensions, uuid_ossp } });
   try {
     await db.exec(`create schema extensions; create extension "uuid-ossp" with schema extensions;
       create schema auth;
       create table auth.users (id uuid primary key, instance_id uuid, aud text, role text, email text, raw_app_meta_data jsonb, raw_user_meta_data jsonb, created_at timestamptz, updated_at timestamptz, email_confirmed_at timestamptz);
       create function auth.uid() returns uuid language sql stable as $$ select null::uuid $$;
-      create role anon; create role authenticated; create role service_role; grant usage on schema extensions to authenticated;`);
+      ${real ? '' : 'create role anon; create role authenticated; create role service_role;'} grant usage on schema extensions to authenticated;`);
     return db;
   } catch (error) { await db.close(); throw error; }
 }
