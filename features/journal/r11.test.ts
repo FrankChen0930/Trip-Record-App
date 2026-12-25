@@ -19,6 +19,8 @@ function load(path: string, dependencies: Record<string, unknown> = {}) {
     module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX,
   } }).outputText;
   new Function('require', 'exports', 'requestAnimationFrame', 'cancelAnimationFrame', 'localStorage', compiled)((name: string) => {
+    if (name==='@/lib/featureFlags') return {DESTINATIONS:false};
+    if (name==='@/features/destinations/hooks') return {useDestinations:()=>({query:{data:undefined}})};
     if (name.includes('sessionBoundary')) return boundary;
     if (name === 'react/jsx-runtime') return { jsx, jsxs: jsx };
     if (name in dependencies) return dependencies[name];
@@ -198,6 +200,7 @@ test('R11 actual PlanPage keeps cached accommodation editors mounted and disable
     '@/features/plan/hooks/usePlanData': { usePlanData: () => ({ data, error: failed ? new Error("Synthetic failure") : null, isError: failed, isPending: false, refetch: noop }) },
     '@/features/plan/hooks/usePlanMutations': mutations,
     '@/features/plan/PretripPanel': {},
+    '@/features/destinations/DestinationPanel': {},
     '@/features/plan/pretripApi': { pretripEnabled: false },
     '@/features/travel/api': { travelEnabled: false },
     '@/features/trips/hooks/useTrip': { useTrip: () => ({ data: {} }) },

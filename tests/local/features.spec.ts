@@ -1,2 +1,3 @@
-// Aggregate feature suite currently contains exactly C08.
+// Aggregate approved features.
 import './feature-c08.spec';
+import './feature-b06.spec';

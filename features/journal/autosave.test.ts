@@ -26,6 +26,8 @@ function journal(source: string, writes: { generation: number; content: string }
     module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX,
   } }).outputText;
   new Function('require','exports','setTimeout','clearTimeout',compiled)((name: string) => {
+    if(name==='@/lib/featureFlags') return {DESTINATIONS:false};
+    if(name==='@/features/destinations/hooks') return {useDestinations:()=>({query:{data:undefined}})};
     if(name==='@/features/journal/drafts') return drafts;
     if(name==='react/jsx-runtime') return {jsx,jsxs:jsx};
     if(name==='react') return {

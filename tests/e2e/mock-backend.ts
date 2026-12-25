@@ -18,7 +18,7 @@ export async function installMockBackend({ page, context, baseURL, member = 22, 
       tables.trip_fx_rates = [];
       tables.trip_category_budgets = [];
     }
-    for (const table of ['actual_visits','activity_participation','trip_lifecycle_events','trip_plans','candidate_votes','candidate_private_notes','candidate_lists','candidate_list_items','trip_plan_snapshots','flight_segments','flight_segment_passengers','lodging_stays','lodging_stay_members','transport_segments','wallet_items','wallet_item_holders','booking_private_details','travel_preparation_status','booking_payment_events','travel_timeline_refs']) tables[table] = [];
+    for (const table of ['trip_destination_settings','actual_visits','activity_participation','trip_lifecycle_events','trip_plans','candidate_votes','candidate_private_notes','candidate_lists','candidate_list_items','trip_plan_snapshots','flight_segments','flight_segment_passengers','lodging_stays','lodging_stay_members','transport_segments','wallet_items','wallet_item_holders','booking_private_details','travel_preparation_status','booking_payment_events','travel_timeline_refs']) tables[table] = [];
     // Private media fixtures: exercise actual client signed-URL paths, never r2.dev.
     for (const photo of tables.trip_photos) {
       photo.is_storage = true;
@@ -139,7 +139,7 @@ export async function installMockBackend({ page, context, baseURL, member = 22, 
       }
       if (url.pathname === '/api/photos/object') { writes.push({ table: 'object-delete', method: req.method(), body: req.postDataJSON(), query: '' }); await json({ ok: true }); return; }
       // Never execute service-proxy handlers in the app server.
-      if (url.pathname.startsWith('/api/places/')) { await json({ results: [], weekdayDescriptions: [] }); return; }
+      if (url.pathname.startsWith('/api/places/')) { writes.push({table:'places',method:req.method(),body:req.postDataJSON(),query:url.pathname}); await json({ places:[], results: [], weekdayDescriptions: [] }); return; }
       if (url.pathname.startsWith('/mock-put/')) { writes.push({ table: 'object', method: req.method(), body: { bytes: req.postDataBuffer()?.length, contentType: req.headers()['content-type'] }, query: '' }); await route.fulfill({ status: 200 }); return; }
       if (url.pathname.startsWith('/mock-media/') || url.pathname.startsWith('/storage/v1/mock-media/')) { await route.fulfill({ contentType: 'image/png', body: png }); return; }
       if (url.pathname === '/auth/v1/logout') { await route.fulfill({ status: 204 }); return; }
@@ -167,6 +167,28 @@ export async function installMockBackend({ page, context, baseURL, member = 22, 
       if (url.pathname.startsWith('/rest/v1/rpc/')) {
         const rpcName = url.pathname.split('/').at(-1)!;
         const travelArgs=req.postDataJSON()??{};
+        if(['app_destinations_read','app_destinations_write','app_destination_candidate'].includes(rpcName)) {
+          const trip=tables.trips.find(t=>t.id===travelArgs.p_trip);
+          const fail=async(message:string)=>json({message,code:'42501'},400);
+          if(!me||!trip||!canTrip(trip.id)) {await fail('DESTINATIONS_FORBIDDEN');return;}
+          let setting=tables.trip_destination_settings.find(s=>s.trip_id===trip.id);
+          if(rpcName!=='app_destinations_read') {
+            writes.push({table:rpcName,method:req.method(),body:travelArgs,query:''});
+            if(['completed','archived'].includes(String(trip.manual_lifecycle??trip.lifecycle))){await fail('DESTINATIONS_FORBIDDEN');return;}
+            if(travelArgs.p_version!==trip.version){await fail('TRIP_VERSION_CONFLICT');return;}
+            if(rpcName==='app_destination_candidate') {
+              const response=phaseRpc('app_pretrip_write',{p_trip:trip.id,p_expected_version:travelArgs.p_version,p_action:'candidate',p_data:travelArgs.p_data});
+              if(response?.error){await json(response.error,400);return;}
+              const row=tables.trip_bucket_list.find(c=>c.id===(response?.data as Row)?.id);if(row)row.price_currency=travelArgs.p_currency;
+              await json(response?.data);return;
+            }
+            const rows=travelArgs.p_segments as Row[];
+            if(!Array.isArray(rows)||rows.length>50||rows.some((s,i)=>!s.country||!s.city||!s.timezone||Number(s.lat)<-90||Number(s.lat)>90||Number(s.lng)<-180||Number(s.lng)>180||String(s.start_date)<String(trip.start_date)||String(s.end_date)>String(trip.end_date)||String(s.end_date)<String(s.start_date)||(i>0&&String(s.start_date)<String(rows[i-1].start_date)))){await fail('DESTINATIONS_INVALID');return;}
+            if(!setting){setting={trip_id:trip.id};tables.trip_destination_settings.push(setting);}
+            Object.assign(setting,{day_zero:travelArgs.p_day_zero,segments:structuredClone(rows)});trip.version=Number(trip.version)+1;
+          }
+          await json({day_zero:setting?.day_zero??false,segments:setting?.segments??[],version:trip.version});return;
+        }
         const recycleResponse=recycleRpc(tables,me,canTrip,()=>id(next++),rpcName,travelArgs);
         if(recycleResponse){writes.push({table:rpcName,method:req.method(),body:travelArgs,query:''});if('error' in recycleResponse)await json(recycleResponse.error,400);else await json(recycleResponse.data);return;}
         const recordResponse=recordsRpc(tables,me,canTrip,()=>id(next++),rpcName,travelArgs);

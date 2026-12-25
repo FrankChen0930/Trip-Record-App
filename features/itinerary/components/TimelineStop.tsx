@@ -35,7 +35,7 @@ export default function TimelineStop({ readOnly=false, item, index, last, highli
       className={`detail-stop${last ? ' is-last' : ''}${highlighted ? ' is-highlighted' : ''}`}>
       {leg && <TravelLeg leg={leg} />}
       <div className="detail-time">
-        {item.start_time?.slice(0, 5) || '—'}
+        {item.start_time?.slice(0, 5) || '時間未定'}
         <small>{transportEmoji[item.transport_type] || '🚏'} {item.transport_type}</small>
         {item.end_time && <small>至 {item.end_time.slice(0, 5)}</small>}
       </div>

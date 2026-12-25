@@ -58,7 +58,7 @@ export async function generate(sourceTree) {
       layer, sourceHead, sourceDirty, generated: true,
       blocked: [],
       files: await files(paths),
-      rollback: layer === 'hotfix_baseline' ? await files(rollbackNames.map(name => `supabase/staging/snapshots/hotfix/${name}.sql`)) : layer === 'upgrade' ? await files(['supabase/phase4/20261226000100_recycle_bin.rollback.sql', 'supabase/phase4/20261226000010_shared_memos.rollback.sql', 'supabase/phase3/20261226000500_import_adapter.rollback.sql','supabase/phase2/20261226000600_records_archive.rollback.sql','supabase/phase2/20261226000500_travel_money.rollback.sql','supabase/phase2/20261226000400_pretrip.rollback.sql']) : [],
+      rollback: layer === 'hotfix_baseline' ? await files(rollbackNames.map(name => `supabase/staging/snapshots/hotfix/${name}.sql`)) : layer === 'upgrade' ? await files(['supabase/phase4/20261226000200_destinations.rollback.sql', 'supabase/phase4/20261226000100_recycle_bin.rollback.sql', 'supabase/phase4/20261226000010_shared_memos.rollback.sql', 'supabase/phase3/20261226000500_import_adapter.rollback.sql','supabase/phase2/20261226000600_records_archive.rollback.sql','supabase/phase2/20261226000500_travel_money.rollback.sql','supabase/phase2/20261226000400_pretrip.rollback.sql']) : [],
       optional: layer === 'legacy_baseline' ? [] : [{
         description: '00400 optional publication sweep; owner review required, after 00600 and before 00200',
         after: hotfix.find(path => path.includes('00600')),

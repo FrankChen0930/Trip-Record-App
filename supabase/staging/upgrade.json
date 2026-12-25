@@ -1,7 +1,7 @@
 {
   "warning": "STAGING-ONLY, reproduces insecure legacy ACL; apply only to an isolated staging project with synthetic data; never to production",
   "layer": "upgrade",
-  "sourceHead": "00937f72f05fcb746d6a40f8b936346d4e77290c",
+  "sourceHead": "5d785a4c1093bbdc668fb18cff0c18795e1823c4",
   "sourceDirty": true,
   "generated": true,
   "blocked": [],
@@ -130,9 +130,19 @@
       "path": "supabase/phase4/20261226000100_recycle_bin.sql",
       "sha256": "f9b776f0cb8b534d8d6a69ac39ac5141f0153e6dc1ce75cdb2f094222fe7ce8b",
       "transaction": false
+    },
+    {
+      "path": "supabase/phase4/20261226000200_destinations.sql",
+      "sha256": "16e061b7719da6d51f156211cfa262f280c2e9619ea1c65208b9b293efe2ad27",
+      "transaction": false
     }
   ],
   "rollback": [
+    {
+      "path": "supabase/phase4/20261226000200_destinations.rollback.sql",
+      "sha256": "81911bbee54b2114a55af4cb4246224608650c86783c44358f354c52e62339f6",
+      "transaction": false
+    },
     {
       "path": "supabase/phase4/20261226000100_recycle_bin.rollback.sql",
       "sha256": "b48b17587a1904bf8d9030444b627bfa99b910d7224bc21c9030583a84f214ee",

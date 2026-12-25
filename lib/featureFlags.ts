@@ -6,3 +6,6 @@ export const AI_IMPORT = process.env.NEXT_PUBLIC_FEATURE_AI_IMPORT === '1';
 
 /** C08: enable after the additive recycle migration. Default off. */
 export const RECYCLE_BIN = process.env.NEXT_PUBLIC_FEATURE_RECYCLE_BIN === '1';
+
+/** B06: ordered trip destinations and shared calendar setting. Default off. */
+export const DESTINATIONS = process.env.NEXT_PUBLIC_FEATURE_DESTINATIONS === '1';

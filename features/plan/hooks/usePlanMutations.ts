@@ -81,7 +81,7 @@ export function useInsertItinerary(tripId: string | undefined, defaultTransport 
     mutationFn: async (vars: { day: number; time: string; title: string }) => {
       const operation = captureSessionOperation();
       const result = await operation.run(() => planApi.insertItinerary({
-        trip_id: tripId, day: vars.day, start_time: vars.time, location: vars.title,
+        trip_id: tripId, day: vars.day, start_time: vars.time || null, location: vars.title,
         item_type: 'activity', transport_type: defaultTransport,
       }));
       requireMutationRows(result);

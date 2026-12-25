@@ -3,6 +3,7 @@ import { placesApi } from '../api';
 
 export interface PlaceSearchRequest {
   query: string;
+  language?:string;
   lat?: number;
   lng?: number;
 }
@@ -16,7 +17,7 @@ export function usePlaceSearch(req: PlaceSearchRequest | null) {
       const center = req!.lat !== undefined && req!.lng !== undefined
         ? { lat: req!.lat, lng: req!.lng }
         : undefined;
-      const { places } = await placesApi.search(req!.query, center);
+      const { places } = await placesApi.search(req!.query, center, req!.language);
       return places;
     },
     enabled: !!req && req.query.trim().length > 0,

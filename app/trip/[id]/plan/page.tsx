@@ -1,4 +1,7 @@
 'use client';
+import DestinationPanel from '@/features/destinations/DestinationPanel';
+import { DESTINATIONS } from '@/lib/featureFlags';
+import { useDestinations } from '@/features/destinations/hooks';
 import { travelEnabled } from '@/features/travel/api';
 
 import { captureSessionOperation, confirmInSession, isSessionChangedError } from '@/features/auth/sessionBoundary';
@@ -82,7 +85,7 @@ function DraggableBucketItem({ item, onLocate, onEdit, onDelete }: {
 }
 
 // --- 行程格內的卡片（P5d：可拖到別格 / 拖回備選池、點擊編輯） ---
-function DraggableItineraryCard({ item, timeStr, onRemove, onEdit }: {
+function DraggableItineraryCard({ item, onRemove, onEdit }: {
   item: ItineraryItem;
   timeStr: string;
   onRemove: (id: string) => void;
@@ -101,7 +104,7 @@ function DraggableItineraryCard({ item, timeStr, onRemove, onEdit }: {
     >
       <div className="flex justify-between items-start mb-1">
         <span className="text-[11px] font-bold font-mono text-on-ink bg-[var(--color-ink)] px-1.5 py-0.5 rounded shadow-sm">
-          {item.start_time?.substring(0, 5) || timeStr}
+          {item.start_time?.substring(0, 5) || '時間未定'}
         </span>
         <button
           onClick={(e) => { e.stopPropagation(); onRemove(item.id); }}
@@ -259,6 +262,7 @@ export default function PlanPage() {
   );
   const params = useParams();
   const tripId = Array.isArray(params.id) ? params.id[0] : params.id;
+  const destinations = useDestinations(tripId);
   const router = useRouter();
   const { toast } = useToast();
 
@@ -298,9 +302,13 @@ export default function PlanPage() {
     try { return localStorage.getItem(`trip_${tripId}_dayZero`) === 'true'; } catch { return false; }
   }, () => false);
   const [dayZeroDraft, setShowDayZero] = useState<{ tripId: string | undefined; value: boolean } | null>(null);
-  const showDayZero = dayZeroDraft && dayZeroDraft.tripId === tripId ? dayZeroDraft.value : storedDayZero;
+  const showDayZero = DESTINATIONS ? (destinations.query.data?.day_zero ?? false) : dayZeroDraft && dayZeroDraft.tripId === tripId ? dayZeroDraft.value : storedDayZero;
 
   const handleToggleDayZero = (checked: boolean) => {
+    if (DESTINATIONS) {
+      if (destinations.query.data) destinations.mutation.mutate({...destinations.query.data, day_zero:checked}, {onError:()=>toast('Day 0 儲存失敗，請重試', 'error')});
+      return;
+    }
     setShowDayZero({ tripId, value: checked });
     if (typeof localStorage !== 'undefined') {
       localStorage.setItem(`trip_${tripId}_dayZero`, checked.toString());
@@ -431,7 +439,7 @@ export default function PlanPage() {
 
   const openEditItin = (item: ItineraryItem) => {
     setEditingItin(item);
-    setItinTime(item.start_time?.substring(0, 5) || '08:00');
+    setItinTime(item.start_time?.substring(0, 5) || '');
     setItinTitle(item.location);
     setItinTransport(item.transport_type || '機車');
     setItinNote(item.note || '');
@@ -446,7 +454,7 @@ export default function PlanPage() {
       await updateItineraryItem.mutateAsync({
         id: editingItin.id,
         data: {
-          start_time: itinTime, location: itinTitle, transport_type: itinTransport, note: itinNote || null,
+          start_time: itinTime || null, location: itinTitle, transport_type: itinTransport, note: itinNote || null,
           lat: itinCoord?.lat ?? null, lng: itinCoord?.lng ?? null, place_id: itinCoord?.placeId ?? null,
         },
       });
@@ -532,7 +540,7 @@ export default function PlanPage() {
 
   const getDayDate = (dayNum: number) => {
     if (!tripInfo?.start_date) return '';
-    const date = new Date(tripInfo.start_date);
+    const date = new Date(`${tripInfo.start_date}T12:00:00`);
     date.setDate(date.getDate() + dayNum - (showDayZero ? 0 : 1));
     const weekdays = ['日', '一', '二', '三', '四', '五', '六'];
     return `${date.getMonth() + 1}/${date.getDate()} (${weekdays[date.getDay()]})`;
@@ -541,7 +549,8 @@ export default function PlanPage() {
   const getSlotItems = (day: number, slot: string) => {
     return itinerary.filter(i => {
       if (i.day !== day) return false;
-      const t = i.start_time || '08:00:00';
+      if (!i.start_time) return false;
+      const t = i.start_time;
       const m = parseInt(t.substring(3, 5), 10);
       const mappedTime = `${t.substring(0, 2)}:${m < 30 ? '00' : '30'}`;
       return mappedTime === slot;
@@ -557,7 +566,8 @@ export default function PlanPage() {
 
   // 與 getSlotItems 相同的取整規則：判斷「拖回原格」用
   const slotOf = (t: string | null) => {
-    const time = t || '08:00:00';
+    if (!t) return '時間未定';
+    const time = t;
     const m = parseInt(time.substring(3, 5), 10);
     return `${time.substring(0, 2)}:${m < 30 ? '00' : '30'}`;
   };
@@ -664,6 +674,7 @@ export default function PlanPage() {
         </div>
       )}
       {/* Header */}
+      {DESTINATIONS && tripId && <DestinationPanel trip={tripId} start={tripInfo?.start_date} end={tripInfo?.end_date} writable={!planError && !['completed','archived'].includes(tripInfo?.manual_lifecycle??tripInfo?.lifecycle??'planning')} />}
       <div className="flex items-center justify-between p-4 border-b border-[var(--color-border)] bg-surface shadow-sm z-20 flex-shrink-0">
         <div className="flex items-center gap-4">
           <button onClick={() => setSidebarOpen(true)} className="p-2 rounded-xl text-[var(--color-ink-muted)] hover:bg-[var(--color-primary-soft)] transition-colors">
@@ -676,7 +687,7 @@ export default function PlanPage() {
             </div>
             <div className="h-6 w-px bg-[var(--color-border)] mx-2"></div>
             <label className="flex items-center gap-2 cursor-pointer text-xs font-bold text-[var(--color-ink-muted)] bg-[var(--color-bg-page)] px-3 py-1.5 rounded-lg border border-[var(--color-border)] hover:bg-[var(--color-primary-soft)] transition-colors">
-              <input type="checkbox" disabled={planError} checked={showDayZero} onChange={e => handleToggleDayZero(e.target.checked)} className="accent-[var(--color-primary)]" />
+              <input type="checkbox" disabled={planError || (DESTINATIONS && (!destinations.query.data || destinations.mutation.isPending || ['completed','archived'].includes(tripInfo?.manual_lifecycle??tripInfo?.lifecycle??'')))} checked={showDayZero} onChange={e => handleToggleDayZero(e.target.checked)} className="accent-[var(--color-primary)]" />
               從 Day 0 開始計算
             </label>
             {/* p10：主要交通工具（新行程卡的預設） */}
@@ -703,6 +714,8 @@ export default function PlanPage() {
           {/* 常駐地圖：可調整寬高，搜尋／探索附近／定位維持原有行為。 */}
           <div data-plan-map className="plan-map-panel relative min-w-0">
             <PlanMapPanel
+              key={destinations.segment ? JSON.stringify(destinations.segment) : 'default'}
+              destination={destinations.segment}
               tripId={tripId as string}
               itinerary={itinerary}
               bucketList={bucketList}
@@ -717,6 +730,7 @@ export default function PlanPage() {
           {/* Spreadsheet Board（右側視窗化，內部捲動） */}
           {/* 手機文字換行或放大地圖時，保留表頭下方的操作空間；不足時由面板區捲動。 */}
           <div className="plan-board-scroll flex-1 min-h-64 lg:min-h-0 min-w-0 lg:min-w-[320px] overflow-auto custom-scrollbar bg-[var(--color-bg-page)] p-3">
+            {itinerary.some(i=>!i.start_time)&&<section aria-label="時間未定行程" className="mb-3 rounded-xl border border-[var(--color-border)] p-3"><h3>時間未定</h3>{itinerary.filter(i=>!i.start_time).map(item=><div key={item.id}><p>Day {item.day}</p><DraggableItineraryCard item={item} timeStr="時間未定" onRemove={handleRemoveItinerary} onEdit={openEditItin}/></div>)}</section>}
             
             <div className="bg-surface border text-[var(--color-ink)] border-[var(--color-border)] rounded-xl shadow-sm flex flex-col w-max">
               
@@ -1021,7 +1035,7 @@ export default function PlanPage() {
               Day {editingItin?.day}
             </div>
             <div className="flex gap-2">
-              <input type="time" value={itinTime} onChange={e => setItinTime(e.target.value)} className="bg-[var(--color-bg-page)] p-4 rounded-xl outline-none font-bold font-mono focus:ring-2 focus:ring-[var(--color-primary)] w-1/3" />
+              <input aria-label="行程開始時間（可留空）" type="time" value={itinTime} onChange={e => setItinTime(e.target.value)} className="bg-[var(--color-bg-page)] p-4 rounded-xl outline-none font-bold font-mono focus:ring-2 focus:ring-[var(--color-primary)] w-1/3" />
               <input value={itinTitle} onChange={e => setItinTitle(e.target.value)} placeholder="行程名稱" className="w-2/3 bg-[var(--color-bg-page)] p-4 rounded-xl outline-none font-bold focus:ring-2 focus:ring-[var(--color-primary)]" />
             </div>
             <PlaceLocateField query={itinTitle} value={itinCoord} onChange={setItinCoord} />

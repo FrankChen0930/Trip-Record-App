@@ -6,7 +6,7 @@ import { supabase } from '@/lib/supabase/client';
 
 export interface ItineraryPayload {
   day: number;
-  start_time: string;
+  start_time: string | null;
   end_time: string | null;
   location: string;
   transport_type: string;

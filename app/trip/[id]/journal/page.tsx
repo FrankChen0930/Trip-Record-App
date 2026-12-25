@@ -1,4 +1,6 @@
 'use client';
+import { DESTINATIONS } from '@/lib/featureFlags';
+import { useDestinations } from '@/features/destinations/hooks';
 
 import { useEffect, useState, useMemo, useCallback, useRef, useSyncExternalStore } from 'react';
 import { useParams } from 'next/navigation';
@@ -24,13 +26,15 @@ const subscribePreference = (callback: () => void) => {
 };
 
 function TripJournal({ tripId }: { tripId: string | undefined }) {
+  const destinations = useDestinations(tripId);
   const { data: tripInfo } = useTrip(tripId);
   const { data: journals = [] } = useJournals(tripId);
   const saveJournal = useSaveJournal(tripId);
   const [isSidebarOpen, setSidebarOpen] = useState(false);
-  const showDayZero = useSyncExternalStore(subscribePreference, () => {
+  const legacyDayZero = useSyncExternalStore(subscribePreference, () => {
     try { return localStorage.getItem('trip_' + tripId + '_dayZero') === 'true'; } catch { return false; }
   }, () => false);
+  const showDayZero = DESTINATIONS ? (destinations.query.data?.day_zero ?? false) : legacyDayZero;
   const [selectedDay, setActiveDay] = useState<number | null>(null);
   const activeDay = selectedDay ?? (showDayZero ? 0 : 1);
   const operation = useMemo(() => captureSessionOperation(), []);
@@ -57,7 +61,7 @@ function TripJournal({ tripId }: { tripId: string | undefined }) {
 
   const getDayDate = (dayNum: number) => {
     if (!tripInfo?.start_date) return '';
-    const date = new Date(tripInfo.start_date);
+    const date = new Date(`${tripInfo.start_date}T12:00:00`);
     date.setDate(date.getDate() + dayNum - (showDayZero ? 0 : 1));
     const weekdays = ['日', '一', '二', '三', '四', '五', '六'];
     return `${date.getMonth() + 1}/${date.getDate()} ${weekdays[date.getDay()]}`;

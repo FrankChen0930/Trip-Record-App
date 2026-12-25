@@ -1,3 +1,4 @@
+import { DESTINATIONS } from '@/lib/featureFlags';
 import { supabase } from '@/lib/supabase/client';
 import type { BucketItem, ItineraryItem } from '@/lib/types';
 import type { Vote } from './pretrip';
@@ -19,7 +20,7 @@ export const pretripApi = {
   return { plans: results[0].data!, votes: results[1].data!, items: results[2].data!, candidates: results[3].data!, notes: results[4].data!, lists:results[5].data!, links:results[6].data!, eligible:members.data };
  },
  async write(tripId: string, action: string, data: Record<string, unknown>, version: number) {
-  const result = await supabase.rpc('app_pretrip_write',{p_trip:tripId,p_action:action,p_data:data,p_expected_version:version});
+  const result = DESTINATIONS && action==='candidate' ? await supabase.rpc('app_destination_candidate',{p_trip:tripId,p_version:version,p_data:data,p_currency:data.currency}) : await supabase.rpc('app_pretrip_write',{p_trip:tripId,p_action:action,p_data:data,p_expected_version:version});
   if (result.error) throw result.error;
   return result.data as {id: string | null; version: number};
  },

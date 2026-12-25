@@ -16,7 +16,8 @@ export async function POST(req: NextRequest) {
   if (denied) return denied;
   try {
     await requireMember(req);
-    const { lat, lng, kind } = await req.json();
+    const { lat, lng, kind, language } = await req.json();
+    if (language !== undefined && (typeof language !== 'string' || language.length > 35 || !/^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$/.test(language))) return NextResponse.json({error:'語言格式錯誤'},{status:400});
     if (typeof lat !== 'number' || !Number.isFinite(lat) || Math.abs(lat) > 90 ||
         typeof lng !== 'number' || !Number.isFinite(lng) || Math.abs(lng) > 180) {
       return NextResponse.json({ error: 'lat/lng 格式錯誤' }, { status: 400 });
@@ -27,6 +28,7 @@ export async function POST(req: NextRequest) {
     }
 
     const places = await placesFetch('places:searchNearby', {
+      ...(language ? {languageCode:language} : {}),
       includedTypes,
       maxResultCount: 12,
       rankPreference: 'POPULARITY',
