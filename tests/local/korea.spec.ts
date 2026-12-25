@@ -66,7 +66,10 @@ test('K01 → K02 → K03 / retained real Korea trip',async({page})=>{
     }
     await logout(page);await signIn(page,f.owner);await page.goto(`/trip/${f.trip}/settings`);await expect(settings.getByText('整理中',{exact:true})).toBeVisible();await shot(page,'korea-k03-login-persistence');
   });
-  const snap=dataSnapshot(f.trip);expect(snap.expenses).toHaveLength(2);expect(snap.visits).toHaveLength(1);expect(snap.events).toHaveLength(3);
+  const snap=dataSnapshot(f.trip);expect(snap.expenses).toHaveLength(2);expect(snap.visits).toHaveLength(1);
+  // The trip starts today, so the date-driven planning -> ongoing step is recorded too (A10).
+  const states=[...snap.events].sort((a:{version:number},b:{version:number})=>a.version-b.version).map((e:{from_state:string;to_state:string})=>`${e.from_state}>${e.to_state}`);
+  expect(states).toEqual(['planning>ongoing','ongoing>completed','completed>archived','archived>wrap_up']);
   saveMarker({schema:1,layer:'c',api:s.API_URL,trip:f.trip,group:f.group,user:f.owner.user,member:f.owner.member,email:f.owner.email,name,candidate,expense,ticket,startedAt,finishedAt:new Date().toISOString(),state:'wrap_up',fingerprint:snapshotFingerprint(snap)});
   // Deliberately keep this trip, its synthetic accounts and all K01–K03 data.
   console.log(`LOCAL_KOREA_KEPT trip=${f.trip}`);
