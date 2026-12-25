@@ -15,6 +15,7 @@ function load(path: string, dependencies: Record<string, unknown> = {}) {
   const source = ts.transpileModule(readFileSync(path, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX } }).outputText;
   const exports: Record<string, (...args: unknown[]) => unknown> = {};
   new Function('require', 'exports', 'process', source)((name: string) => {
+    if (name === '@/lib/featureFlags') return { RECYCLE_BIN: false };
     if (name.includes('sessionBoundary')) return boundary;
     if (name === '@/lib/mutationResult') return { requireMutationRows };
     if (name in dependencies) return dependencies[name];

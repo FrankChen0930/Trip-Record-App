@@ -1,3 +1,4 @@
+import { RECYCLE_BIN } from '@/lib/featureFlags';
 import { useSessionMutation as useMutation } from '@/features/auth/useSessionMutation';
 import { captureSessionOperation, type SessionOperation } from '@/features/auth/sessionBoundary';
 import { travelRefreshOptions } from '@/lib/realtimeConfig';
@@ -15,5 +16,5 @@ export function useTravelPrivate(kind: RefType, id: string | null) {
 }
 export function useTravelSave<T>(save: (input:T, operation:SessionOperation)=>Promise<unknown>) {
   const client=useQueryClient();
-  return useMutation({mutationFn:(input:T)=>{const operation=captureSessionOperation();return operation.run(()=>save(input,operation));},onSuccess:async()=>{await Promise.all([client.invalidateQueries({queryKey:['travel']}),client.invalidateQueries({queryKey:['expenses']})]);}});
+  return useMutation({mutationFn:(input:T)=>{const operation=captureSessionOperation();return operation.run(()=>save(input,operation));},onSuccess:async()=>{if(RECYCLE_BIN){await client.invalidateQueries();return;}await Promise.all([client.invalidateQueries({queryKey:['travel']}),client.invalidateQueries({queryKey:['expenses']})]);}});
 }

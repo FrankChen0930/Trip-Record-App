@@ -51,7 +51,7 @@ test('candidate source RLS, direct delete guard, edited rows protected, repeated
  i.sources=[{platform:'official',visibility:'personal',field:'address',obtained_on:'2026-12-26',url:'https://example.test/private'}];
  const a=await prepare('candidate',[i]);receipt=await apply(a);
  assert.equal((await q('select * from import_sources where batch_id=$1',[receipt.batchId])).length,1);
- await assert.rejects(q('delete from trip_bucket_list where id=$1',[receipt.createdIds[0]]),/CANDIDATE_DELETE_FORBIDDEN/);
+ await assert.rejects(q('delete from trip_bucket_list where id=$1',[receipt.createdIds[0]]),/permission denied/);
  });
  await as(2,async()=>assert.deepEqual(await q('select * from import_sources where batch_id=$1',[receipt.batchId]),[]));
  await as(1,async()=>{

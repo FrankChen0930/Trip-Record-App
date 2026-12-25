@@ -32,14 +32,14 @@ test('target, production environment, missing denylist, invalid refs fail closed
 test('strict flags reject unknown/duplicate/missing values', () => {
   for (const value of [['--target'], [...args, '--target', 'staging'], [...args, '--confirm', 'yes'], [...args, '--dry-run', '--dry-run']]) assert.throws(() => parseArgs(value), /CLI_ARGUMENTS/);
 });
-test('manifest plan verifies digests, enforces phase dependency order including Phase 3', async () => {
+test('manifest plan verifies digests, enforces phase dependency order including appended Phase 4', async () => {
   const a = await plan({ layer: 'legacy_baseline', 'dry-run': true });
   const b = await plan({ layer: 'hotfix_baseline', from: 'legacy_baseline' });
   assert.equal(a.length, 4);
   assert.equal(b.length, 5);
   await assert.rejects(plan({ layer: 'legacy_baseline', from: 'hotfix_baseline' }), /LAYER_ORDER/);
   const c = await plan({ layer: 'upgrade', from: 'hotfix_baseline' });
-  assert.equal(c.length, 14);
+  assert.equal(c.length, 16);
   assert.equal(c[6].path, 'supabase/phase1/20261226001000_trip_lifecycle.sql');
   assert.ok(c.slice(0, 7).every(entry => entry.path.startsWith('supabase/phase1/')));
   assert.ok(c.slice(7, 12).every(entry => entry.path.startsWith('supabase/phase2/')));
@@ -48,11 +48,15 @@ test('manifest plan verifies digests, enforces phase dependency order including 
   assert.equal(c[11].path, 'supabase/phase2/20261226000600_records_archive.sql');
   assert.equal(c[12].path, 'supabase/phase3/20261226000400_import_batches.sql');
   assert.equal(c[13].path, 'supabase/phase3/20261226000500_import_adapter.sql');
+  assert.equal(c[14].path, 'supabase/phase4/20261226000010_shared_memos.sql');
+  assert.equal(c[15].path, 'supabase/phase4/20261226000100_recycle_bin.sql');
   const upgrade = await loadLayer('upgrade');
-  assert.equal(upgrade.rollback[0].path, 'supabase/phase3/20261226000500_import_adapter.rollback.sql');
-  assert.equal(upgrade.rollback[1].path, 'supabase/phase2/20261226000600_records_archive.rollback.sql');
-  assert.equal(upgrade.rollback[2].path, 'supabase/phase2/20261226000500_travel_money.rollback.sql');
-  assert.equal(upgrade.rollback[3].path, 'supabase/phase2/20261226000400_pretrip.rollback.sql');
+  assert.equal(upgrade.rollback[0].path, 'supabase/phase4/20261226000100_recycle_bin.rollback.sql');
+  assert.equal(upgrade.rollback[1].path, 'supabase/phase4/20261226000010_shared_memos.rollback.sql');
+  assert.equal(upgrade.rollback[2].path, 'supabase/phase3/20261226000500_import_adapter.rollback.sql');
+  assert.equal(upgrade.rollback[3].path, 'supabase/phase2/20261226000600_records_archive.rollback.sql');
+  assert.equal(upgrade.rollback[4].path, 'supabase/phase2/20261226000500_travel_money.rollback.sql');
+  assert.equal(upgrade.rollback[5].path, 'supabase/phase2/20261226000400_pretrip.rollback.sql');
   const manifest = await loadLayer('hotfix_baseline');
   assert.ok(manifest.optional[0].after.includes('00600'));
   assert.ok(manifest.optional[0].before.includes('00200'));

@@ -463,7 +463,7 @@ export default function TripExpensePage() {
                       <button disabled={expenseLocked} onClick={() => handleCopyClick(exp)} className="p-1.5 lg:p-2.5 bg-[var(--color-bg-page)] rounded-lg text-[var(--color-ink-muted)] hover:text-[var(--color-primary-strong)] hover:bg-[var(--color-primary-soft)] transition-all" title="複製">
                         <Copy className="w-4 h-4" />
                       </button>
-                      {(!membershipEnabled||exp.created_by===myId)&&<button disabled={expenseLocked} onClick={() => handleDelete(exp.id)} className="p-1.5 lg:p-2.5 bg-[var(--color-bg-page)] rounded-lg text-[var(--color-ink-muted)] hover:text-red-500 hover:bg-red-50 transition-all" title="刪除">
+                      {(!membershipEnabled||exp.created_by===myId)&&<button disabled={expenseLocked} aria-label={`刪除支出 ${exp.item_name}`} onClick={() => handleDelete(exp.id)} className="p-1.5 lg:p-2.5 bg-[var(--color-bg-page)] rounded-lg text-[var(--color-ink-muted)] hover:text-red-500 hover:bg-red-50 transition-all" title="刪除">
                         <Trash2 className="w-4 h-4" />
                       </button>}
                     </div>

@@ -1,0 +1,21 @@
+import {test,expect,id} from './mock';
+import {recycleFlow,recyclePersonalRows} from '../helpers/recycle-flow';
+test.use({phase1:true,member:21});
+test('C08 recycle and formal snapshot restore persist through reload and re-login',async({page,mock})=>{
+ const trip=mock.tables.trips.find(t=>t.id===id(41))!;
+ Object.assign(trip,{legacy_eligible:false,lifecycle:'planning',active_plan_id:null});
+ mock.tables.trip_participants.push({trip_id:trip.id,member_id:id(21),kind:'group_member'},{trip_id:trip.id,member_id:id(22),kind:'cross_group'});
+ mock.tables.trip_itinerary=mock.tables.trip_itinerary.filter(i=>i.trip_id!==trip.id);mock.tables.trip_bucket_list=[];
+ mock.tables.trip_memos=mock.tables.trip_memos.filter(r=>r.trip_id!==trip.id);
+ mock.tables.trip_memos.push({id:id(9001),trip_id:trip.id,title:'C08 共用筆記',content:'C08 共用筆記內容',type:'text',sort_order:0,member_id:null});
+ mock.tables.trip_expenses=mock.tables.trip_expenses.filter(r=>r.trip_id!==trip.id);
+ mock.tables.trip_expenses.push({id:id(9002),trip_id:trip.id,item_name:'C08 未付款支出',amount:100,currency:'TWD',amount_minor:'10000',created_by:id(21),payer:id(21),participants:[id(21)],split_type:'equal',split_details:null,is_transfer:false});
+ mock.tables.wallet_items.push({id:id(9003),trip_id:trip.id,title:'C08 未付款票券',category:'ticket',created_by:id(21),reservation_status:'draft',payment_status:'unpaid',ticket_status:'not_received',version:1});
+ const preserved=structuredClone(mock.tables.trip_expenses);
+ await recycleFlow(page,String(trip.id),async()=>{await mock.changeSession(null);await page.goto('/login');await mock.switchActor(21);await page.reload();});
+ expect(mock.tables.trip_expenses).toEqual(preserved);
+ await recyclePersonalRows(page,String(trip.id),async()=>{await mock.changeSession(null);await page.goto('/login');await mock.switchActor(21);await page.reload();});
+ expect(mock.tables.trip_bucket_list).toHaveLength(1);
+ expect(mock.tables.trip_plan_snapshots.some(s=>s.restored_from)).toBe(true);
+ expect(mock.writes.some(w=>w.table==='app_recycle_write')).toBe(true);
+});

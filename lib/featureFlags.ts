@@ -3,3 +3,6 @@ export const MULTI_CURRENCY = process.env.NEXT_PUBLIC_FEATURE_MULTI_CURRENCY ===
 
 /** Default off. Local synthetic adapter requires the local auth guard; otherwise MOCK. */
 export const AI_IMPORT = process.env.NEXT_PUBLIC_FEATURE_AI_IMPORT === '1';
+
+/** C08: enable after the additive recycle migration. Default off. */
+export const RECYCLE_BIN = process.env.NEXT_PUBLIC_FEATURE_RECYCLE_BIN === '1';

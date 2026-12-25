@@ -1,3 +1,5 @@
+import { RECYCLE_BIN } from '@/lib/featureFlags';
+import { recycleRemove } from '@/features/recycle/api';
 import { supabase } from '@/lib/supabase/client';
 import type { TripMemo } from '@/lib/types';
 
@@ -12,5 +14,5 @@ export const memoApi = {
     return signal ? query.abortSignal(signal) : query;
   },
   remove: (id: string) =>
-    supabase.from('trip_memos').delete().eq('id', id),
+    RECYCLE_BIN ? recycleRemove('memo',id) : supabase.from('trip_memos').delete().eq('id', id),
 };

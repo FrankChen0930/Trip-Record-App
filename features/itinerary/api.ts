@@ -1,3 +1,5 @@
+import { RECYCLE_BIN } from '@/lib/featureFlags';
+import { recycleRemove } from '@/features/recycle/api';
 import { saveTicketStatus, type TicketStatusInput } from './ticketStatus';
 import { captureSessionOperation } from '@/features/auth/sessionBoundary';
 import { supabase } from '@/lib/supabase/client';
@@ -32,7 +34,7 @@ export const itineraryApi = {
   update: (id: string, payload: ItineraryPayload) =>
     supabase.from('trip_itinerary').update(payload).eq('id', id).select('id'),
   remove: (id: string) =>
-    supabase.from('trip_itinerary').delete().eq('id', id).select('id'),
+    RECYCLE_BIN ? recycleRemove('itinerary',id) : supabase.from('trip_itinerary').delete().eq('id', id).select('id'),
   // 營業時間快取寫回（見 useOpeningHours；空陣列＝查過但該地點沒資訊）
   updateOpeningHours: (id: string, opening_hours: { weekdayDescriptions: string[] }) =>
     supabase.from('trip_itinerary').update({ opening_hours }).eq('id', id).select('id'),

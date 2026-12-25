@@ -23,8 +23,8 @@ test('organizer and participants co-edit shared notes; personal notes stay priva
  for(const n of [1,2,3]) assert.deepEqual(await as(n,read),['個人'+n,'共用1','共用2','共用3'].sort());
  assert.equal((await as(2,()=>q("update trip_memos set content='共用1改' where content='共用1' returning id"))).length,1);
  assert.equal((await as(2,()=>q("update trip_memos set content='x' where content='個人1' returning id"))).length,0);
- assert.equal((await as(2,()=>q("delete from trip_memos where content='個人1' returning id"))).length,0);
- assert.equal((await as(3,()=>q("delete from trip_memos where content='共用3' returning id"))).length,1);
+ await assert.rejects(as(2,()=>q("delete from trip_memos where content='個人1' returning id")),/permission denied/);
+ await as(3,async()=>{const memo=(await q("select id from trip_memos where content='共用3'"))[0];const v=(await q('select version from trips where id=$1',[trip]))[0].version;assert.equal((await q("select app_recycle_write('memo',$1,'delete',$2) r",[memo.id,v]))[0].r.id,memo.id);});
 });
 test('no one writes into another person list, or moves a note there',async()=>{
  await assert.rejects(as(1,()=>add(id(12),'冒名')),/row-level security/);

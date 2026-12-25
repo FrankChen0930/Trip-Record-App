@@ -1,3 +1,4 @@
+import { recycleRpc } from './recycle-rpc.ts';
 import {recordsRpc} from './records-rpc.ts';
 import { travelRpc } from './travel-rpc.ts';
 import { readFileSync } from 'node:fs';
@@ -59,7 +60,7 @@ export async function installMockBackend({ page, context, baseURL, member = 22, 
     };
     const canRead = (table: string, row: Row): boolean => {
       const actor = me;
-      if (!actor) return false;
+      if (!actor || row.deleted_at) return false;
       const refTrip = (kind: unknown, ref: unknown) => tables[kind === 'flight_segment' ? 'flight_segments' : kind === 'lodging_stay' ? 'lodging_stays' : kind === 'transport_segment' ? 'transport_segments' : 'wallet_items'].find(r => r.id === ref)?.trip_id;
       if (table === 'actual_visits')return canTrip(row.trip_id)&&row.member_id===actor.id;
       if (table === 'candidate_private_notes') return canTrip(row.trip_id) && row.member_id === actor.id;
@@ -166,6 +167,8 @@ export async function installMockBackend({ page, context, baseURL, member = 22, 
       if (url.pathname.startsWith('/rest/v1/rpc/')) {
         const rpcName = url.pathname.split('/').at(-1)!;
         const travelArgs=req.postDataJSON()??{};
+        const recycleResponse=recycleRpc(tables,me,canTrip,()=>id(next++),rpcName,travelArgs);
+        if(recycleResponse){writes.push({table:rpcName,method:req.method(),body:travelArgs,query:''});if('error' in recycleResponse)await json(recycleResponse.error,400);else await json(recycleResponse.data);return;}
         const recordResponse=recordsRpc(tables,me,canTrip,()=>id(next++),rpcName,travelArgs);
         if(recordResponse){writes.push({table:rpcName,method:req.method(),body:travelArgs,query:''});if ('error' in recordResponse) await json(recordResponse.error, 400); else await json(recordResponse.data);return;}
         const travelResponse=travelRpc(tables,me,canTrip,()=>id(next++),rpcName,travelArgs);

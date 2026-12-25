@@ -50,7 +50,7 @@ for(const size of [{width:390,height:844},{width:1365,height:900}]) test.describ
  await page.getByRole('button',{name:'選用 B',exact:true}).click();await expect(panel.getByLabel('目前方案')).toContainText('B（正式）');
  await panel.getByRole('button',{name:'比較方案'}).click();await page.getByRole('button',{name:'選用 A',exact:true}).click();
  await expect(panel.getByLabel('目前方案')).toContainText('A（正式）');await expect(card).toContainText('已安排 1 次');
- expect(mock.tables.trip_itinerary.filter(i=>i.trip_id===trip.id)).toHaveLength(2);
+ expect(mock.tables.trip_itinerary.filter(i=>i.trip_id===trip.id&&!i.deleted_at)).toHaveLength(2);
  expect(mock.tables.trip_bucket_list).toHaveLength(1);expect(mock.tables.trip_plan_snapshots).toHaveLength(2);
  for(const [index,table] of ['flight_segments','lodging_stays','trip_expenses'].entries()) expect(mock.tables[table]).toEqual(preserved[index]);
  await page.reload();await panel.getByLabel('顯示已安排').check();await expect(card).toContainText('已安排 1 次');

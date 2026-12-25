@@ -1,4 +1,7 @@
 'use client';
+import { RECYCLE_BIN } from '@/lib/featureFlags';
+import { recycleRemove } from '@/features/recycle/api';
+import { useTravelSave } from './hooks';
 import { useState } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
@@ -30,15 +33,17 @@ function EnabledWallet(){
  const [date,setDate]=useState(''),[category,setCategory]=useState(''),[member,setMember]=useState(''),[status,setStatus]=useState('');
  const [form,setForm]=useState<{kind:Kind;initial?:Booking;members:string[]}|null>(null);
  const [privateItem,setPrivateItem]=useState<{kind:RefType;id:string;title:string}|null>(null);
+ const remove=useTravelSave(async(id:string)=>{const r=await recycleRemove('wallet',id);if(r.error)throw new Error(r.error.message);});
  const data=query.data;
  const open=(kind:Kind,initial?:Booking)=>setForm({kind,initial,members:!initial?[]:kind==='flight'?data!.passengers.filter(p=>p.segment_id===initial.id).map(p=>p.member_id):kind==='stay'?data!.guests.filter(g=>g.stay_id===initial.id).map(g=>g.member_id):kind==='wallet'?data!.holders.filter(h=>h.wallet_item_id===initial.id).map(h=>h.member_id):[]});
  const [memberError,setMemberError]=useState('');
  const edit=async(kind:Kind,row:Booking)=>{if(kind==='transport'){open(kind,row);return;}try{const members=await travelApi.bookingMembers(kind,row.id);setForm({kind,initial:row,members});setMemberError('');}catch{setMemberError('無法編輯此訂單或載入成員，請確認建立者權限');}};
- const actions=(kind:Kind,row:Booking,title:string)=><div className="flex flex-wrap gap-2 mt-2"><Button size="sm" variant="secondary" onClick={()=>void edit(kind,row)}>編輯{kindLabels[kind]}</Button><Button size="sm" variant="ghost" onClick={()=>setPrivateItem({kind:kind==='flight'?'flight_segment':kind==='stay'?'lodging_stay':kind==='transport'?'transport_segment':'wallet_item',id:row.id,title})}>私人資料</Button></div>;
+ const actions=(kind:Kind,row:Booking,title:string)=><div className="flex flex-wrap gap-2 mt-2"><Button size="sm" variant="secondary" onClick={()=>void edit(kind,row)}>編輯{kindLabels[kind]}</Button><Button size="sm" variant="ghost" onClick={()=>setPrivateItem({kind:kind==='flight'?'flight_segment':kind==='stay'?'lodging_stay':kind==='transport'?'transport_segment':'wallet_item',id:row.id,title})}>私人資料</Button>{RECYCLE_BIN&&kind==='wallet'&&<Button size="sm" variant="danger" aria-label={`刪除票券 ${title}`} disabled={remove.isPending} onClick={()=>remove.mutate(row.id)}>移至回收桶</Button>}</div>;
  const flights=[...(data?.flights??[])].sort((a,b)=>instant(a.dep_local,a.dep_tz)-instant(b.dep_local,b.dep_tz));
  const tickets=data?.wallet.filter(w=>(!date||w.use_local?.slice(0,10)===date)&&(!category||w.category===category)&&(!member||data.holders.some(h=>h.wallet_item_id===w.id&&h.member_id===member))&&(!status||[w.reservation_status,w.payment_status,w.ticket_status].includes(status as never))).sort((a,b)=>a.use_local&&a.tz&&b.use_local&&b.tz?instant(a.use_local,a.tz)-instant(b.use_local,b.tz):a.use_local?-1:b.use_local?1:a.id.localeCompare(b.id))??[];
  return <main className="travel-page">
    <Link href={`/trip/${tripId}`} className="underline">← 返回旅程</Link><h1 className="text-2xl font-bold mt-4">旅行票夾</h1><p className="text-sm my-2">當地時間 · 私人票碼僅於開啟後顯示</p>
+   {remove.isError&&<p role="alert">無法刪除票券，請確認目前權限、付款與引用狀態。</p>}
    {memberError&&<p role="alert">{memberError}</p>}
    <div className="flex flex-wrap gap-2 my-4">{(Object.keys(kindLabels) as Kind[]).map(kind=><Button key={kind} onClick={()=>open(kind)}>新增{kindLabels[kind]}</Button>)}</div>
    {query.isPending?<p role="status">載入旅行資料中…</p>:query.isError?<Card role="alert">旅行資料載入失敗，請確認權限與連線。<Button onClick={()=>query.refetch()}>重試</Button></Card>:<>

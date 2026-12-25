@@ -5,7 +5,7 @@ import { defineConfig, devices } from '@playwright/test';
 const url = new URL(process.env.LOCAL_APP_URL ?? '');
 if (!['http:','https:'].includes(url.protocol)||!['127.0.0.1','localhost'].includes(url.hostname)||url.username||url.password||url.search||url.hash||url.pathname !== '/' || !['b','c'].includes(process.env.LOCAL_LAYER ?? '')) throw new Error('LOCAL_BROWSER_CONFIGURATION');
 const suite = process.env.LOCAL_SUITE ?? (process.env.LOCAL_LAYER === 'b' ? 'rc8' : 'korea');
-if (!['rc8','korea','persistence','import','tour'].includes(suite) || (suite === 'rc8') !== (process.env.LOCAL_LAYER === 'b')) throw new Error('LOCAL_BROWSER_SUITE_LAYER');
+if (!['rc8','korea','persistence','import','tour','features','feature-c08'].includes(suite) || (suite === 'rc8') !== (process.env.LOCAL_LAYER === 'b')) throw new Error('LOCAL_BROWSER_SUITE_LAYER');
 export default defineConfig({
   testDir: './tests/local', testMatch: `${suite}.spec.ts`, fullyParallel: false,
   workers: 1, retries: 0, timeout: 120_000, expect: { timeout: 15_000 },

@@ -1,7 +1,7 @@
 {
   "warning": "STAGING-ONLY, reproduces insecure legacy ACL; apply only to an isolated staging project with synthetic data; never to production",
   "layer": "hotfix_baseline",
-  "sourceHead": "5a7874caeaf26ee0dbfea997b30b40f89d774ccd",
+  "sourceHead": "00937f72f05fcb746d6a40f8b936346d4e77290c",
   "sourceDirty": true,
   "generated": true,
   "blocked": [],

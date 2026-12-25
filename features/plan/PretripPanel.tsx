@@ -11,6 +11,9 @@ import { Card } from '@/components/ui/Card';
 import CandidateSources from '@/features/import/CandidateSources';
 import Modal from '@/components/Modal';
 import type { Trip, BucketItem } from '@/lib/types';
+import { RECYCLE_BIN } from '@/lib/featureFlags';
+import { recycleErrorMessage } from '@/features/recycle/errors';
+import { recycleApi } from '@/features/recycle/api';
 import { pretripApi } from './pretripApi';
 import { candidateCategories, intentions, preferences, voteTally, placementCount, planComparison } from './pretrip';
 const emptyCandidate = {title:'',category:'spot',price:'',address:'',lat:'',lng:'',sourceUrl:'',privateNote:'',privateSourceUrl:'',intent:'discuss'};
@@ -32,11 +35,12 @@ export default function PretripPanel({ trip, disabled = false }: {trip: Trip; di
  const mutation = useSessionMutation({mutationFn:async({action,payload}:{action:string;payload:Record<string,unknown>})=>{
   if (disabled) throw new Error('規劃資料尚未就緒');
   const operation=captureSessionOperation();
+  if(action==='recycle_candidate') { const r=await operation.run(()=>recycleApi.write('candidate',String(payload.id),'delete',trip.version??0));if(r.error) throw new Error(r.error.message);return r.data as {id:string;version:number}; }
   return operation.run(()=>pretripApi.write(trip.id,action,payload,trip.version??0));
  },onSuccess:async()=>{
   setError('');
   await Promise.all(['pretrip','trip','plan','itinerary'].map(key=>client.invalidateQueries({queryKey:[key,trip.id]})));
- },onError:(e: Error)=>{setError(e.message.includes('CONFLICT')?'資料已更新，請重新整理後再試。':'操作失敗，請確認權限、旅程狀態與資料。');void client.invalidateQueries({queryKey:['trip',trip.id]});}});
+ },onError:(e: Error)=>{setError(e.message.includes('RECYCLE_')?recycleErrorMessage(e):e.message.includes('CONFLICT')?'資料已更新，請重新整理後再試。':'操作失敗，請確認權限、旅程狀態與資料。');void client.invalidateQueries({queryKey:['trip',trip.id]});}});
  const run=(action:string,payload:Record<string,unknown>)=>mutation.mutateAsync({action,payload});
  const writable=!disabled && ['planning','ongoing'].includes(trip.manual_lifecycle??trip.lifecycle??'') && !!data?.eligible.some(m=>m.member_id===myId);
  useDndMonitor({onDragEnd:({active,over})=>{
@@ -70,6 +74,7 @@ export default function PretripPanel({ trip, disabled = false }: {trip: Trip; di
     <CandidateSources tripId={trip.id} candidateId={c.id}/><p aria-label="投票摘要">{preferences.map((p,i)=>`${p.label} ${tally.counts[i]}`).join('／')} · 已投 {tally.replied}／{tally.total} · 未投票 {tally.missing.length}</p>
     {!!tally.missing.length&&<p>尚未回覆：{data.eligible.filter(m=>tally.missing.includes(m.member_id)).map(m=>m.nickname).join('、')}</p>}
     <fieldset disabled={!writable||mutation.isPending}><label>我的意見<select aria-label={`${c.title} 我的意見`} className={field} value={mine?.preference??''} onChange={e=>{void run('vote',{candidateId:c.id,preference:e.target.value===''?null:Number(e.target.value)}).catch(()=>{});}}><option value="">未投票／撤回</option>{preferences.map(p=><option key={p.value} value={p.value}>{p.label}</option>)}</select></label>
+    {RECYCLE_BIN&&<Button size="sm" variant="danger" aria-label={`刪除候選 ${c.title}`} onClick={()=>{void run('recycle_candidate',{id:c.id}).catch(()=>{});}}>移至回收桶</Button>}
     <Button size="sm" disabled={!planId} onClick={()=>{void run('place',{candidateId:c.id,planId,day}).catch(()=>{});}}>安排至此方案</Button>
     {data.lists.map(l=><label key={l.id} className="block"><input type="checkbox" checked={data.links.some(x=>x.list_id===l.id&&x.candidate_id===c.id)} onChange={e=>{void run(e.target.checked?'list_add':'list_remove',{candidateId:c.id,listId:l.id}).catch(()=>{});}}/> {l.name}</label>)}
     </fieldset>
