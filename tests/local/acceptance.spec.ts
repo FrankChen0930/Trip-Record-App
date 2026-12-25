@@ -66,3 +66,29 @@ test('three themes persist on phone width; tabs do not cover content; manifest i
   const manifest=await (await page.request.get('/manifest.json')).json();expect(manifest).toMatchObject({display:'standalone',start_url:'/'});
   for(const icon of manifest.icons) expect((await page.request.get(icon.src)).status()).toBe(200);
 });
+
+test('invitations: create, preview without consuming, apply, approve, join; wrong use after revoke',async({page})=>{
+  const f=await start(page);const newcomer=await f.actor('newcomer',{bound:false,google:true}),late=await f.actor('late',{bound:false,google:true});
+  const invite=async(mode:string)=>{
+    await page.goto('/manage?section=invitations');await page.getByRole('button',{name:'建立邀請',exact:true}).click();
+    await page.getByLabel('驗證模式').selectOption(mode);await page.getByLabel('人數上限').fill('1');await page.getByRole('button',{name:'產生邀請連結'}).click();
+    const link=await page.getByTestId('one-time-link').innerText();await page.getByRole('button',{name:'我已保存，隱藏連結'}).click();return new URL(link).pathname;
+  };
+  const review=await invite('review');
+  await logout(page);await signIn(page,newcomer);await page.goto(review);await expect(page.getByText('預覽不占用名額。',{exact:true})).toBeVisible();
+  expect(read(`select used_count from invitations where group_id=${q(f.group)};`)).toBe('0');
+  await page.getByRole('button',{name:'送出加入申請'}).click();await expect(page.getByRole('heading',{name:'申請已送出，待審核'})).toBeVisible();await shot(page,'accept-invite-pending');
+  expect(read(`select count(*) from group_members g join trip_members m on m.id=g.member_id where m.user_id=${q(newcomer.user)};`)).toBe('0');
+  // Applicants and strangers have no sidebar yet, so switch the session directly.
+  await signIn(page,f.owner);await page.goto('/manage?section=pending');await page.getByRole('checkbox').check();await page.getByRole('button',{name:'批次批准（1）'}).click();
+  await page.getByRole('dialog').getByRole('button',{name:'確認',exact:true}).click();await expect(page.getByText('逐筆處理結果',{exact:true})).toBeVisible();await shot(page,'accept-invite-approved');
+  await expect.poll(()=>read(`select count(*) from group_members g join trip_members m on m.id=g.member_id where g.group_id=${q(f.group)} and m.user_id=${q(newcomer.user)};`)).toBe('1');
+  const quick=await invite('quick');sql(localStatus().DB_URL,`update invitations set revoked_at=now() where group_id=${q(f.group)} and mode='quick';`);
+  await logout(page);await signIn(page,late);await page.goto(quick);await expect(page.getByRole('main').getByRole('alert')).toContainText('此邀請已撤銷');await shot(page,'accept-invite-revoked');
+  // Spec §1.2: a new circle member may look back at a group-shared trip, read-only, with no money, tickets or notes.
+  await signIn(page,newcomer);await page.goto(`/trip/${f.trip}`);await expect(page.getByText('群組分享・僅供瀏覽').or(page.getByText(/群組分享.*僅供瀏覽/)).first()).toBeVisible();await shot(page,'accept-spectator');
+  const token=(await newcomer.freshSession()).access_token,s=localStatus();
+  for(const table of ['trip_expenses','wallet_items','trip_memos','trip_itinerary','flight_segments','trips'])
+    expect(await (await page.request.get(`${s.API_URL}/rest/v1/${table}?select=*&${table==='trips'?'id':'trip_id'}=eq.${f.trip}`,{headers:{apikey:s.ANON_KEY,Authorization:`Bearer ${token}`}})).json(),table).toEqual([]);
+  const write=await page.request.post(`${s.API_URL}/rest/v1/trip_memos`,{headers:{apikey:s.ANON_KEY,Authorization:`Bearer ${token}`},data:{trip_id:f.trip,content:'x',type:'text'}});expect(write.status()).toBe(403);
+});

@@ -51,6 +51,18 @@ export async function verifyImport(o) {
   assert.deepEqual((await fresh.undo(alpha.actor,req,receipt.batchId)).undoableIds,receipt.createdIds);
   assert.deepEqual((await fresh.undo(alpha.actor,req,receipt.batchId)).noopIds,receipt.createdIds);
   console.log('PASS LOCAL_IMPORT_APPLY_REPLAY_CONFLICT_REVOKE_UNDO');
+  // C06: fifty rows in one batch, five edited by a companion afterwards; undo removes exactly the other 45.
+  const refs=Array.from({length:50},(_,i)=>`bulk-${i}`);
+  const bulk={...req,request_id:randomUUID(),items:refs.map((ref,i)=>({client_ref:ref,kind:'note',payload:{title:`合成批次 ${i}`,text:'原始內容'},sources:[],depends_on:[]}))};
+  const bp=await service.preview(alpha.actor,JSON.stringify(bulk));await importRpc(alpha.client,'app_import_prepare',{p_trip:tripId,p_preview:bp});
+  const br=await service.apply(alpha.actor,bp,refs,bp.hash);assert.equal(br.createdIds.length,50);
+  const kept=br.createdIds.slice(0,5);
+  const touched=await request(s.API_URL,`/rest/v1/trip_memos?id=in.(${kept.join(',')})`,s.ANON_KEY,{method:'PATCH',token:alpha.session.access_token,body:{content:'旅伴後續修改'}});assert.ok(touched.ok);
+  const bu=await fresh.undo(alpha.actor,bulk,br.batchId);assert.equal(bu.undoableIds.length,45);
+  assert.deepEqual(bu.protectedRows.map(r=>r.id).sort(),[...kept].sort());
+  const left=await (await request(s.API_URL,`/rest/v1/trip_memos?select=id,content&trip_id=eq.${tripId}&title=like.*批次*`,s.ANON_KEY,{token:alpha.session.access_token})).json();
+  assert.equal(left.length,5);assert.ok(left.every(r=>r.content==='旅伴後續修改'));
+  console.log('PASS LOCAL_IMPORT_C06_50_ROWS_UNDO_45_KEEP_5');
   // Keep uniquely named synthetic trip + immutable receipts for restart inspection.
  } finally {
   for(const session of sessions) {
