@@ -160,6 +160,34 @@ test('undo removes a candidate whose only placement is in the recycle bin; that 
  await rpc('app_recycle_write',['itinerary',placed,'delete',await version()]);
  });
 });
+test('undo keeps a candidate its importer annotated later; a cleared note no longer blocks',async()=>{
+ await as(1,async()=>{
+ const version=async()=>(await q('select version from trips where id=$1',[trip]))[0].version;
+ const note=async(cid,text)=>rpc('app_pretrip_write',[trip,'private_note',JSON.stringify({candidateId:cid,privateNote:text}),await version()]);
+ const r=await apply(await prepare('own-note',[item('mine','candidate',{name_zh:'合成後來註記'})]));const cid=r.createdIds[0];
+ await note(cid,'合成我的私人想法');
+ const undo=await rpc('app_import_undo',[trip,r.batchId]);assert.deepEqual(undo.undoableIds,[]);assert.deepEqual(undo.protectedRows,[{id:cid,reasons:['own_private_note']}]);
+ assert.equal((await q('select note from candidate_private_notes where candidate_id=$1',[cid]))[0].note,'合成我的私人想法');
+ await note(cid,'');assert.deepEqual((await rpc('app_import_undo',[trip,r.batchId])).undoableIds,[cid]);
+ });
+});
+test('filling a price adopts its currency; undo restores it; snapshots report the candidate currency',async()=>{
+ await q("insert into trip_bucket_list(id,trip_id,title,category,place_id,price,price_currency) values($1,$3,'合成外幣空價','attraction','fx-blank',null,'JPY'),($2,$3,'合成外幣有價','attraction','fx-priced',800,'JPY')",[id(96),id(97),trip]);
+ const base=(await q('select base_currency from trips where id=$1',[trip]))[0].base_currency;
+ const cost={currency:base,amount_minor:'10000',unit:'person'};
+ await as(1,async()=>{
+ const row=async()=>(await q('select price::float8 price,price_currency from trip_bucket_list where id=$1',[id(96)]))[0];
+ const priced=(await rpc('app_import_read',[trip])).places.find(p=>p.id===id(97)).fields.estimated_cost.value;
+ assert.equal(priced.currency,'JPY');assert.equal(priced.amount_minor,'800');
+ const a=await prepare('fx-fill',[item('fx','candidate',{name_zh:'合成外幣空價',map_ids:{google:'fx-blank'},estimated_cost:cost})]);
+ Object.assign(a.operations[0],{action:'fill',targetId:id(96),payload:{estimated_cost:cost}});
+ const r=await apply(a);
+ assert.deepEqual(await row(),{price:10000/(['KRW','JPY'].includes(base)?1:100),price_currency:base});
+ assert.deepEqual((await rpc('app_import_undo',[trip,r.batchId])).undoableIds,[id(96)]);
+ assert.deepEqual(await row(),{price:null,price_currency:'JPY'});
+ });
+ await db.exec(`delete from trip_bucket_list where id in ('${id(96)}','${id(97)}')`);
+});
 test('kill switch/global disable/maintenance/legacy/archived/inactive deny even replay/history/undo',async()=>{
  let a,r;await as(1,async()=>{a=await prepare('gate-replay',[item('gate')]);r=await apply(a);});
  const probes=()=>as(1,async()=>{for(const [name,args] of [['app_import_read',[trip]],['app_import_access',[trip]],['app_import_history',[trip]],['app_import_apply',[trip,JSON.stringify(a)]],['app_import_undo',[trip,r.batchId]],['app_import_preview',[trip,a.preview.hash]],['app_import_prepare',[trip,JSON.stringify(a.preview)]]])await assert.rejects(rpc(name,args),/IMPORT_FORBIDDEN/);});

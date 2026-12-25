@@ -1,7 +1,7 @@
 {
   "warning": "STAGING-ONLY, reproduces insecure legacy ACL; apply only to an isolated staging project with synthetic data; never to production",
   "layer": "upgrade",
-  "sourceHead": "e6e436ecf64c93cc66aadd1a1fba59550361b9dd",
+  "sourceHead": "e7cb891eb52dff1e20159309fc4198841d1911a2",
   "sourceDirty": true,
   "generated": true,
   "blocked": [],
@@ -149,6 +149,11 @@
     {
       "path": "supabase/phase4/20261226000500_lodging_allocation.sql",
       "sha256": "7dee7c1ba4a05919472a7390208e9aae36877497e429f2caef53119611f14c57",
+      "transaction": false
+    },
+    {
+      "path": "supabase/phase4/20261226000800_review_fixes.sql",
+      "sha256": "5dd566e23b22a99c245f3f94eca5060af2fa96effc689b3fb61354d000cb85fa",
       "transaction": false
     }
   ],

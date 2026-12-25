@@ -31,7 +31,8 @@ export function outcome(first, second, expectedError) {
 // Session A performs a real write, then retains its transaction and locks. Session B
 // attempts its write. A must observe B waiting on a Lock before it can COMMIT.
 // No timing assumption or artificial advisory lock can satisfy this barrier.
-export async function race(s, a, b, left, right, expectedError) {
+// `during` runs in A while B is proven to wait: a lock-order cycle then surfaces as 40P01.
+export async function race(s, a, b, left, right, expectedError, during) {
   const tag = `local-race-${randomUUID()}`;
   const A = connection(s.DB_URL, tag + '-a'), B = connection(s.DB_URL, tag + '-b');
   try {
@@ -48,6 +49,7 @@ export async function race(s, a, b, left, right, expectedError) {
       if (!observed) await new Promise(resolve => setTimeout(resolve, 25));
     }
     if (!observed) throw new Error(`LOCAL_OVERLAP_NOT_PROVEN A[${A.errors().slice(0, 160)}] B[${B.errors().slice(0, 160)}]`);
+    if (during) A.send(`${claims(a)} ${during}; reset role;`);
     A.send('commit;\n\\q');
     const [first, second] = await Promise.all([A.done, B.done]);
     outcome(first, { code: second, errors: B.errors() }, expectedError);
@@ -119,6 +121,11 @@ export async function verifyConcurrency(o) {
         const key = randomUUID(), call = `select app_settle_transfer(${q(key)},${t},${q(member.member)},100,'KRW')`;
         await race(s, owner, owner, call, call);
         assert.equal(read(`select count(*) from trip_expenses where settlement_key=${q(key)};`), '1');
+      });
+      await report('LOCAL_CON_C_PREFERENCES_VS_IMPORT_LOCK_ORDER', async () => {
+        await race(s, owner, owner, `update trips set name=name where id=${t}`,
+          `select app_preferences_write(${t},0,'{"pace":"slow"}'::jsonb,array[]::text[],0)`, undefined, `select app_import_read(${t})`);
+        assert.equal(read(`select version from app_preferences.trip_values where trip_id=${t} and member_id=${q(owner.member)};`), '1');
       });
       await report('LOCAL_CON_C_COMPLETE_VS_EXPENSE', async () => {
         const id = randomUUID();
