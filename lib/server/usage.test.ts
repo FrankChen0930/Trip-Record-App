@@ -28,3 +28,11 @@ test('usage loader calls only caller-scoped RPC and redacts failures', async () 
   assert.equal((await loadStorageUsage(client as never)).total.photoCount, 1);
   await assert.rejects(loadStorageUsage({ rpc: async () => ({ data: null, error: { message: 'private' } }) } as never), { message: 'USAGE_UNAVAILABLE' });
 });
+test('A09 reference and edited thresholds recompute loaded rows including thumbnail and uploader totals', () => {
+ const rows=[{...row,sizeBytes:80,thumbnailPath:'demo/thumb',thumbnailBytes:5,uploaderMemberId:'synthetic-member'}];
+ assert.equal(computeStorageUsage(rows,{referenceBytes:100,thresholds:[70,85,95]}).total.warning,'warning');
+ const changed=computeStorageUsage(rows,{referenceBytes:200,thresholds:[40,60,90]});
+ assert.equal(changed.total.warning,'notice');assert.equal(changed.total.totalBytes,85);
+ assert.equal(changed.uploaders[0].id,'synthetic-member');
+ assert.equal(computeStorageUsage([{...rows[0],thumbnailBytes:null}]).total.totalBytes,null);
+});

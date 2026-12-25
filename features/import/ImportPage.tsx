@@ -1,4 +1,5 @@
 'use client';
+import { protectionLabel } from './sourceClaims';
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { Button, Card } from '@/components/ui';
@@ -47,7 +48,7 @@ export default function ImportPage({ tripId, local = false }: { tripId: string; 
     </>}
     {receipt && receipt.pending.length>0 && <Button disabled={busy || !text.trim()} onClick={()=>void run(async()=>{const response=await previewMock(tripId,text,atomic,await token());if(!response.ok)throw new Error(response.error);setPreview(response.data.preview);setSelected(response.data.preview.confirmableRefs);setReceipt(undefined);})}>重新預覽待處理項目</Button>}
     {receipt && <Card><h2>匯入收據</h2><p>{receipt.batchId}</p><p>{mode} 新增 {receipt.createdIds.length} 筆、更新 {receipt.updatedIds.length} 筆、待處理 {receipt.pending.length} 筆</p><p>{classes.map(c => `${labels[c]} ${receipt.counts[c]}`).join('；')}</p><details><summary>來源</summary>{receipt.sources?.map(row=><div key={row.client_ref}><p>{row.client_ref}</p>{row.sources.map((s,i)=><p key={i}>{s.visibility==='personal'?'私人來源':'來源'}：{s.title??s.platform} · {s.url??'無網址'} · {s.field}</p>)}</div>)}</details><details><summary>待處理與警告</summary>{receipt.pending.map(i=><p key={i.item.client_ref}>{i.item.client_ref}：{labels[i.classification]} · {i.reasons.join('、')}</p>)}{[...new Set(receipt.warnings)].map(w=><p key={w}>{w}</p>)}</details></Card>}
-    {undoResult && undoResult.protectedRows.length > 0 && <Card><h2>未撤銷的項目</h2>{undoResult.protectedRows.map(row=><p key={row.id}>{row.id}：已有後續工作，予以保留（{row.reasons.join('、')}）</p>)}</Card>}
+    {undoResult && undoResult.protectedRows.length > 0 && <Card><h2>未撤銷的項目</h2>{undoResult.protectedRows.map(row=><p key={row.id}>{row.id}：已有後續工作，予以保留（{row.reasons.map(protectionLabel).join('、')}）</p>)}</Card>}
     <h2>匯入歷史（{mode}）</h2>{!history.length && <p>驗證 JSON 後載入本工作區歷史；尚無批次。</p>}{history.map(r => <Card key={r.batchId}><p>{r.at} · {r.batchId}</p><Button variant="secondary" onClick={()=>setReceipt(r)}>查看收據</Button><Button disabled={busy} variant="secondary" onClick={() => void run(async () => {const response=await undoMock(tripId,r.batchId,await token()); if(!response.ok) throw new Error(response.error); const result=response.data;setUndoResult(result);setMessage(`撤銷完成：${result.undoableIds.length} 筆；保留已變更 ${result.protectedRows.length} 筆；已撤銷 ${result.noopIds.length} 筆`);})}>撤銷批次</Button></Card>)}
   </main>;
 }
