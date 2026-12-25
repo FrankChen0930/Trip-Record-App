@@ -124,7 +124,7 @@ export async function verifyApi(o) {
         const r=await get(actor,`/storage/v1/object/sign/trip-covers/${path}`,{method:'POST',body:{expiresIn:60}});denied(r);
       }
       denied(await request(s.API_URL,`/storage/v1/object/public/trip-covers/${path}`,s.ANON_KEY));
-      const r=await get(f.owner,`/rest/v1/trips?id=eq.${f.trip}`,{method:'PATCH',body:{cover_url:'https://example.test/forbidden.png'}});assert.ok([400,403].includes(r.status));
+      const r=await get(f.member,`/rest/v1/trips?id=eq.${f.trip}`,{method:'PATCH',body:{cover_url:'https://example.test/forbidden.png'}});assert.ok([400,403].includes(r.status));
     });
     const mutate=async()=>{sql(s.DB_URL,`update trip_itinerary set note=coalesce(note,'')||'x' where id=${q(item)};`);};
     await report('LOCAL_API_13_REALTIME_OUTSIDER',()=>realtime(s,outsider,mutate));

@@ -1,6 +1,103 @@
 # 共用 ImportService — Phase 3 本機交付
 
-狀態：**IMPLEMENTED / LOCALLY TESTED；NOT integration tested**。合成資料、記憶體 adapter、PGlite 與離線 MOCK 瀏覽器驗證分開記錄；不代表正式 Supabase、R2、Google 或 MCP 已串接。Data API 維持關閉，本次沒有套用 SQL、部署或更動 production。功能旗標 `NEXT_PUBLIC_FEATURE_AI_IMPORT` 預設為 off。
+狀態：**IMPLEMENTED / LOCALLY TESTED；NOT integration tested**。合成資料、記憶體 adapter、PGlite 與離線 MOCK 瀏覽器驗證分開記錄；不代表正式 Supabase、R2、Google 或 MCP 已串接。Data API 維持關閉，未對運行中服務套用 SQL、部署或更動 production。功能旗標 `NEXT_PUBLIC_FEATURE_AI_IMPORT` 預設為 off。
+
+## 2026-12-26：本機合成資料庫 adapter
+
+本節優先於下方原型 SQL／MOCK 歷史紀錄。新增 `SupabaseImportRepository`／`SupabaseImportAuthorizer`，仍由既有 ImportService 規劃、分類及確認。只有 `NEXT_PUBLIC_FEATURE_AI_IMPORT=1` **且** `localAuthEnabled` 的 loopback／非部署 guard 通過時使用真 adapter；其餘保留 MOCK，旗標 off 則無入口。本機模式驗證失敗會拒絕，不會退回 MOCK。頁面明列「本機合成資料庫」或「模擬模式」。
+
+server actions 由瀏覽器 session 傳入 access token，透過 `requireMember` 的 `getUser(token)` 驗證，再建立既有 request context、執行 `authorizeTripAction(...,'ai_add')`。RPC client 只帶使用者 JWT 與 anon key；不使用 service role，不記錄 token。JSON 檔案不能指定 actor。預覽內的 actor 綁定僅供比對；寫入、來源作者及批次擁有者一律由資料庫 `auth.uid()`／`app_current_member_id()` 決定。
+
+| 支援種類 | 本機映射 |
+|---|---|
+| candidate／place | `trip_bucket_list` 候選；同批 place_ref 映射到同一候選，保留逐項 committed ID |
+| FILL_BLANKS | 可靠地圖／官方識別配對；只補 NULL，完整 snapshot CAS；已清空、零、false、N/A、既有差異保留並呈現衝突 |
+| note／guide／checklist | 作者的 `trip_memos`；原契約 payload 保存於 import_data，done 映射 is_checked |
+| plan_draft | `trip_plans`，保留 description 等原 payload，受三方案上限約束 |
+| itinerary | 明確的非 active 方案，或自動建立非 active 草稿；不切換 active_plan_id，不改正式行程 |
+| 其他全部 kinds | `REJECTED`，UI 顯示「尚未支援此種類（not supported yet）」；不悄悄略過 |
+
+候選 legacy 欄位對應 title／address／note／link／lat／lng／place_id／price；其他契約欄位保存在 import_data。分類 `lodging`／`emergency_medical` 對應本機 `accommodation`／`medical`。外幣預估保留幣別，不把數字當旅程本位幣價格。來源獨立保存至 `import_sources`，RLS 限 active 同行者，personal 來源只有作者可讀，group 來源限作者或旅程所屬群組成員；不將私人來源嵌入共享候選。收據與候選詳情均顯示來源。清單／participants 容器尚未開放匯入 scope，非空 ID 會明確拒絕；原 payload 仍保存，沒有執行這些關係的副作用。
+
+### SQL、停用開關與交易
+
+新增 `supabase/phase3/20261226000500_import_adapter.sql`，接在 `20261226000400_import_batches.sql` 後。新 SQL 撤銷舊 `app_apply_import`／`app_undo_import` 的 authenticated 執行權限，關閉原型旁路。既有 Phase 1／2／3 已審查 forward SQL 未修改。`staging/reset.sql` 另補新私有 schema／角色的合成測試重建清理。
+
+`app_import.state.enabled` 預設 **false**，沒有公開 setter；一般 caller／adapter writer 都不能修改。只有 `scripts/local/local-start.mjs` 在 layer C 完整套用 manifest 與本機媒體 SQL 後啟用。直接套 upgrade manifest 仍保持關閉，包含 production 誤套情境。既有 local ready plan 與新 manifest 不符時仍會拒絕 resume，依 runbook 由 owner 明確重建；本輪沒有執行 start／reset。
+
+公開 RPC：`app_import_access`、`app_import_read`、`app_import_prepare`、`app_import_preview`、`app_import_apply`、`app_import_history`、`app_import_undo`。每次都先鎖 trip row，再重驗 active member、同行角色、可寫 lifecycle、legacy_eligible fence、Phase 1 全域開關、maintenance lock 與 import kill switch；replay、history、undo 也相同。成員／同行資格與停用 state 加共享鎖，配合 parent lock 序列化交易。所有公開 RPC 使用空 search_path、撤銷 public／anon 執行權，專用 NOLOGIN／NOSUPERUSER／NOBYPASSRLS writer 不繼承 authenticated；專用 RLS policy 不擴大一般客戶端的權限。
+
+預覽 hash 與完整 snapshot 先保存於私有 previews，一小時有效；每 actor／trip 最多 32 個，過期可清除。apply 核對原預覽與 CAS snapshot，並在同一交易寫入 business rows、逐項 committed、來源、before／written 快照及收據。唯一 `(auth.uid(),trip,request_id)` 配合 trip lock 序列化 retry，完整 JSONB request 必須相等。成功 hash 重播回傳保存收據；零寫入計畫不封死後續確認。新預覽只確認尚未成功項目（重新開啟頁面後，貼上同一份 request_id／原 JSON 即可繼續）；跨程序重新建立 repository 仍可讀 history／undo。業務列版本包含 edit-and-restore，避免相同值掩蓋 stale preview。
+
+候選 field-state trigger 記錄 non-null → NULL 的 cleared，既有列沒有 metadata 的 NULL 視為 unknown，需確認才能補。新列的 NULL 標為 missing；直接客戶端不能改 metadata。undo 還原原值及原 field state，仍推進版本。trigger 排在既有 lifecycle guard 之後，保留封存後取消公開的原有行為。
+
+undo 先移除可撤銷子項，再處理候選與方案；只有仍等於 written snapshot 的列能刪除／還原。後續修改、投票、清單、他人私註、行程安排、心得／參與引用、active 方案與方案快照都會保護並回報原因；保護子項也保護其父列。專用 writer 與一般 authenticated 使用不同 RLS 路徑，因此可撤銷自己的候選而不放寬既有 candidate delete guard。重複 undo 回 noop；已撤銷項目不重新套用。
+
+rollback 檔將 kill switch 關閉並撤銷新 RPC 權限，保留 business rows、來源、ledger 與 metadata，不重新開啟原型 RPC。generator 已將 forward／rollback 與 SHA256 納入 upgrade manifest；local policy fingerprints 由離線 PGlite generator 更新。
+
+### UI 與驗證層級
+
+上傳／貼上 → 六類預覽與逐欄差異 → 確認 → 收據與來源 → 歷史查看收據 → 撤銷，沿用既有元件、tokens 與手機單欄。部分匯入後可「重新預覽待處理項目」，需新確認；舊 hash 重播不補選其他項目。MOCK 原有 e2e 的文字與 action 名稱保留。本輪依指示跳過 e2e，由 coordinator 執行，未宣稱手機實機／瀏覽器驗收。
+
+離線測試新增 fake-client adapter 案例及 `tests/db/import-adapter.test.mjs`，覆蓋預設停用、anon／outsider／foreign trip、身份撤銷、archived／legacy／maintenance／全域開關、交易 rollback、replay／內容衝突、部分確認、來源 RLS、NULL metadata、CAS、非 active 草稿與方案上限、撤銷保護及 fail-closed rollback。PGlite 是單連線的 PostgreSQL 引擎測試，不能證明真 Postgres 的兩連線競態或 Supabase 服務行為。
+
+新增整合腳本：
+
+```bash
+node --experimental-strip-types scripts/local/verify-import.mjs --layer c
+```
+
+只供**已啟動並 seed 的本機 C**。重用 common 的精確 loopback status／request、seed-data 的合成帳號與 0600 credentials helper，以真 GoTrue login／getUser 與使用者 JWT PostgREST 驗證 apply、並行 replay、內容衝突、stale preview、revoke、history、undo。建立唯一名稱的合成旅程，保留該次收據供重啟檢查，只登出自身 sessions，不啟動 Docker、不套 SQL、不操作遠端服務。本輪 Docker 不可用，**此腳本未執行**；實際 PostgREST schema cache、GoTrue、權限角色安裝、兩連線 retry 及重啟持久化仍待驗收。
+
+### 本輪最終驗證結果（2026-12-26）
+
+| 命令 | 實際結果 |
+|---|---|
+| `npm run typecheck` | exit 0 |
+| `npx tsc --noEmit -p tsconfig.json` | exit 0 |
+| `npx eslint .` | exit 0；0 errors／5 個既有 no-img-element warnings |
+| `npm test` | exit 0；76 個測試檔通過，0 failed／0 skipped |
+| `npm run test:db` | exit 0；202 passed，0 failed／0 skipped；含新增 adapter 14 項分組案例 |
+| `npm run test:scripts` | exit 0；161 passed，0 failed／0 skipped |
+| `git diff --check` | exit 0 |
+| upgrade forward／rollback SHA256、local B/C policy generator | 全部通過；23 個 forward／4 個 rollback hashes 已核對 |
+| E2E | 依指示跳過，交由 coordinator |
+| `scripts/local/verify-import.mjs` | 未執行；本輪 Docker 不可用 |
+
+scripts 首輪在沙箱遇到 `spawnSync EPERM`，另有新增 manifest 項目的舊計數斷言未同步；修正計數並在允許本機子程序的環境重跑上述完整命令後通過。曾由新增 revision trigger 造成的封存取消公開相容問題已在新 SQL 調整 trigger 順序，完整既有資料庫矩陣亦通過；未修改既有 Phase 1／2 forward SQL。沒有啟動 Docker、執行真服務 SQL、接觸遠端服務、讀取真實環境／憑證／備份或提交推送。MOCK e2e selector 保留不等於本輪已執行 e2e。
+
+### 本輪檔案範圍
+
+手寫實作／測試／文件：
+
+```text
+lib/import/supabase.ts
+lib/import/supabase.test.ts
+lib/import/service.ts
+lib/import/service.test.ts
+lib/domain/import-contract.ts
+lib/featureFlags.ts
+app/trip/[id]/import/actions.ts
+app/trip/[id]/import/page.tsx
+features/import/ImportPage.tsx
+features/import/CandidateSources.tsx
+features/plan/PretripPanel.tsx
+supabase/phase3/20261226000500_import_adapter.sql
+supabase/phase3/20261226000500_import_adapter.rollback.sql
+supabase/staging/reset.sql （僅新增 app_import schema／role 重建清理）
+scripts/local/local-start.mjs
+scripts/local/seed-data.mjs
+scripts/local/local.test.mjs
+scripts/local/verify-import.mjs
+scripts/staging/generate-layers.mjs
+scripts/staging/staging.test.ts
+tests/db/import-adapter.test.mjs
+tests/db/staging-layers.test.mjs
+docs/ai-import/IMPORT_SERVICE.md
+docs/ops/LOCAL_SUPABASE_RUNBOOK.md
+```
+
+generator 輸出為 `supabase/staging/{upgrade,hotfix_baseline,legacy_baseline,provenance}.json`、`supabase/staging/snapshots/hotfix/storage_media_relock.sql` 與 `scripts/local/policies-c.json`。快照／既有 baseline hashes 依工作樹中另有的 Storage 修正產生，沒有手改舊 forward SQL。執行期間外部出現的 Storage／Playwright／local verification 變更保留，沒有歸入本次手寫匯入實作，也未 commit／push。
 
 ## 架構及入口
 
@@ -41,7 +138,7 @@ receipt 保存批次、輸入分類計數（合計等於輸入）、實際 creat
 
 撤銷沿用 `planUndo`，保護後續編輯、排程、心得、引用與付款。MOCK 可用 `edit`／`markUsage` 模擬後續工作；保護整列而非強行回復部分欄，重複撤銷 no-op。補空保留原 FieldCell metadata，撤銷還原原值及狀態。真正 repository 必須在交易內重讀所有引用，不能信任 UI 提供的旗標（§6.1 復原 C、§6.5、C06）。
 
-## DRAFT 交易 SQL：範圍與缺口
+## 原型 DRAFT 交易 SQL 歷史紀錄：由上方 adapter 取代
 
 `supabase/phase3/20261226000400_import_batches.sql` **DRAFT，禁止直接部署**。先依 hotfix security baseline，再依 phase-1 membership helpers；不能把本機 baseline 當正式 verified schema。`trips`、`trip_members`、候選池、正式行程等皆有 production fingerprint **DIFF**，見 `docs/database/SCHEMA.md`。尚無真 PostgreSQL／Supabase integration 測試。
 

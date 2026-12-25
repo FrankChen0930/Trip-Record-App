@@ -1,7 +1,7 @@
 {
   "warning": "STAGING-ONLY, reproduces insecure legacy ACL; apply only to an isolated staging project with synthetic data; never to production",
   "layer": "legacy_baseline",
-  "sourceHead": "f6d2afe1a6a0fb6bcb70743293e8c37e656df2ba",
+  "sourceHead": "88c9009def8981083f7e8f0881c9ce79c2a8840b",
   "sourceDirty": true,
   "generated": true,
   "blocked": [],
@@ -23,7 +23,7 @@
     },
     {
       "path": "supabase/migrations/20261225000000_production_storage_state.sql",
-      "sha256": "37a3c7cf2f22c3b5b5910f1e5b5c7e13f27a5d1888a9b6b34d75d4d3e87d8151",
+      "sha256": "ed38b5454f8aa20730723c433425f978598b2dacda03cc9901522b8639b9dfda",
       "transaction": false
     }
   ],

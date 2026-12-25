@@ -2,6 +2,18 @@
   [
     "public",
     "activity_participation",
+    "import_adapter",
+    "PERMISSIVE",
+    [
+      "app_import_adapter"
+    ],
+    "ALL",
+    "app_import.allowed(trip_id)",
+    "app_import.allowed(trip_id)"
+  ],
+  [
+    "public",
+    "activity_participation",
     "record_guard",
     "RESTRICTIVE",
     [
@@ -22,6 +34,18 @@
     "SELECT",
     "app_records_readable(trip_id)",
     null
+  ],
+  [
+    "public",
+    "actual_visits",
+    "import_adapter",
+    "PERMISSIVE",
+    [
+      "app_import_adapter"
+    ],
+    "ALL",
+    "app_import.allowed(trip_id)",
+    "app_import.allowed(trip_id)"
   ],
   [
     "public",
@@ -122,6 +146,18 @@
   [
     "public",
     "candidate_list_items",
+    "import_adapter",
+    "PERMISSIVE",
+    [
+      "app_import_adapter"
+    ],
+    "ALL",
+    "app_import.allowed(trip_id)",
+    "app_import.allowed(trip_id)"
+  ],
+  [
+    "public",
+    "candidate_list_items",
     "pretrip_guard",
     "RESTRICTIVE",
     [
@@ -170,6 +206,18 @@
   [
     "public",
     "candidate_private_notes",
+    "import_adapter",
+    "PERMISSIVE",
+    [
+      "app_import_adapter"
+    ],
+    "ALL",
+    "app_import.allowed(trip_id)",
+    "app_import.allowed(trip_id)"
+  ],
+  [
+    "public",
+    "candidate_private_notes",
     "pretrip_guard",
     "RESTRICTIVE",
     [
@@ -190,6 +238,18 @@
     "SELECT",
     "(app_pretrip.enabled(trip_id) AND (member_id = app_current_member_id()))",
     null
+  ],
+  [
+    "public",
+    "candidate_votes",
+    "import_adapter",
+    "PERMISSIVE",
+    [
+      "app_import_adapter"
+    ],
+    "ALL",
+    "app_import.allowed(trip_id)",
+    "app_import.allowed(trip_id)"
   ],
   [
     "public",
@@ -514,6 +574,30 @@
     "ALL",
     "((actor = auth.uid()) AND (app_trip_role(target) = ANY (ARRAY['organizer'::text, 'participant'::text])))",
     "((actor = auth.uid()) AND (app_trip_role(target) = ANY (ARRAY['organizer'::text, 'participant'::text])))"
+  ],
+  [
+    "public",
+    "import_sources",
+    "import_adapter",
+    "PERMISSIVE",
+    [
+      "app_import_adapter"
+    ],
+    "ALL",
+    "app_import.allowed(trip_id)",
+    "app_import.allowed(trip_id)"
+  ],
+  [
+    "public",
+    "import_sources",
+    "import_sources_read",
+    "PERMISSIVE",
+    [
+      "authenticated"
+    ],
+    "SELECT",
+    "(app_is_active_member() AND (app_trip_role(trip_id) = ANY (ARRAY['organizer'::text, 'participant'::text])) AND ((author = auth.uid()) OR ((source ->> 'visibility'::text) = ANY (ARRAY['public'::text, 'trip'::text])) OR (((source ->> 'visibility'::text) = 'group'::text) AND (EXISTS ( SELECT 1\n   FROM trips t\n  WHERE ((t.id = import_sources.trip_id) AND (t.group_id IN ( SELECT app_member_group_ids() AS app_member_group_ids))))))))",
+    null
   ],
   [
     "public",
@@ -850,6 +934,18 @@
     "ALL",
     "false",
     "false"
+  ],
+  [
+    "public",
+    "trip_bucket_list",
+    "import_adapter",
+    "PERMISSIVE",
+    [
+      "app_import_adapter"
+    ],
+    "ALL",
+    "app_import.allowed(trip_id)",
+    "app_import.allowed(trip_id)"
   ],
   [
     "public",
@@ -1262,6 +1358,18 @@
   [
     "public",
     "trip_itinerary",
+    "import_adapter",
+    "PERMISSIVE",
+    [
+      "app_import_adapter"
+    ],
+    "ALL",
+    "app_import.allowed(trip_id)",
+    "app_import.allowed(trip_id)"
+  ],
+  [
+    "public",
+    "trip_itinerary",
     "lifecycle_delete",
     "RESTRICTIVE",
     [
@@ -1586,6 +1694,18 @@
   [
     "public",
     "trip_member_ticket_status",
+    "import_adapter",
+    "PERMISSIVE",
+    [
+      "app_import_adapter"
+    ],
+    "SELECT",
+    "(EXISTS ( SELECT 1\n   FROM trip_itinerary i\n  WHERE ((i.id = trip_member_ticket_status.itinerary_id) AND app_import.allowed(i.trip_id))))",
+    null
+  ],
+  [
+    "public",
+    "trip_member_ticket_status",
     "lifecycle_delete",
     "RESTRICTIVE",
     [
@@ -1834,6 +1954,18 @@
     "ALL",
     "false",
     "false"
+  ],
+  [
+    "public",
+    "trip_memos",
+    "import_adapter",
+    "PERMISSIVE",
+    [
+      "app_import_adapter"
+    ],
+    "ALL",
+    "app_import.allowed(trip_id)",
+    "app_import.allowed(trip_id)"
   ],
   [
     "public",
@@ -2138,6 +2270,18 @@
   [
     "public",
     "trip_plan_snapshots",
+    "import_adapter",
+    "PERMISSIVE",
+    [
+      "app_import_adapter"
+    ],
+    "ALL",
+    "app_import.allowed(trip_id)",
+    "app_import.allowed(trip_id)"
+  ],
+  [
+    "public",
+    "trip_plan_snapshots",
     "pretrip_guard",
     "RESTRICTIVE",
     [
@@ -2158,6 +2302,18 @@
     "SELECT",
     "app_pretrip.enabled(trip_id)",
     null
+  ],
+  [
+    "public",
+    "trip_plans",
+    "import_adapter",
+    "PERMISSIVE",
+    [
+      "app_import_adapter"
+    ],
+    "ALL",
+    "app_import.allowed(trip_id)",
+    "app_import.allowed(trip_id)"
   ],
   [
     "public",
@@ -2194,6 +2350,18 @@
     "ALL",
     "false",
     "false"
+  ],
+  [
+    "public",
+    "trips",
+    "import_adapter",
+    "PERMISSIVE",
+    [
+      "app_import_adapter"
+    ],
+    "ALL",
+    "app_import.allowed(id)",
+    "app_import.allowed(id)"
   ],
   [
     "public",

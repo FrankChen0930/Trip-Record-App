@@ -8,9 +8,9 @@ const suite = process.env.LOCAL_SUITE ?? (process.env.LOCAL_LAYER === 'b' ? 'rc8
 if (!['rc8','korea','persistence'].includes(suite) || (suite === 'rc8') !== (process.env.LOCAL_LAYER === 'b')) throw new Error('LOCAL_BROWSER_SUITE_LAYER');
 export default defineConfig({
   testDir: './tests/local', testMatch: `${suite}.spec.ts`, fullyParallel: false,
-  workers: 1, retries: 0, timeout: 180_000, expect: { timeout: 15_000 },
+  workers: 1, retries: 0, timeout: 120_000, expect: { timeout: 15_000 },
   outputDir: 'test-results/local', reporter: [['list']],
   use: { ...devices['Desktop Chrome'], baseURL: url.origin, timezoneId: 'Asia/Seoul',
-    serviceWorkers: 'block', reducedMotion: 'reduce', trace: 'off', screenshot: 'only-on-failure' },
+    actionTimeout: 10_000, navigationTimeout: 45_000, serviceWorkers: 'block', reducedMotion: 'reduce', trace: 'off', screenshot: 'only-on-failure' },
   // Intentionally no webServer: the coordinator owns the already running app.
 });

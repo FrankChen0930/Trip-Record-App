@@ -183,3 +183,18 @@ test('MOCK undo checks workspace capacity/expiry before publishing any changes',
  await assert.rejects(service.undo(actor,p.request,r.batchId),/MOCK.*到期/);assert.equal(repo.rows.size,1);
  deny=false;assert.deepEqual((await service.undo(actor,p.request,r.batchId)).undoableIds,r.createdIds);assert.equal(repo.rows.size,0);
 });
+
+test('concurrent successful commit between initial receipt lookup and fresh snapshot returns its receipt',async()=>{
+ const repo=new InMemoryImportRepository(),auth=new MockImportAuthorizer(actor.id,target);
+ const s=new ImportService(repo,auth,{now:()=> '2026-12-26T00:00:00Z'},{next:()=> 'race'});
+ const p=await s.preview(actor,JSON.stringify(request()));
+ const find=repo.find.bind(repo);let calls=0;let committed:Awaited<ReturnType<typeof s.apply>>|undefined;
+ repo.find=async(a,r)=>{calls++;if(calls===1)return undefined;return find(a,r);};
+ const read=repo.read.bind(repo);let reading=false;
+ repo.read=async(a,r)=>{
+  if(!reading&&!committed){reading=true;committed=await s.apply(actor,p,['note'],p.hash);reading=false;}
+  return read(a,r);
+ };
+ const receipt=await s.apply(actor,p,['note'],p.hash);
+ assert.deepEqual(receipt,committed);assert.equal(repo.rows.size,1);
+});

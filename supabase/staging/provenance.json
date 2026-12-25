@@ -1,5 +1,5 @@
 {
-  "sourceHead": "f6d2afe1a6a0fb6bcb70743293e8c37e656df2ba",
+  "sourceHead": "88c9009def8981083f7e8f0881c9ce79c2a8840b",
   "sourceDirty": true,
   "files": [
     {
@@ -70,7 +70,7 @@
     {
       "source": "supabase/hotfix/storage_media_relock.sql",
       "path": "supabase/staging/snapshots/hotfix/storage_media_relock.sql",
-      "sha256": "fe170889c266985522024497b4153942d2c3926a524655da2a65f3be7759679d"
+      "sha256": "d9a44111b5034e8dea7917aa774fa04b268bb3be585a1e5bc873d7aa73ebf475"
     }
   ]
 }

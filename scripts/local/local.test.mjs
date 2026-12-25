@@ -94,3 +94,12 @@ test('S3 test double receives synthetic bytes at local endpoint; signer keeps lo
     assert.equal(url.origin,'http://127.0.0.1:55421'); assert.equal(url.searchParams.get('X-Amz-Expires'),'900');
   } finally { client.destroy(); }
 });
+test('generated synthetic credential reader refuses wrong layer, symlinks and open permissions',async()=>{
+ const {readCredentials}=await import('./seed-data.mjs');const {chmodSync}=await import('node:fs');
+ const directory=mkdtempSync(join(tmpdir(),'trip-import-credentials-'));
+ try {
+  const path=writeCredentials(directory,{layer:'c',password:'synthetic-only'});
+  assert.equal(readCredentials('c',directory).password,'synthetic-only');assert.throws(()=>readCredentials('b',directory),/LOCAL_CREDENTIAL_LAYER/);
+  chmodSync(path,0o644);assert.throws(()=>readCredentials('c',directory),/LOCAL_CREDENTIAL_MODE/);rmSync(path);symlinkSync('/tmp',path);assert.throws(()=>readCredentials('c',directory));
+ }finally{rmSync(directory,{recursive:true,force:true});}
+});

@@ -9,8 +9,12 @@
 -- auth.uid() and app_current_member_id() continue to resolve the caller, never this role.
 begin;
 create role app_import_writer nologin nosuperuser nobypassrls;
+-- Real Supabase: postgres is NOT a superuser. PG16+ gives the creator ADMIN only, so
+-- take membership explicitly; without it ALTER OWNER fails and later REVOKEs are no-ops.
+grant app_import_writer to current_user with inherit true, set true;
 grant authenticated to app_import_writer;
-grant usage on schema public,auth to app_import_writer;
+-- auth usage is inherited from authenticated; postgres cannot re-grant it on Supabase.
+grant usage on schema public to app_import_writer;
 create table public.import_batches (
  id uuid primary key default gen_random_uuid(), actor uuid not null default auth.uid(),
  target uuid not null references public.trips(id), request_id text not null,
@@ -92,8 +96,11 @@ begin
  end loop;
  return jsonb_build_object('undone',undone,'not_undone',protected);
 end $$;
+-- A new owner needs CREATE on the schema only while ownership is transferred.
+grant create on schema public to app_import_writer;
 alter function public.app_apply_import(uuid,text,jsonb,text[],text) owner to app_import_writer;
 alter function public.app_undo_import(uuid) owner to app_import_writer;
+revoke create on schema public from app_import_writer;
 revoke all on function public.app_apply_import(uuid,text,jsonb,text[],text),public.app_undo_import(uuid) from public,anon;
 grant execute on function public.app_apply_import(uuid,text,jsonb,text[],text),public.app_undo_import(uuid) to authenticated;
 commit;

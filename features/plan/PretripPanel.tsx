@@ -8,6 +8,7 @@ import { useCurrentMember } from '@/features/members/hooks/useCurrentMember';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { Card } from '@/components/ui/Card';
+import CandidateSources from '@/features/import/CandidateSources';
 import Modal from '@/components/Modal';
 import type { Trip, BucketItem } from '@/lib/types';
 import { pretripApi } from './pretripApi';
@@ -66,7 +67,7 @@ export default function PretripPanel({ trip, disabled = false }: {trip: Trip; di
    return <Card key={c.id} data-testid={`candidate-${c.id}`} className="space-y-2">
     <h4 className="font-bold">{c.title}</h4><CandidateDragHandle item={c} disabled={!writable||mutation.isPending||!planId||planId!==trip.active_plan_id}/><p>{candidateCategories[c.category as keyof typeof candidateCategories]??c.category} · {c.address??'地址未定'}</p><p>{count?`已安排 ${count} 次`:(intentions[c.intent as keyof typeof intentions]??'待討論')} · 預估 {c.price==null?'未知':`${c.price} ${trip.base_currency??''}`}</p>
     {note?.note&&<p>我的私人備註：{note.note}</p>}{note?.source_url&&<p>我的私人來源：{note.source_url}</p>}
-    <p aria-label="投票摘要">{preferences.map((p,i)=>`${p.label} ${tally.counts[i]}`).join('／')} · 已投 {tally.replied}／{tally.total} · 未投票 {tally.missing.length}</p>
+    <CandidateSources tripId={trip.id} candidateId={c.id}/><p aria-label="投票摘要">{preferences.map((p,i)=>`${p.label} ${tally.counts[i]}`).join('／')} · 已投 {tally.replied}／{tally.total} · 未投票 {tally.missing.length}</p>
     {!!tally.missing.length&&<p>尚未回覆：{data.eligible.filter(m=>tally.missing.includes(m.member_id)).map(m=>m.nickname).join('、')}</p>}
     <fieldset disabled={!writable||mutation.isPending}><label>我的意見<select aria-label={`${c.title} 我的意見`} className={field} value={mine?.preference??''} onChange={e=>{void run('vote',{candidateId:c.id,preference:e.target.value===''?null:Number(e.target.value)}).catch(()=>{});}}><option value="">未投票／撤回</option>{preferences.map(p=><option key={p.value} value={p.value}>{p.label}</option>)}</select></label>
     <Button size="sm" disabled={!planId} onClick={()=>{void run('place',{candidateId:c.id,planId,day}).catch(()=>{});}}>安排至此方案</Button>

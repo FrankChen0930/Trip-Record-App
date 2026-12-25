@@ -14,7 +14,10 @@ do $$ begin
    on conflict(id) do update set public=false$q$;
  end if;
  if to_regclass('storage.objects') is not null then
-  execute 'alter table storage.objects enable row level security';
+  -- Owned by supabase_storage_admin on real Supabase; only needed where RLS is off.
+  if exists(select 1 from pg_catalog.pg_class where oid='storage.objects'::regclass and not relrowsecurity) then
+   execute 'alter table storage.objects enable row level security';
+  end if;
   if not exists(select 1 from pg_catalog.pg_policies where schemaname='storage' and tablename='objects' and policyname='Public Delete/Update Covers') then
    execute $q$create policy "Public Delete/Update Covers" on storage.objects as permissive for all to public using (bucket_id = 'trip-covers'::text)$q$;
   end if;

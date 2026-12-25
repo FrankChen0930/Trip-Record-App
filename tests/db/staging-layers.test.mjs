@@ -49,17 +49,12 @@ test('staging A → B → safe rollback → B → C; reconciled constraints, ACL
     assert.equal(c.blocked.length, 0, 'Phase 3 ledger draft is included');
     assert.equal((await db.query("select count(*)::int n from pg_tables where schemaname='public' and tablename in ('import_batches','import_batch_items') and rowsecurity")).rows[0].n, 2);
     assert.ok((await db.query("select to_regprocedure('public.app_trip_authorization_facts(uuid)') is not null as ok")).rows[0].ok, 'latest Phase 1 operations included');
-    // Exercise the ledger against the cumulative Phase 1/2/3 schema, not just its DDL.
+    // C stays closed after installation; the old ungated prototype is unavailable.
     await db.exec(`insert into trip_participants(trip_id,member_id,kind) values('00000000-0000-4000-8000-000000000040','00000000-0000-4000-8000-000000000021','group_member');
       set role authenticated;
       set request.jwt.claims='{"sub":"00000000-0000-4000-8000-000000000002"}';`);
-    const operations = JSON.stringify([{kind:'note',action:'add',client_ref:'demo-note',title:'合成筆記',text:'分層驗證',sources:[]}]);
-    const request = () => db.query("select app_apply_import('00000000-0000-4000-8000-000000000040','demo-layer-request',$1::jsonb) as receipt", [operations]);
-    const receipt = (await request()).rows[0].receipt;
-    assert.equal(receipt.applied_count, 1);
-    assert.deepEqual((await request()).rows[0].receipt, receipt, 'ledger retry is idempotent');
-    const undone = (await db.query('select app_undo_import($1::uuid) as receipt', [receipt.batch_id])).rows[0].receipt;
-    assert.equal(undone.undone.length, 1);
+    await assert.rejects(db.query("select app_apply_import('00000000-0000-4000-8000-000000000040','old','[]')"),e=>e.code==='42501');
+    await assert.rejects(db.query("select app_import_read('00000000-0000-4000-8000-000000000040')"),/IMPORT_FORBIDDEN/);
     await db.exec('reset role');
     await db.exec(`create policy operator_keep on storage.objects for select to service_role using(true);
       alter policy trip_record_emergency_lockdown on storage.objects using(true) with check(true);`);

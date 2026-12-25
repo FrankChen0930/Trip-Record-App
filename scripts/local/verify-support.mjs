@@ -63,7 +63,9 @@ export async function fixture(s, layer) {
       delete from trip_lifecycle_events where trip_id=${literal(f.trip)};
       delete from actual_visits where trip_id=${literal(f.trip)};
       delete from activity_participation where trip_id=${literal(f.trip)};
+      alter table trip_expenses disable trigger travel_payment_expense;
       delete from trip_expenses where trip_id=${literal(f.trip)};
+      alter table trip_expenses enable trigger travel_payment_expense;
       delete from booking_payment_events where trip_id=${literal(f.trip)};
       delete from wallet_items where trip_id=${literal(f.trip)};
       delete from trip_itinerary where trip_id=${literal(f.trip)};

@@ -15,7 +15,7 @@ export interface ImportAuthorizer {
 }
 export interface PreviewItem { item: ImportItem; classification: Classification; reasons: string[]; before: Record<string, unknown>; after: Record<string, unknown>; warnings: string[]; targetId?: string; duplicateOf?: string }
 export interface Preview { hash: string; request: ImportRequest; actorId: string; snapshot: Snapshot; items: PreviewItem[]; atomic: boolean; writeNowRefs: string[]; confirmableRefs: string[] }
-export interface Receipt { batchId: string; actorId: string; target: ImportRequest['target']; requestId: string; digest: string; at: string; counts: Record<Classification, number>; createdIds: string[]; updatedIds: string[]; pending: PreviewItem[]; warnings: string[]; committed: Record<string, string>; appliedHashes: string[] }
+export interface Receipt { batchId: string; actorId: string; target: ImportRequest['target']; requestId: string; digest: string; at: string; counts: Record<Classification, number>; createdIds: string[]; updatedIds: string[]; pending: PreviewItem[]; warnings: string[]; committed: Record<string, string>; appliedHashes: string[]; sources?: {client_ref:string; target_id:string; sources:ImportItem['sources']}[] }
 export interface ApplyInput { preview: Preview; receipt: Receipt; operations: WriteOperation[] }
 export interface ImportRepository {
   read(actor: VerifiedActor, request: ImportRequest): Promise<Snapshot>;
@@ -49,14 +49,15 @@ export class ImportService {
     const request = this.parse(text), permission = await this.permission(actor, request);
     atomic = atomic || permission.atomicBatch === true;
     const snapshot = await this.repository.read(actor, request);
+    const committedReceipt = await this.repository.find(actor, request);
     const plan = planImport(request, { ...permission, atomicBatch: atomic }, { now: this.clock.now(), version: snapshot.version, places: snapshot.places });
     const items = request.items.map((item,index) => {
       const row = plan.response.items.find(r => r.client_ref === item.client_ref)!;
-      const merge = ['place', 'candidate', 'favorite'].includes(item.kind) ? planMerge(item.payload, snapshot.places) : undefined;
+      const merge = ['place', 'candidate', 'favorite'].includes(item.kind) ? planMerge({ ...item.payload, ...(permission.candidateTarget && item.intent ? {intent:item.intent} : {}) }, snapshot.places, permission.candidateTarget) : undefined;
       // Batch-local references are not stable identity across requests. Never merge them by text.
       const repeated = request.items.slice(0,index).find(old => canonical([old.kind,old.payload,old.sources,old.depends_on,old.intent ?? null]) === canonical([item.kind,item.payload,item.sources,item.depends_on,item.intent ?? null]));
       const identical = !item.depends_on.length && merge?.result !== 'pending_review' ? snapshot.records?.find(r => r.kind === item.kind && canonical(r.payload) === canonical(item.payload) && canonical(r.sources) === canonical(item.sources)) : undefined;
-      const classification: Classification = row.result === 'rejected' ? 'REJECTED' : (identical || repeated) ? 'DUPLICATE' : merge?.result === 'pending_review' ? 'CONFLICT' : row.result === 'pending_review' ? 'REQUIRES_CONFIRMATION' : row.result === 'filled' ? 'FILL_BLANKS' : row.result === 'skipped' ? 'DUPLICATE' : 'NEW';
+      const classification: Classification = committedReceipt && Object.hasOwn(committedReceipt.committed,item.client_ref) ? 'DUPLICATE' : row.result === 'rejected' ? 'REJECTED' : (identical || repeated) ? 'DUPLICATE' : merge?.result === 'pending_review' ? 'CONFLICT' : row.result === 'pending_review' ? 'REQUIRES_CONFIRMATION' : row.result === 'filled' ? 'FILL_BLANKS' : row.result === 'skipped' ? 'DUPLICATE' : 'NEW';
       return { item, classification, ...(repeated ? {duplicateOf:repeated.client_ref} : {}), ...((identical?.id ?? merge?.targetId) ? {targetId: identical?.id ?? merge?.targetId} : {}), reasons: row.conflict_reasons, before: snapshot.places.find(p => p.id === merge?.targetId)?.fields ?? {}, after: item.payload, warnings: [...row.warnings, ...item.sources.filter(s => s.status !== 'verified').map(s => `${s.field}：待查證／推估；檢查日不是公告日`)] };
     });
     const binding = makePreview(request, permission, snapshot.version, snapshot.places);
@@ -81,7 +82,12 @@ export class ImportService {
       if (!confirmationHash || prior.appliedHashes.includes(hash) || !prior.pending.some(i => selection.includes(i.item.client_ref))) return prior;
     }
     const fresh = await this.preview(actor, JSON.stringify(request), preview.atomic);
-    if (fresh.hash !== hash) throw new Error('Preview invalidated; recalculate');
+    if (fresh.hash !== hash) {
+      // A concurrent caller may commit this very plan between find and read.
+      const raced = await this.repository.find(actor, request);
+      if (raced?.digest === contentDigest(request) && raced.appliedHashes.includes(hash)) return raced;
+      throw new Error('Preview invalidated; recalculate');
+    }
     const confirmed = confirmationHash === hash;
     if (preview.atomic && !confirmed) throw new Error('Atomic batch requires confirmation');
     const selected = new Set(selection);

@@ -41,12 +41,13 @@ export async function race(s, a, b, left, right, expectedError) {
     B.send(`begin; ${claims(b)} ${right}; commit;\n\\q`);
     let observed = false;
     for (let n = 0; n < 100 && !observed; n++) {
-      A.send(`select 'LOCAL_WAIT_${n}:' || exists(select 1 from pg_stat_activity where application_name=${q(tag + '-b')} and state='active' and wait_event_type='Lock' and xact_start is not null and pg_backend_pid()=any(pg_blocking_pids(pid)))::text;`);
+      // pg_stat_activity is cached for the rest of a transaction; refresh it on every poll.
+      A.send(`select pg_stat_clear_snapshot(); select 'LOCAL_WAIT_${n}:' || exists(select 1 from pg_stat_activity where application_name=${q(tag + '-b')} and state='active' and wait_event_type='Lock' and xact_start is not null and pg_backend_pid()=any(pg_blocking_pids(pid)))::text;`);
       await until(() => A.output().includes(`LOCAL_WAIT_${n}:`));
       observed = A.output().includes(`LOCAL_WAIT_${n}:true`);
       if (!observed) await new Promise(resolve => setTimeout(resolve, 25));
     }
-    assert.ok(observed, 'LOCAL_OVERLAP_NOT_PROVEN');
+    if (!observed) throw new Error(`LOCAL_OVERLAP_NOT_PROVEN A[${A.errors().slice(0, 160)}] B[${B.errors().slice(0, 160)}]`);
     A.send('commit;\n\\q');
     const [first, second] = await Promise.all([A.done, B.done]);
     outcome(first, { code: second, errors: B.errors() }, expectedError);

@@ -198,7 +198,7 @@ C 直接使用累積 upgrade manifest，接 Phase 1 membership、0005–0009、P
 
 SQL 只用 CLI status 記憶體內取得的精確本機 DB URL，透過 psql 環境與 stdin 傳入，不出現在 argv/log。每檔維持 manifest transaction 設定。失敗停在檔名前綴，保留 volumes 與 `.local-supabase/<layer>/apply.json`；不盲目重套已成功 baseline。請修正原因，必要時明確 reset 後重建。成功標記與 DB 安裝紀錄不符、manifest/config 漂移都拒絕 resume。
 
-App 透過既有 isolated workspace runner 啟動，從白名單注入本機 URL/anon key/S3 keys，清除繼承的雲端環境，永不載入 checkout 的 `.env*`。伺服器網路 harness 限制 loopback；C 啟用既有 feature flags，但尚未接通的 AI／維護 adapter 仍維持原有 blocked/stub 行為。
+App 透過既有 isolated workspace runner 啟動，從白名單注入本機 URL/anon key/S3 keys，清除繼承的雲端環境，永不載入 checkout 的 `.env*`。伺服器網路 harness 限制 loopback；C 啟用既有 feature flags；AI 匯入使用本機合成 adapter，維護 adapter 仍維持原有 blocked/stub 行為。AI 匯入 SQL 預設停用，只在 local-start 完整套用 C 後開啟私有 kill switch，詳見 [ImportService](../ai-import/IMPORT_SERVICE.md)。本輪僅離線驗證，真服務仍待 Docker 可用後驗收。
 
 ## 本機媒體與模擬邊界
 

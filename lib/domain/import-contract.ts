@@ -176,13 +176,13 @@ export function canonical(value: unknown): string {
   return result;
 }
 const hash = (value: unknown) => createHash('sha256').update(canonical(value)).digest('hex');
-export interface FieldCell { value: JsonValue; state?: 'value' | 'missing' | 'cleared' | 'not_applicable'; locked?: boolean }
+export interface FieldCell { value: JsonValue; state?: 'value' | 'missing' | 'cleared' | 'not_applicable' | 'unknown'; locked?: boolean }
 export interface MatchPlace { id: string; mapIds?: Record<string, string>; officialBranchId?: string; name?: string; address?: string; fields: Record<string, FieldCell> }
 export function isBlank(cell?: FieldCell): boolean {
   return !cell || (!cell.locked && cell.state !== 'cleared' && cell.state !== 'not_applicable' && (cell.value === null || cell.value === ''));
 }
-export interface MergePlan { result: 'filled' | 'skipped' | 'pending_review' | 'added'; targetId?: string; fills: Payload; conflicts: string[]; possibleDuplicateIds: string[] }
-export function planMerge(payload: Payload, places: readonly MatchPlace[]): MergePlan {
+export interface MergePlan { result: 'filled' | 'skipped' | 'pending_review' | 'added'; targetId?: string; fills: Payload; conflicts: string[]; possibleDuplicateIds: string[]; requiresConfirmation?: boolean }
+export function planMerge(payload: Payload, places: readonly MatchPlace[], candidateTarget = false): MergePlan {
   const maps = obj(payload.map_ids) ? payload.map_ids : {};
   const matches = places.filter(p => Object.entries(maps).some(([platform, id]) => !!id && p.mapIds?.[platform] === id) || (!!payload.official_branch_id && p.officialBranchId === payload.official_branch_id));
   const identityKeys = new Set(['map_ids', 'official_branch_id', 'place_ref', 'list_ids', 'tags']);
@@ -192,22 +192,32 @@ export function planMerge(payload: Payload, places: readonly MatchPlace[]): Merg
     return { result: possibleDuplicateIds.length ? 'pending_review' : 'added', fills: {}, conflicts: possibleDuplicateIds.length ? ['possible_duplicate_only'] : [], possibleDuplicateIds };
   }
   const place = matches[0], fills: Payload = {}, conflicts: string[] = [];
-  if (Object.entries(maps).some(([platform,id]) => place.mapIds?.[platform] && place.mapIds[platform] !== id) || (payload.official_branch_id && place.officialBranchId && payload.official_branch_id !== place.officialBranchId)) return { result: 'pending_review', targetId: place.id, fills: {}, conflicts: ['conflicting_place_identity'], possibleDuplicateIds: [place.id] };
+  let requiresConfirmation = false;
+  if ((Object.keys(place.mapIds ?? {}).length > 0 && Object.entries(maps).some(([platform,id]) => place.mapIds?.[platform] !== id)) || (payload.official_branch_id && place.officialBranchId && payload.official_branch_id !== place.officialBranchId)) return { result: 'pending_review', targetId: place.id, fills: {}, conflicts: ['conflicting_place_identity'], possibleDuplicateIds: [place.id] };
+  if (Object.keys(maps).length && !Object.keys(place.mapIds ?? {}).length) {
+    const cell=place.fields.map_ids;
+    if(isBlank(cell)){fills.map_ids=payload.map_ids;if(cell?.state==='unknown')requiresConfirmation=true;}else conflicts.push('existing_value:map_ids');
+  }
   for (const [key, value] of Object.entries(payload)) {
-    if (identityKeys.has(key)) continue;
+    if (key === 'official_branch_id' && !place.officialBranchId) {
+      const cell=place.fields[key];
+      if (isBlank(cell)) { fills[key]=value; if(cell?.state==='unknown') requiresConfirmation=true; } else if(canonical(cell.value)!==canonical(value)) conflicts.push(`existing_value:${key}`);
+      continue;
+    }
+    if (identityKeys.has(key) && !(candidateTarget && key === 'tags')) continue;
     if (sensitive.has(key)) { conflicts.push(`protected:${key}`); continue; }
     const cell = place.fields[key];
-    if (isBlank(cell)) { if (value !== null && value !== '') fills[key] = value; }
+    if (isBlank(cell)) { if (value !== null && value !== '') { fills[key] = value; if (cell?.state === 'unknown') requiresConfirmation = true; } }
     else if (canonical(cell.value) !== canonical(value)) conflicts.push(`existing_value:${key}`);
   }
-  return { result: conflicts.length ? 'pending_review' : Object.keys(fills).length ? 'filled' : 'skipped', targetId: place.id, fills: conflicts.length ? {} : fills, conflicts, possibleDuplicateIds: [] };
+  return { result: conflicts.length ? 'pending_review' : Object.keys(fills).length ? 'filled' : 'skipped', targetId: place.id, fills: conflicts.length ? {} : fills, conflicts, possibleDuplicateIds: [], requiresConfirmation };
 }
 export interface ImportPermission {
   actorMemberId: string; canWrite: boolean; allowedTargets: readonly ImportTarget[];
   /** Trusted current ownership/write resolution, scoped to the exact top-level target. */
   scopes: readonly { target: ImportTarget; listIds: readonly string[]; planIds: readonly string[]; memberIds: readonly string[] }[];
   /** Separate explicit authorization for writing public/shared objective fields. */
-  canFillSharedPlaces: boolean; allowPersonalPreferences: boolean; requireBatchConfirmation?: boolean; atomicBatch?: boolean;
+  canFillSharedPlaces: boolean; allowPersonalPreferences: boolean; supportedKinds?: readonly ImportKind[]; candidateTarget?: boolean; requireBatchConfirmation?: boolean; atomicBatch?: boolean;
 }
 export interface PreviewBinding { resolvedTargets: readonly ResolvedTarget[]; actorMemberId: string; target: ImportTarget; contentDigest: string; expectedVersion: string; expectedPlaces: readonly MatchPlace[]; confirmed: boolean }
 export interface PriorImport { stage: 'preview' | 'planned' | 'committed'; actorMemberId: string; target: ImportTarget; requestId: string; contentDigest: string; key: string; response: ImportResponse }
@@ -273,6 +283,7 @@ export function planImport(request: ImportRequest, permission: ImportPermission,
   const previewOperations: WriteOperation[] = [];
   const items: ItemResult[] = request.items.map((item, index) => {
     const row: ItemResult = { client_ref: item.client_ref, result: 'added', warnings: [], conflict_reasons: [], retryable: false, undo_eligible: false };
+    if (permission.supportedKinds && !permission.supportedKinds.includes(item.kind)) { row.result = 'rejected'; row.conflict_reasons.push('尚未支援此種類（not supported yet）'); return row; }
     if (nested.denied.has(item.client_ref)) { row.result = 'rejected'; row.conflict_reasons.push(...nested.denied.get(item.client_ref)!); return row; }
     const previous = prior?.stage === 'committed' ? prior.response.items.find(r => r.client_ref === item.client_ref) : undefined;
     if (previous && !(previous.result === 'failed' && previous.retryable) && !(previous.result === 'pending_review' && confirmed)) return structuredClone(previous);
@@ -281,14 +292,18 @@ export function planImport(request: ImportRequest, permission: ImportPermission,
     if (item.kind === 'preferences' && !permission.allowPersonalPreferences) { row.result = 'rejected'; row.conflict_reasons.push('personal_scope_required'); return row; }
     if (item.kind === 'preferences' && request.target.type !== 'personal') { row.result = 'rejected'; row.conflict_reasons.push('personal_target_required'); return row; }
     if (request.target.type !== 'trip' && !['place', 'favorite', 'preferences', 'guide', 'note', 'checklist'].includes(item.kind)) { row.result = 'rejected'; row.conflict_reasons.push('trip_target_required'); return row; }
-    const needsConfirmation = !confirmed && (formalKinds.includes(item.kind) || permission.requireBatchConfirmation || request.mode === 'preview');
+    let needsConfirmation = !confirmed && (formalKinds.includes(item.kind) || permission.requireBatchConfirmation || request.mode === 'preview');
     let payload: Payload = { ...item.payload, ...(item.intent ? { intent: item.intent } : {}) }, action: WriteOperation['action'] = 'add';
     if (['place', 'candidate', 'favorite'].includes(item.kind)) {
-      const merge = planMerge(item.payload, options.places ?? []);
+      const merge = planMerge({ ...item.payload, ...(permission.candidateTarget && item.intent ? {intent:item.intent} : {}) }, options.places ?? [], permission.candidateTarget);
+      if (merge.requiresConfirmation && !confirmed) needsConfirmation = true;
       row.result = merge.result; if (merge.targetId) row.target_id = merge.targetId; row.conflict_reasons.push(...merge.conflicts);
       if (merge.result === 'pending_review') return row;
-      if (merge.result === 'filled' && (!permission.canFillSharedPlaces || item.sources.some(s => s.visibility !== 'public'))) { row.result = 'pending_review'; row.conflict_reasons.push('shared_place_write_required'); return row; }
-      if (merge.targetId && item.kind !== 'place') {
+      if (merge.result === 'filled' && (!permission.canFillSharedPlaces || (!permission.candidateTarget && item.sources.some(s => s.visibility !== 'public')))) { row.result = 'pending_review'; row.conflict_reasons.push('shared_place_write_required'); return row; }
+      if (merge.targetId && permission.candidateTarget) {
+        action = 'fill'; payload = merge.fills;
+        if (!Object.keys(payload).length) { row.result = 'skipped'; return row; }
+      } else if (merge.targetId && item.kind !== 'place') {
         // A shared place match still creates a separately scoped collection relation.
         row.result = merge.result === 'filled' ? 'filled' : 'added';
         action = 'link'; payload = { ...merge.fills, place_id: merge.targetId, list_ids: item.payload.list_ids ?? [], ...(item.payload.tags ? { tags: item.payload.tags } : {}), ...(item.intent ? { intent: item.intent } : {}) };

@@ -1,7 +1,7 @@
 {
   "warning": "STAGING-ONLY, reproduces insecure legacy ACL; apply only to an isolated staging project with synthetic data; never to production",
   "layer": "upgrade",
-  "sourceHead": "f6d2afe1a6a0fb6bcb70743293e8c37e656df2ba",
+  "sourceHead": "88c9009def8981083f7e8f0881c9ce79c2a8840b",
   "sourceDirty": true,
   "generated": true,
   "blocked": [],
@@ -23,7 +23,7 @@
     },
     {
       "path": "supabase/migrations/20261225000000_production_storage_state.sql",
-      "sha256": "37a3c7cf2f22c3b5b5910f1e5b5c7e13f27a5d1888a9b6b34d75d4d3e87d8151",
+      "sha256": "ed38b5454f8aa20730723c433425f978598b2dacda03cc9901522b8639b9dfda",
       "transaction": false
     },
     {
@@ -113,11 +113,21 @@
     },
     {
       "path": "supabase/phase3/20261226000400_import_batches.sql",
-      "sha256": "604228fdf3e9b20f1f3a352bfba081b4f8b637e77b95e3932b2c0d87e09f7ef5",
+      "sha256": "3a58c5bb4c42fffd16837ddc0618373b6ad6b00f60b9af4dd5eaf9844a92c09a",
+      "transaction": false
+    },
+    {
+      "path": "supabase/phase3/20261226000500_import_adapter.sql",
+      "sha256": "8b64174ee7e6333018577d831e9ad1bab0f358c25c578bb28361b77bba63ab82",
       "transaction": false
     }
   ],
   "rollback": [
+    {
+      "path": "supabase/phase3/20261226000500_import_adapter.rollback.sql",
+      "sha256": "fe36deaf04a2f224de9c21e212a40a8948db0440c2dc5c018ea97f98372e82c1",
+      "transaction": false
+    },
     {
       "path": "supabase/phase2/20261226000600_records_archive.rollback.sql",
       "sha256": "8fddfc85e6c2a196ca5b75ea69151324df6c0d84f8fc93c0d3f034d747aaa317",
