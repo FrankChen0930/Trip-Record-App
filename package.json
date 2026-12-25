@@ -15,7 +15,7 @@
     "test:db": "node --test --test-isolation=none tests/db/*.test.mjs",
     "test:scripts": "node --experimental-strip-types --test --test-isolation=none \"scripts/**/*.test.ts\" \"scripts/**/*.test.mjs\"",
     "test:e2e": "playwright test",
-    "test:e2e:local": "E2E_LAYER=local playwright test",
+    "test:e2e:local": "playwright test --config playwright.local.config.ts",
     "test:e2e:clean": "node scripts/dev/clean-test-artifacts.mjs",
     "verify:deploy-env": "node --experimental-strip-types scripts/dev/verify-deploy-env.mjs",
     "local:preflight": "node scripts/local/local-preflight.mjs",
@@ -24,7 +24,12 @@
     "local:health": "node scripts/local/local-health.mjs",
     "local:app": "node scripts/local/local-app.mjs",
     "local:stop": "node scripts/local/local-stop.mjs",
-    "demo:mock": "node --experimental-strip-types scripts/demo/mock.mjs"
+    "demo:mock": "node --experimental-strip-types scripts/demo/mock.mjs",
+    "local:up": "node scripts/local/up.mjs",
+    "local:down": "node scripts/local/down.mjs",
+    "local:rc8": "node scripts/local/rc8-app.mjs",
+    "local:verify:concurrency": "node scripts/local/verify-concurrency.mjs",
+    "local:verify:api": "node scripts/local/verify-api.mjs"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1087.0",

@@ -46,7 +46,10 @@ export function toolEnv() {
 }
 export function run(command, args, extra = {}) {
   const result = spawnSync(command, args, { cwd: root, env: toolEnv(), encoding: 'utf8', timeout: 120000, maxBuffer: 4 * 1024 * 1024, ...extra });
-  if (result.error || result.status !== 0) throw new Error('LOCAL_COMMAND_FAILED');
+  if (result.error || result.status !== 0) {
+    if (process.env.LOCAL_DEBUG === '1' && command === 'psql') console.error(String(result.stderr).split('\n').filter(l => /ERROR|CONTEXT/.test(l)).join('\n').slice(0, 600));
+    throw new Error('LOCAL_COMMAND_FAILED');
+  }
   return result.stdout ?? '';
 }
 export function assertSafeDirectory(directory) {
@@ -146,10 +149,15 @@ export function status(layer) {
   if (!config.includes(`\nproject_id = "${instance(layer).id}"\n`)) throw new Error('LOCAL_PROJECT_ID');
   return parseStatus(run(cli, ['status', '--workdir', instance(layer).directory, '-o', 'env', '--override-name', 'api.url=API_URL', '--override-name', 'db.url=DB_URL', '--override-name', 'auth.anon_key=ANON_KEY', '--override-name', 'auth.service_role_key=SERVICE_ROLE_KEY', '--override-name', 'storage.s3_access_key_id=S3_PROTOCOL_ACCESS_KEY_ID', '--override-name', 'storage.s3_secret_access_key=S3_PROTOCOL_ACCESS_KEY_SECRET', '--override-name', 'storage.s3_region=S3_PROTOCOL_REGION']), layer);
 }
+/** libpq expands a URI only when passed as an argument, never from PGDATABASE. Keep it out of argv. */
+export function pgEnv(connection) {
+  const url = loopback(connection, ['postgres:', 'postgresql:']);
+  return { PGHOST: url.hostname, PGPORT: url.port, PGUSER: decodeURIComponent(url.username), PGPASSWORD: decodeURIComponent(url.password), PGDATABASE: decodeURIComponent(url.pathname.slice(1)) };
+}
 export function sql(connection, text, { readonly = false } = {}) {
   loopback(connection, ['postgres:', 'postgresql:']);
   return run('psql', ['-X', '--no-password', '-qAt', '-v', 'ON_ERROR_STOP=1', '-f', '-'], {
-    env: { ...toolEnv(), PGDATABASE: connection, PGAPPNAME: 'trip-record-local', PGCONNECT_TIMEOUT: '10', PGSSLMODE: 'disable', PGOPTIONS: `-c statement_timeout=60000 -c lock_timeout=10000${readonly ? ' -c default_transaction_read_only=on' : ''}` }, input: text,
+    env: { ...toolEnv(), ...pgEnv(connection), PGAPPNAME: 'trip-record-local', PGCONNECT_TIMEOUT: '10', PGSSLMODE: 'disable', PGOPTIONS: `-c statement_timeout=60000 -c lock_timeout=10000${readonly ? ' -c default_transaction_read_only=on' : ''}` }, input: text,
   });
 }
 export async function layerPlan(layer, optional = false) {

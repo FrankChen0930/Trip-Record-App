@@ -7,6 +7,8 @@ import { actors, emailFor, seedSql, writeCredentials, mediaObjects } from './see
 export async function seed(o) {
   if (!existsSync(join(instance(o.layer).directory, 'ready.json'))) throw new Error('LOCAL_START_REQUIRED');
   const s = status(o.layer);
+  // Persist before any Auth mutation. A partial seed must never be replayed by up.
+  sql(s.DB_URL, "insert into app_local.installation(key,value) values('seed','started') on conflict(key) do update set value='started';");
   const password = randomBytes(24).toString('base64url');
   const ids = {};
   const usersResponse = await request(s.API_URL, '/auth/v1/admin/users?page=1&per_page=1000', s.SERVICE_ROLE_KEY);
@@ -32,6 +34,7 @@ export async function seed(o) {
     notify pgrst, 'reload schema';`);
   console.log('PASS LOCAL_SYNTHETIC_DATA / SIMULATED GOOGLE IDENTITY（僅未綁定認領案例）');
   await seedMedia(s);
+  sql(s.DB_URL, "update app_local.installation set value='complete' where key='seed';");
   console.log(`PASS LOCAL_CREDENTIALS_WRITTEN_0600 layer=${o.layer}（請由 owner 在本機開啟 credentials.local.txt）`);
 }
 export async function seedMedia(s) {

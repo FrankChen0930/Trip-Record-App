@@ -1,5 +1,100 @@
 # WSL 本機 Supabase 整合操作手冊
 
+## 2026-12-26：真服務驗證工具（尚未執行整合驗收）
+
+以下新增工具的狀態是 **已實作、待 coordinator 在真本機 Supabase 執行**。本輪沒有 Docker、遠端服務、真帳密、OAuth、瀏覽器或 stack restart 驗證。離線測試通過不能登記為 LOCAL_16／K01–K03 真服務 PASS。
+
+Layer C 一鍵入口（前景執行 App；另開 terminal 執行 down）：
+
+```bash
+npm run local:up
+npm run local:down
+npm run local:up
+```
+
+`up` 固定 layer C，依序執行 start 內的新建／resume preflight → start → 僅首次 seed → health → App，預設埠 3000；可指定 `--port 3007`，必須符合既有 config 的 auth site URL。`down` 驗證 `/proc` PID、啟動時間及 script path，停止本 wrapper 的 App，再保留資料停止 C stack；不接受 reset。App 正常退出後 process record 會移除。SIGKILL／非 wrapper 啟動的 App 可能需 owner 先停止該 App；down 不會任意殺佔用埠的程序。
+
+首次 seed 只允許 `app_local.installation` 無 seed marker 且 trips 為空。seed 在 Auth 寫入前記錄 `started`，完成後記錄 `complete`。`started`、未知 marker、已有旅程但無 marker 均拒絕自動恢復。既有舊 seed 必須由 owner 明確執行 `local:seed -- --layer c` 才建立新 journal；此命令會明確重設合成密碼，**不應在持久化測試的 down/up 之間執行**。不得以刪除 marker 方式繞過中斷狀態。seed 的既有單一合成密碼檔仍按 layer 檢查；若明確 seed 另一 layer，舊 layer health 會拒絕該不符的密碼檔，而不會暗中重 seed。
+
+API 與 concurrency 不讀 seed 密碼檔：透過本機 status 的服務權限建立每次唯一的 `@example.test` 合成帳號，密碼／token 僅留記憶體。GoTrue password 登入與少量 fixture SQL 都會寫入本機；只有 fixture 自己的 UUID、Storage object paths 會被清理，不清理保留的 Korea 旅程。中斷或服務失聯可能留下合成 fixture，需 owner 檢視，沒有全域掃除。
+
+```bash
+npm run local:verify:concurrency -- --layer b
+npm run local:verify:api -- --layer b
+npm run local:verify:concurrency -- --layer c
+npm run local:verify:api -- --layer c
+```
+
+Concurrency 每案使用兩個非同步 `psql` 程序，各自 `BEGIN`、`SET LOCAL ROLE authenticated`、`request.jwt.claims`。A 完成真寫入但保留交易，B 執行衝突寫入；A 只在觀察到 B 為 active、等待 Lock，且 `pg_blocking_pids(B)` 包含 A 後才提交。觀測不到等待、psql 錯誤種類不符、最終筆數／版本不符，一律 FAIL。A 僅在觀測階段 reset role，以 connection owner 讀取 wait metadata；業務操作仍以 synthetic authenticated actor 執行。不是靠 sleep 假定重疊，也沒有用人工 advisory barrier 冒充業務鎖衝突。
+
+| 固定 case code | 驗證 |
+|---|---|
+| `LOCAL_CON_B_TICKET_FIRST_WRITE` | 00600 首次同 ticket/member insert 只有一筆，另一筆 23505 |
+| `LOCAL_CON_B_CLAIM` | 不依賴 C migration 的 verified identity 重複 claim，同一原 member UUID |
+| `LOCAL_CON_C_LAST_INVITATION_SEAT` | 最後一席，一個 receipt／used_count=1，另一 caller INVITE_FULL |
+| `LOCAL_CON_C_PAYMENT_ACCEPT_TWICE` | 同 payment event 兩次 accept，只有一筆支出 |
+| `LOCAL_CON_C_CONFIRM_DAY_TWICE` | 同 caller/day 只有一筆該活動 visit |
+| `LOCAL_CON_C_TRIP_CAS` | 相同 version 僅一個寫入，另一個 40001 |
+| `LOCAL_CON_C_PLAN_SWITCH` | 兩個 plan apply 共用 version，只有第一個採用 |
+| `LOCAL_CON_C_COMPLETE_VS_EXPENSE` | complete 保留鎖，expense 等待後遭 lifecycle 拒絕 |
+| `LOCAL_CON_C_SETTLE_TWICE` | 相同 settlement key 僅一筆 transfer |
+
+API 的固定 `LOCAL_API_01`–`16` 分別涵蓋 bound UUID、B verified identity claim／C INVITATION_REQUIRED、uninvited 空集合、anon 13 表拒絕、anon Storage、admin/member、跨 circle、private object 拒絕直讀、有效 signed URL、篡改簽名、實際等待到期、cover／lockdown、outsider websocket、participant websocket、ACL/RLS、完整 policy fingerprint 與 publication。Signed URL 用服務權限對本次合成物件簽發，證明 Storage 的簽名與到期；不是 App 媒體 API 或 RC8 R2 的驗收。Realtime 先用 broadcast self-echo + ack 證明 socket 可連線，再訂閱 `trip_itinerary`，對真資料寫入後觀察無 table data；table subscription 可回明確 CHANNEL_ERROR，無回覆 timeout 一律 FAIL。有限觀測窗口為兩秒，另外檢查 publication catalogue 無 public app tables。這十六個自動 case 不取代需要瀏覽器／人工檢查的完整產品矩陣。
+
+### RC8 隔離副本與 password session helper
+
+先由 coordinator 依舊流程 start／seed B；停止佔用 3000 的其他 App，再執行：
+
+```bash
+npm run local:rc8
+# 可改用另一個已由 owner 準備的乾淨 RC8 source；不會替 owner checkout：
+npm run local:rc8 -- --source /absolute/path/to/clean-rc8
+LOCAL_LAYER=b LOCAL_APP_URL=http://127.0.0.1:3000 LOCAL_SHOTS=/tmp/local-shots-b npm run test:e2e:local
+```
+
+預設來源 `../my-trip-app-wt-rc8`（detached 於 RC8 tag） **唯讀**。啟動器要求 HEAD 等於 `refs/tags/hotfix-1.0-rc8^{commit}` 且 tracked/untracked tree 乾淨，使用現有 isolation copy（排除 dotenv、`.git`、build output）在 `/tmp` 執行，固定 layer B／127.0.0.1:3000，不 patch RC8。來源必須已有 WSL dependencies。2026-12-26 本輪唯讀觀測：HEAD `e70ebabaca8aa64d841ada29170bb74beb7a0488`，peeled tag `881e1cba1128c3e0325f68d7c8707d81e96e991a`，tree 乾淨，故當時 **TAG_MISMATCH，launcher 應拒絕**。沒有修改 sibling 或 tag。
+
+`tests/local/support.ts` 的 `installPasswordSession`／`signIn` 透過 GoTrue password login 的真 session，在 App origin 的 localStorage 安裝 supabase-js 預設 key（127.0.0.1 為 `sb-127-auth-token`）。這是合成 password session 注入，**不是 Google OAuth，也未驗證 Google redirect／provider identity**。需要的 Google verified identity 只在 claim/invite SQL fixture 人工建立並標示 synthetic。RC8 UI 仍是 Google-only。
+
+RC8 `lib/r2.ts` 將 endpoint 固定為 `https://<account>.r2.cloudflarestorage.com`，沒有 local S3 override。故 RC8 圖片上傳、簽名／讀取不能以此本機 stack 驗收；launcher 不提供 R2 credentials、不 patch RC8，隔離 harness 拒絕外連。B 瀏覽器套件覆蓋登入 session、旅程、行程新增、memo、expense、ticket link、reload、登出／換帳號隔離與 mobile BottomTabs。
+
+### K01–K03 與 stack restart persistence
+
+```bash
+# terminal A：保持執行
+npm run local:up
+# terminal B：同一 checkout
+LOCAL_LAYER=c LOCAL_APP_URL=http://127.0.0.1:3000 LOCAL_SHOTS=/tmp/local-shots-c npm run test:e2e:local
+npm run local:down
+# terminal A 再執行 npm run local:up，等 App 可用後，terminal B：
+LOCAL_LAYER=c LOCAL_SUITE=persistence LOCAL_APP_URL=http://127.0.0.1:3000 LOCAL_SHOTS=/tmp/local-shots-restart npm run test:e2e:local
+```
+
+專用 `playwright.local.config.ts` 僅接受明確 loopback `LOCAL_APP_URL` 和 `LOCAL_LAYER=b|c`，workers=1、serial、retries=0、沒有 webServer，**不會啟動或重用 mock server**。每個功能截圖寫入必要的 `LOCAL_SHOTS`；沒有 page.route/mock responses，CDP 僅拒絕外部 HTTP，實際本機請求不改寫。瀏覽器使用全新 context，不讀 owner profile。
+
+`korea.spec.ts` 建立唯一旅程和兩個 synthetic participants，日期以 Asia/Seoul 的執行日為準、base KRW。K01 UI 新增候選、雙人投票、兩方案與選用；K02 票券與私人座位、today card、KRW 支出與兩次確認足跡；K03 清帳、完成、封存、附原因重開，包含 reload 和登出／登入。旅程、帳號與資料**保留給 owner**，失敗途中也不自動刪除。每次重新跑 Korea 會另建旅程；請保留舊 marker，避免失去其對應關係。
+
+完整成功後寫入 `test-results/local-korea-marker.json`（可用 `LOCAL_MARKER=/absolute/path/marker.json` 改位置），只有 synthetic IDs/email、預期名稱、時間與資料 fingerprint，沒有密碼／token。`persistence.spec.ts` 必須獨立執行，要求 `pg_postmaster_start_time()` 晚於 marker；比較相同資料 UUID／內容 fingerprint、方案／投票／支出／足跡／狀態事件數量，重新登入並查 UI。它會為 marker 指定且帶 `synthetic:true` 的合成帳號重設一次隨機 password，以便重新取得 GoTrue session；不更動旅程業務資料，也不重新 seed。尚未跑過真 stack，不能預先標示持久化 PASS。
+
+### WSL2 NAT → Windows localhost（僅 code/docs 靜態確認）
+
+App 命令固定 `--hostname 127.0.0.1`，API/DB 固定 B 55421/55422、C 55521/55522，start 驗證所有實際發布 bindings 都為 127.0.0.1。瀏覽器 public Supabase URL 也是 `http://127.0.0.1:<API port>`；ALLOWED_ORIGINS 含 App 的 localhost 與 127.0.0.1。由 Windows 開 `http://localhost:3000`、API `http://localhost:55521/auth/v1/health` 的設計條件一致，沒有要求 LAN bind。
+
+**假設** WSL2 為 NAT、Windows/WSL 的 localhost forwarding 已啟用且適用 Docker 發布的 loopback port，Windows 沒有相同埠 listener、VPN／防火牆未攔截；localhost 的 IPv4 forwarding 正常。若 localhost 優先走 IPv6，另試 `http://127.0.0.1:3000` 及 API IPv4 位址。這是程式碼／既有文件推論，未讀 Windows 設定、未從 Windows 瀏覽器實測，**可達性仍未驗證**。若不通，由 owner 檢查 forwarding／埠衝突，不自動改成 0.0.0.0 或新增 portproxy／防火牆規則。
+
+### 本輪離線檢查結果（wt/local-verify，未提交）
+
+| 命令 | 最終結果 |
+|---|---|
+| `npm run typecheck` | exit 0 |
+| `npx tsc --noEmit -p tsconfig.json` | exit 0 |
+| `npx eslint .` | exit 0；0 errors，5 個既有 no-img-element warnings |
+| `npm run test:scripts` | exit 0；160 passed、0 failed、0 skipped；包含 9 個新增 verification tests |
+| 三個 local suite 的 Playwright `--list` | 離線 unit test 逐一驗證 RC8／Korea／persistence 各載入一個 test，未啟動 App／查詢 status |
+| `git diff --check` | exit 0 |
+
+初次 script tests 在受限沙箱失敗，包含 subprocess／loopback listen 的 EPERM；在允許這些離線測試能力的環境重跑後通過，沒有略過或刪弱既有測試。完整 tsc 曾抓到新增 JS helper 的 inferred types，Playwright `--list` 曾抓到 CJS config 載入 ESM CLI 的 import.meta 問題，均修正後重跑。上述沒有執行 Docker start/stop、真服務 verify-api／verify-concurrency、瀏覽器 test body、Korea restart、RC8 啟動或 Windows 可達性驗證，這些全數維持 **UNVERIFIED**；RC8 此來源另有上述 tag mismatch 與固定 R2 endpoint 限制。
+
 2026-12-25。Owner Plan B：不建立雲端 staging。此流程只使用合成資料與本機 Docker volumes；不讀取任何真實 `.env*`、私人備份或 browser profile，不連線正式 Supabase／R2／Google／Vercel。規格依據：§1.1–1.3、§2.1、§7.2、§8、§10 A/K、§11.1；八表形狀以 [SCHEMA](../database/SCHEMA.md) 為準。
 
 本次狀態為 **IMPLEMENTED／離線單元與 PGlite 驗證**。Docker socket 尚未授權給目前使用者，真 GoTrue／PostgREST／Storage S3／WAL／瀏覽器持久化 **BLOCKED**。PGlite 不代表 Supabase 服務已驗收。[雲端 staging 矩陣](STAGING_ACCEPTANCE_MATRIX.md) 保留歷史，沒有因本機測試改成 PASS。

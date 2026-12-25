@@ -1,0 +1,16 @@
+import { defineConfig, devices } from '@playwright/test';
+
+// Keep this CJS-loaded Playwright config independent of import.meta-based ESM
+// CLI modules. The local test package itself is ESM.
+const url = new URL(process.env.LOCAL_APP_URL ?? '');
+if (!['http:','https:'].includes(url.protocol)||!['127.0.0.1','localhost'].includes(url.hostname)||url.username||url.password||url.search||url.hash||url.pathname !== '/' || !['b','c'].includes(process.env.LOCAL_LAYER ?? '')) throw new Error('LOCAL_BROWSER_CONFIGURATION');
+const suite = process.env.LOCAL_SUITE ?? (process.env.LOCAL_LAYER === 'b' ? 'rc8' : 'korea');
+if (!['rc8','korea','persistence'].includes(suite) || (suite === 'rc8') !== (process.env.LOCAL_LAYER === 'b')) throw new Error('LOCAL_BROWSER_SUITE_LAYER');
+export default defineConfig({
+  testDir: './tests/local', testMatch: `${suite}.spec.ts`, fullyParallel: false,
+  workers: 1, retries: 0, timeout: 180_000, expect: { timeout: 15_000 },
+  outputDir: 'test-results/local', reporter: [['list']],
+  use: { ...devices['Desktop Chrome'], baseURL: url.origin, timezoneId: 'Asia/Seoul',
+    serviceWorkers: 'block', reducedMotion: 'reduce', trace: 'off', screenshot: 'only-on-failure' },
+  // Intentionally no webServer: the coordinator owns the already running app.
+});
