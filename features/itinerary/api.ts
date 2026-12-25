@@ -21,7 +21,7 @@ export type { TicketStatusInput } from './ticketStatus';
 
 export const itineraryApi = {
   list: (tripId: string) =>
-    supabase.from('trip_itinerary').select('*').eq('trip_id', tripId).order('day').order('start_time'),
+    process.env.NEXT_PUBLIC_FEATURE_PHASE1_MEMBERSHIP === '1' ? supabase.rpc('app_formal_itinerary', {p_trip:tripId}) : supabase.from('trip_itinerary').select('*').eq('trip_id', tripId).order('day').order('start_time'),
   listTicketStatuses: async (ids: string[]) =>
     ids.length === 0 ? { data: [], error: null } :
       await supabase.from('trip_member_ticket_status').select('*').in('itinerary_id', ids),

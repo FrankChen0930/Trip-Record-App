@@ -1,7 +1,7 @@
 {
   "warning": "STAGING-ONLY, reproduces insecure legacy ACL; apply only to an isolated staging project with synthetic data; never to production",
   "layer": "upgrade",
-  "sourceHead": "1a5e6be20defb0b8cb5a982cf515f0445ec6efa8",
+  "sourceHead": "54775867bf9b237394092d652e5b1a4b3df3f9f1",
   "sourceDirty": true,
   "generated": true,
   "blocked": [],
@@ -97,12 +97,23 @@
       "transaction": false
     },
     {
+      "path": "supabase/phase2/20261226000400_pretrip.sql",
+      "sha256": "3861777b5763f773b04862136a02b3fef967470da4056d4a5d8d92ca2a68f895",
+      "transaction": false
+    },
+    {
       "path": "supabase/phase3/20261226000400_import_batches.sql",
       "sha256": "604228fdf3e9b20f1f3a352bfba081b4f8b637e77b95e3932b2c0d87e09f7ef5",
       "transaction": false
     }
   ],
-  "rollback": [],
+  "rollback": [
+    {
+      "path": "supabase/phase2/20261226000400_pretrip.rollback.sql",
+      "sha256": "4b345b5d0b9882e1ae2636e91976486d00d4b3f23de412df201fcae351d3b6db",
+      "transaction": false
+    }
+  ],
   "optional": [
     {
       "description": "00400 optional publication sweep; owner review required, after 00600 and before 00200",

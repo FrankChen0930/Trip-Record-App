@@ -12,7 +12,7 @@ export interface AccommodationFields {
 
 export const planApi = {
   listItinerary: (tripId: string) =>
-    supabase.from('trip_itinerary').select('*').eq('trip_id', tripId).order('start_time'),
+    process.env.NEXT_PUBLIC_FEATURE_PHASE1_MEMBERSHIP === '1' ? supabase.rpc('app_formal_itinerary', {p_trip:tripId}) : supabase.from('trip_itinerary').select('*').eq('trip_id', tripId).order('start_time'),
   listAccommodations: (tripId: string) =>
     supabase.from('trip_accommodations').select('*').eq('trip_id', tripId),
   listBucket: (tripId: string) =>
@@ -40,7 +40,9 @@ export const planApi = {
   setTripDefaultTransport: (tripId: string | undefined, transport: string, expectedVersion?: number) =>
     updateTripWithVersion(supabase, tripId as string, { default_transport: transport }, expectedVersion, process.env.NEXT_PUBLIC_FEATURE_PHASE1_MEMBERSHIP === '1'),
   updateAllItineraryTransport: (tripId: string | undefined, transport: string) =>
-    supabase.from('trip_itinerary').update({ transport_type: transport }).eq('trip_id', tripId as string).select('id'),
+    process.env.NEXT_PUBLIC_FEATURE_PHASE1_MEMBERSHIP === '1'
+      ? supabase.rpc('app_update_formal_transport',{p_trip:tripId,p_transport:transport})
+      : supabase.from('trip_itinerary').update({ transport_type: transport }).eq('trip_id', tripId as string).select('id'),
 
   insertAccommodation: (row: AccommodationFields & { trip_id: string | undefined; day: number }) =>
     supabase.from('trip_accommodations').insert([row]).select('id'),

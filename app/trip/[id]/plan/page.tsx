@@ -12,6 +12,8 @@ import { DndContext, useDraggable, useDroppable, DragEndEvent, DragOverlay, Touc
 import type { ItineraryItem, BucketItem, TripAccommodation } from '@/lib/types';
 import { useTrip } from '@/features/trips/hooks/useTrip';
 import { QueryError } from '@/components/QueryError';
+import PretripPanel from '@/features/plan/PretripPanel';
+import { pretripEnabled } from '@/features/plan/pretripApi';
 import { usePlanData } from '@/features/plan/hooks/usePlanData';
 import {
   useAssignBucket, useInsertItinerary, useRemoveItinerary, useAddBucket, useSaveAccommodation,
@@ -262,6 +264,7 @@ export default function PlanPage() {
   // 伺服器資料改由 feature hooks 提供
   const tripQuery = useTrip(tripId);
   const { data: tripInfo } = tripQuery;
+  const newPretrip = pretripEnabled && tripInfo?.legacy_eligible === false;
   const planQuery = usePlanData(tripId);
   const { data: planData } = planQuery;
   const planError = tripQuery.isError || planQuery.isError;
@@ -457,7 +460,7 @@ export default function PlanPage() {
   // P5d: 備選池卡編輯 Modal
   const [editingBucket, setEditingBucket] = useState<BucketItem | null>(null);
   const [bEditTitle, setBEditTitle] = useState('');
-  const [bEditCategory, setBEditCategory] = useState<'accommodation' | 'attraction' | 'note'>('attraction');
+  const [bEditCategory, setBEditCategory] = useState<BucketItem['category']>('attraction');
   const [bEditNote, setBEditNote] = useState('');
   const [bEditLink, setBEditLink] = useState('');
   const [bEditPrice, setBEditPrice] = useState('');
@@ -547,7 +550,7 @@ export default function PlanPage() {
   const handleDragStart = (event: { active: { data: { current?: { type?: string; item?: unknown } } } }) => {
     if (!writesAllowed.current) return;
     const data = event.active.data.current;
-    if (data?.type === 'BucketItem') setActiveDrag({ kind: 'bucket', item: data.item as BucketItem });
+    if ((data?.type === 'BucketItem' || data?.type === 'PretripCandidate')) setActiveDrag({ kind: 'bucket', item: data.item as BucketItem });
     else if (data?.type === 'ItineraryCard') setActiveDrag({ kind: 'itin', item: data.item as ItineraryItem });
   };
 
@@ -779,6 +782,7 @@ export default function PlanPage() {
 
           {/* Bucket List Sidebar (Right) */}
           <div className="plan-bucket-panel w-full h-56 lg:h-auto bg-[var(--color-bg-page)] border-t lg:border-t-0 lg:border-l border-[var(--color-border)] flex flex-col flex-shrink-0 shadow-[-10px_0_30px_rgba(0,0,0,0.02)] z-10">
+            {newPretrip && tripInfo ? <PretripPanel trip={tripInfo} disabled={planError}/> : <>
             <div className="p-4 border-b border-[var(--color-border)] bg-surface flex justify-between items-center z-10 shadow-sm relative">
               <div>
                 <h3 className="font-bold text-[var(--color-ink)] flex items-center gap-2"><Navigation className="w-4 h-4 text-[var(--color-primary)]" /> 備選池</h3>
@@ -812,6 +816,7 @@ export default function PlanPage() {
                 ))}
               </div>
             </BucketPoolDropZone>
+            </>}
           </div>
 
         </div>

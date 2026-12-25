@@ -44,7 +44,39 @@ export function phase1Rpc(tables: Record<string, Row[]>, current: () => Row | un
     try {
       let data: unknown = null;
       const me = current();
-      if (name === 'app_claim_member_by_verified_email') data = 'INVITATION_REQUIRED';
+      if (name === 'app_formal_itinerary') data = tables.trip_itinerary.filter(i=>i.trip_id===args.p_trip && (!i.plan_id || i.plan_id===tables.trips.find(t=>t.id===args.p_trip)?.active_plan_id));
+      else if (name === 'app_pretrip_items') data = tables.trip_itinerary.filter(i=>i.trip_id===args.p_trip);
+      else if (name === 'app_formal_itineraries') data = tables.trip_itinerary.filter(i=>(args.p_trips as string[]).includes(String(i.trip_id)) && (!i.plan_id || i.plan_id===tables.trips.find(t=>t.id===i.trip_id)?.active_plan_id));
+      else if (name === 'app_pretrip_voters') data = tables.trip_participants.filter(p=>p.trip_id===args.p_trip).flatMap(p=>{const m=tables.trip_members.find(m=>m.id===p.member_id);return m?.user_id&&m.status==='active'?[{member_id:m.id,nickname:m.nickname}]:[];});
+      else if (name === 'app_pretrip_write') {
+        const trip=tables.trips.find(t=>t.id===args.p_trip)!, payload=args.p_data as Row, action=args.p_action;
+        if (!['organizer','participant'].includes(tripRole(trip.id)) || !['planning','ongoing'].includes(String(trip.lifecycle))) return error('PRETRIP_FORBIDDEN');
+        if (trip.version!==args.p_expected_version) return error('TRIP_VERSION_CONFLICT');
+        let result: unknown=null;
+        if (action==='candidate') {
+          result=next();tables.trip_bucket_list.push({id:result,trip_id:trip.id,title:payload.title,category:payload.category,price:payload.price,address:payload.address,lat:payload.lat,lng:payload.lng,link:payload.sourceUrl,intent:payload.intent});
+          tables.candidate_private_notes.push({trip_id:trip.id,candidate_id:result,member_id:me!.id,note:payload.privateNote,source_url:payload.privateSourceUrl});
+        } else if(action==='vote') {
+          tables.candidate_votes=tables.candidate_votes.filter(v=>v.candidate_id!==payload.candidateId||v.member_id!==me!.id);
+          if(payload.preference!==null) tables.candidate_votes.push({trip_id:trip.id,candidate_id:payload.candidateId,member_id:me!.id,preference:payload.preference});
+        } else if(action==='create_plan') {
+          if(tables.trip_plans.filter(p=>p.trip_id===trip.id).length>=3) return error('PLAN_LIMIT');
+          result=next();tables.trip_plans.push({id:result,trip_id:trip.id,name:payload.name});
+          if(!trip.active_plan_id){trip.active_plan_id=result;tables.trip_itinerary.filter(i=>i.trip_id===trip.id&&i.item_type==='activity').forEach(i=>i.plan_id=result);}
+        } else if(action==='place') {
+          const c=tables.trip_bucket_list.find(c=>c.id===payload.candidateId)!;result=next();
+          tables.trip_itinerary.push({id:result,trip_id:trip.id,plan_id:payload.planId,candidate_id:c.id,day:payload.day,start_time:null,location:c.title,item_type:'activity'});
+        } else if(action==='unplace') tables.trip_itinerary=tables.trip_itinerary.filter(i=>i.id!==payload.itemId);
+        else if(action==='apply') {
+          if(trip.organizer_member_id!==me!.id) return error('ORGANIZER_REQUIRED');
+          tables.trip_plan_snapshots.push({id:next(),trip_id:trip.id,plan_id:trip.active_plan_id,items:structuredClone(tables.trip_itinerary.filter(i=>i.plan_id===trip.active_plan_id))});trip.active_plan_id=payload.planId;
+        } else if(action==='create_list') {result=next();tables.candidate_lists.push({id:result,trip_id:trip.id,name:payload.name});}
+        else if(action==='list_add') tables.candidate_list_items.push({trip_id:trip.id,list_id:payload.listId,candidate_id:payload.candidateId});
+        else if(action==='list_remove') tables.candidate_list_items=tables.candidate_list_items.filter(l=>l.list_id!==payload.listId||l.candidate_id!==payload.candidateId);
+        else return error('UNSUPPORTED_PRETRIP_ACTION');
+        trip.version=Number(trip.version)+1;data={id:result,version:trip.version};
+      }
+      else if (name === 'app_claim_member_by_verified_email') data = 'INVITATION_REQUIRED';
       else if (name === 'app_current_membership') data = me ? { id: me.id, nickname: me.nickname, status: me.status, platformRole: me.platform_role, groups: currentGroups().map(g => ({ groupId: g.group_id, role: g.role })) } : null;
       else if (name === 'app_create_invitation') {
         const target = args.p_target as Row;

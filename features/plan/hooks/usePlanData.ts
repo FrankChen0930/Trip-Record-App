@@ -1,3 +1,4 @@
+import { travelRefreshOptions } from '@/lib/realtimeConfig';
 import { useQuery } from '@tanstack/react-query';
 import { planApi } from '../api';
 import { resolvePlanBundle, type PlanBundle } from '../data';
@@ -8,6 +9,7 @@ export function usePlanData(tripId: string | undefined) {
   return useQuery({
     queryKey: ['plan', tripId],
     enabled: !!tripId,
+    ...(process.env.NEXT_PUBLIC_FEATURE_PHASE1_MEMBERSHIP === '1' ? travelRefreshOptions : {}),
     queryFn: async (): Promise<PlanBundle> => {
       const [itRes, accRes, blRes] = await Promise.all([
         planApi.listItinerary(tripId as string),

@@ -1,12 +1,15 @@
 import { captureSessionOperation, isSessionChangedError } from '@/features/auth/sessionBoundary';
 import { requireMutationRows } from '@/lib/mutationResult';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { useSessionMutation as useMutation } from '@/features/auth/useSessionMutation';
 import { planApi } from '../api';
 import type { BucketItem, ItineraryItem } from '@/lib/types';
 import type { PlanBundle } from './usePlanData';
 
 const planKey = (tripId: string | undefined) => ['plan', tripId];
+const refreshPlan = (client: QueryClient, tripId: string | undefined) => Promise.all(
+  ['plan','pretrip','trip','itinerary'].map(key => client.invalidateQueries({queryKey:[key,tripId]})),
+);
 
 // 拖曳備選項目到時間格：樂觀地把它移進行程、移出備選池，再寫入 DB。
 // defaultTransport：旅程主要交通工具（p10，trips.default_transport）
@@ -63,7 +66,7 @@ export function useAssignBucket(tripId: string | undefined, defaultTransport = '
     onError: (_error, _vars, context) => {
       if (context?.previous) queryClient.setQueryData(planKey(tripId), context.previous);
     },
-    onSettled: () => queryClient.invalidateQueries({ queryKey: planKey(tripId) }),
+    onSettled: () => refreshPlan(queryClient, tripId),
   });
 }
 
@@ -78,7 +81,7 @@ export function useInsertItinerary(tripId: string | undefined, defaultTransport 
       }));
       requireMutationRows(result);
     },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: planKey(tripId) }),
+    onSuccess: () => refreshPlan(queryClient, tripId),
   });
 }
 
@@ -130,7 +133,7 @@ export function useMoveItinerary(tripId: string | undefined) {
     onError: (_error, _vars, context) => {
       if (context?.previous) queryClient.setQueryData(planKey(tripId), context.previous);
     },
-    onSettled: () => queryClient.invalidateQueries({ queryKey: planKey(tripId) }),
+    onSettled: () => refreshPlan(queryClient, tripId),
   });
 }
 
@@ -140,6 +143,10 @@ export function useUnassignItinerary(tripId: string | undefined) {
   return useMutation({
     mutationFn: async (item: ItineraryItem) => {
       const operation = captureSessionOperation();
+      if (item.candidate_id) {
+        requireMutationRows(await operation.run(() => planApi.removeItinerary(item.id)));
+        return;
+      }
       // map_url 若是多景點 JSON 陣列就不帶回（備選池 link 是單一網址）
       const link = item.map_url && !item.map_url.startsWith('[') ? item.map_url : null;
       const { data: inserted, error: insErr } = await operation.run(() => planApi.addBucket({
@@ -179,7 +186,7 @@ export function useUnassignItinerary(tripId: string | undefined) {
         return {
           ...old,
           itinerary: old.itinerary.filter((i) => i.id !== item.id),
-          bucketList: [tempBucket, ...old.bucketList],
+          bucketList: item.candidate_id ? old.bucketList : [tempBucket, ...old.bucketList],
         };
       });
       return { previous };
@@ -187,7 +194,7 @@ export function useUnassignItinerary(tripId: string | undefined) {
     onError: (_error, _vars, context) => {
       if (context?.previous) queryClient.setQueryData(planKey(tripId), context.previous);
     },
-    onSettled: () => queryClient.invalidateQueries({ queryKey: planKey(tripId) }),
+    onSettled: () => refreshPlan(queryClient, tripId),
   });
 }
 
@@ -200,7 +207,7 @@ export function useUpdateItineraryItem(tripId: string | undefined) {
       const result = await operation.run(() => planApi.updateItinerary(vars.id, vars.data));
       requireMutationRows(result);
     },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: planKey(tripId) }),
+    onSuccess: () => refreshPlan(queryClient, tripId),
   });
 }
 
@@ -213,7 +220,7 @@ export function useUpdateBucketItem(tripId: string | undefined) {
       const result = await operation.run(() => planApi.updateBucket(vars.id, vars.data));
       requireMutationRows(result);
     },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: planKey(tripId) }),
+    onSuccess: () => refreshPlan(queryClient, tripId),
   });
 }
 
@@ -225,7 +232,7 @@ export function useRemoveBucketItem(tripId: string | undefined) {
       const result = await operation.run(() => planApi.removeBucket(id));
       requireMutationRows(result);
     },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: planKey(tripId) }),
+    onSuccess: () => refreshPlan(queryClient, tripId),
   });
 }
 
@@ -237,7 +244,7 @@ export function useRemoveItinerary(tripId: string | undefined) {
       const result = await operation.run(() => planApi.removeItinerary(id));
       requireMutationRows(result);
     },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: planKey(tripId) }),
+    onSuccess: () => refreshPlan(queryClient, tripId),
   });
 }
 
@@ -249,7 +256,7 @@ export function useAddBucket(tripId: string | undefined) {
       const result = await operation.run(() => planApi.addBucket(row));
       requireMutationRows(result);
     },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: planKey(tripId) }),
+    onSuccess: () => refreshPlan(queryClient, tripId),
   });
 }
 
@@ -270,7 +277,7 @@ export function useAddBucketPlace(tripId: string | undefined) {
       const result = await operation.run(() => planApi.addBucket({ trip_id: tripId, ...vars }));
       requireMutationRows(result);
     },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: planKey(tripId) }),
+    onSuccess: () => refreshPlan(queryClient, tripId),
   });
 }
 
@@ -284,7 +291,7 @@ export function useUpdateBucketPlace(tripId: string | undefined) {
       const result = await operation.run(() => planApi.updateBucket(id, data));
       requireMutationRows(result);
     },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: planKey(tripId) }),
+    onSuccess: () => refreshPlan(queryClient, tripId),
   });
 }
 
@@ -305,6 +312,6 @@ export function useSaveAccommodation(tripId: string | undefined) {
         requireMutationRows(result);
       }
     },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: planKey(tripId) }),
+    onSuccess: () => refreshPlan(queryClient, tripId),
   });
 }

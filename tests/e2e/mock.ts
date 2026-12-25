@@ -20,7 +20,7 @@ export const test = base.extend<{ mock: { writes: Write[]; blocked: string[]; ta
       tables.trip_fx_rates = [];
       tables.trip_category_budgets = [];
     }
-    for (const table of ['flight_segments','flight_segment_passengers','lodging_stays','lodging_stay_members','transport_segments','wallet_items','wallet_item_holders','booking_private_details','travel_preparation_status']) tables[table] = [];
+    for (const table of ['trip_plans','candidate_votes','candidate_private_notes','candidate_lists','candidate_list_items','trip_plan_snapshots','flight_segments','flight_segment_passengers','lodging_stays','lodging_stay_members','transport_segments','wallet_items','wallet_item_holders','booking_private_details','travel_preparation_status']) tables[table] = [];
     // Private media fixtures: exercise actual client signed-URL paths, never r2.dev.
     for (const photo of tables.trip_photos) {
       photo.is_storage = true;
@@ -60,6 +60,7 @@ export const test = base.extend<{ mock: { writes: Write[]; blocked: string[]; ta
     const canRead = (table: string, row: Row): boolean => {
       if (!me) return false;
       const refTrip = (kind: unknown, ref: unknown) => tables[kind === 'flight_segment' ? 'flight_segments' : kind === 'lodging_stay' ? 'lodging_stays' : kind === 'transport_segment' ? 'transport_segments' : 'wallet_items'].find(r => r.id === ref)?.trip_id;
+      if (table === 'candidate_private_notes') return canTrip(row.trip_id) && row.member_id === me.id;
       if (table === 'booking_private_details') return canTrip(refTrip(row.ref_type,row.ref_id)) && (row.owner_member_id === me.id || (row.shared_with as string[] | undefined)?.includes(String(me.id)) === true);
       if (table === 'wallet_items') return canTrip(row.trip_id) && (row.created_by === me.id || tables.wallet_item_holders.some(h => h.wallet_item_id === row.id && h.member_id === me.id));
       if (table === 'wallet_item_holders') { const parent=tables.wallet_items.find(w=>w.id===row.wallet_item_id); return !!parent && canRead('wallet_items',parent); }

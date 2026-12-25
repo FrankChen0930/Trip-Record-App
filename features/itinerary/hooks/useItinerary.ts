@@ -24,13 +24,13 @@ export function useItinerary(tripId: string | undefined) {
       const itinRes = await itineraryApi.list(tripId as string);
       if (itinRes.error) throw itinRes.error;
       const [statusRes, accRes] = await Promise.all([
-        itineraryApi.listTicketStatuses((itinRes.data ?? []).map((item) => item.id)),
+        itineraryApi.listTicketStatuses((itinRes.data ?? []).map((item: ItineraryItem) => item.id)),
         itineraryApi.listAccommodations(tripId as string),
       ]);
       if (statusRes.error) throw statusRes.error;
       if (accRes.error) throw accRes.error;
       const statuses = statusRes.data ?? [];
-      const items: ItineraryItem[] = (itinRes.data ?? []).map((item) => ({
+      const items: ItineraryItem[] = (itinRes.data ?? []).map((item: ItineraryItem) => ({
         ...item,
         member_statuses: statuses.filter((s) => s.itinerary_id === item.id),
       }));

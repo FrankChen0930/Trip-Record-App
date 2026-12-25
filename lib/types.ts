@@ -1,6 +1,11 @@
 // ===== 資料庫型別定義 =====
 
 export interface Trip {
+  legacy_eligible?: boolean;
+  organizer_member_id?: string | null;
+  active_plan_id?: string | null;
+  lifecycle?: string;
+  manual_lifecycle?: string | null;
   version?: number;
   shared_preview?: boolean;
   base_currency?: string;
@@ -15,6 +20,8 @@ export interface Trip {
 }
 
 export interface ItineraryItem {
+  candidate_id?: string | null;
+  plan_id?: string | null;
   id: string;
   trip_id: string;
   day: number;
@@ -78,8 +85,9 @@ export interface Expense {
 export interface BucketItem {
   id: string;
   trip_id: string;
-  category: 'accommodation' | 'attraction' | 'note';
+  category: 'accommodation' | 'attraction' | 'note' | import('../features/plan/pretrip').CandidateCategory;
   title: string;
+  intent?: string;
   price?: number;
   link?: string;
   note?: string;

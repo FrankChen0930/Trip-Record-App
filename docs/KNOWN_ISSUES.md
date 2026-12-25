@@ -70,3 +70,7 @@ P1-8 的 R2 公開存取已停用，但照片顯示須等 hotfix signed URLs 部
 ## 2026-12-25 — Phase 3 import integration gaps
 
 共用服務與 MOCK UI 本機交付見 [ImportService](ai-import/IMPORT_SERVICE.md)。正式 verified-session authorizer／DB adapter 尚未接通；`NEXT_PUBLIC_FEATURE_AI_IMPORT` 預設 off，開啟仍只用可見標示的 volatile MOCK。DRAFT SQL 僅支援 phase-1 RLS 下的本人 memo 新增；production trips／members 等 DIFF、共享 memo、其餘 kinds／版本／引用、人工清空／鎖定 metadata、receipt API exposure 邊界待處理，SQL fill 明確拒絕。本機 PGlite／MOCK 通過不等於真服務授權／交易／復原驗證。Data API 維持 owner-disabled；本批不授權開啟、套用 SQL 或部署。
+
+## 2026-12-25 — Batch 2 K01 本機驗收邊界
+
+候選／投票／方案已有 additive SQL 與手動 UI，見 [Batch 2 報告](phases/phase-2/BATCH2_K01_PRETRIP.md)。真本機 Supabase／PostgREST／caller JWT 仍 pending Docker socket；不得由 PGlite／mock 推論 K01 integration 完成。固定訂單時間軸引用與衝突、分組重疊、通用 snapshot 復原／候選真匯入撤批次尚未開放；AI import 維持 MOCK。

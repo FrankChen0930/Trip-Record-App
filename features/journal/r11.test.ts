@@ -197,6 +197,8 @@ test('R11 actual PlanPage keeps cached accommodation editors mounted and disable
     'next/navigation': { useParams: () => ({ id: 'demo-trip' }), useRouter: () => ({ push: noop }) },
     '@/features/plan/hooks/usePlanData': { usePlanData: () => ({ data, error: failed ? new Error("Synthetic failure") : null, isError: failed, isPending: false, refetch: noop }) },
     '@/features/plan/hooks/usePlanMutations': mutations,
+    '@/features/plan/PretripPanel': {},
+    '@/features/plan/pretripApi': { pretripEnabled: false },
     '@/features/trips/hooks/useTrip': { useTrip: () => ({ data: {} }) },
     '@/features/wishlist/hooks/useWishPlaces': { useWishPlaces: () => ({ data: [] }) },
     '@/features/plan/hooks/usePanelSizes': { usePanelSizes: () => ({ values: { map: 0.4, mobile: 40, bucket: 300 }, limits: { map: {}, mobile: {}, bucket: {} }, style: {}, change: noop, reset: noop }) },

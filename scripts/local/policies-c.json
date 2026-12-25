@@ -61,6 +61,102 @@
   ],
   [
     "public",
+    "candidate_list_items",
+    "pretrip_guard",
+    "RESTRICTIVE",
+    [
+      "authenticated"
+    ],
+    "ALL",
+    "app_pretrip.enabled(trip_id)",
+    "false"
+  ],
+  [
+    "public",
+    "candidate_list_items",
+    "pretrip_read",
+    "PERMISSIVE",
+    [
+      "authenticated"
+    ],
+    "SELECT",
+    "app_pretrip.enabled(trip_id)",
+    null
+  ],
+  [
+    "public",
+    "candidate_lists",
+    "pretrip_guard",
+    "RESTRICTIVE",
+    [
+      "authenticated"
+    ],
+    "ALL",
+    "app_pretrip.enabled(trip_id)",
+    "false"
+  ],
+  [
+    "public",
+    "candidate_lists",
+    "pretrip_read",
+    "PERMISSIVE",
+    [
+      "authenticated"
+    ],
+    "SELECT",
+    "app_pretrip.enabled(trip_id)",
+    null
+  ],
+  [
+    "public",
+    "candidate_private_notes",
+    "pretrip_guard",
+    "RESTRICTIVE",
+    [
+      "authenticated"
+    ],
+    "ALL",
+    "(app_pretrip.enabled(trip_id) AND (member_id = app_current_member_id()))",
+    "false"
+  ],
+  [
+    "public",
+    "candidate_private_notes",
+    "pretrip_read",
+    "PERMISSIVE",
+    [
+      "authenticated"
+    ],
+    "SELECT",
+    "(app_pretrip.enabled(trip_id) AND (member_id = app_current_member_id()))",
+    null
+  ],
+  [
+    "public",
+    "candidate_votes",
+    "pretrip_guard",
+    "RESTRICTIVE",
+    [
+      "authenticated"
+    ],
+    "ALL",
+    "(app_pretrip.enabled(trip_id) AND app_pretrip.voter_active(trip_id, member_id))",
+    "false"
+  ],
+  [
+    "public",
+    "candidate_votes",
+    "pretrip_read",
+    "PERMISSIVE",
+    [
+      "authenticated"
+    ],
+    "SELECT",
+    "(app_pretrip.enabled(trip_id) AND app_pretrip.voter_active(trip_id, member_id))",
+    null
+  ],
+  [
+    "public",
     "flight_segment_passengers",
     "travel_insert",
     "PERMISSIVE",
@@ -728,7 +824,7 @@
       "authenticated"
     ],
     "DELETE",
-    "(app_can_edit_trip(trip_id) AND (category = 'attraction'::text))",
+    "app_pretrip.candidate_allowed(trip_id, category)",
     null
   ],
   [
@@ -741,7 +837,7 @@
     ],
     "INSERT",
     null,
-    "(app_can_edit_trip(trip_id) AND (category = 'attraction'::text))"
+    "app_pretrip.candidate_allowed(trip_id, category)"
   ],
   [
     "public",
@@ -752,7 +848,7 @@
       "authenticated"
     ],
     "SELECT",
-    "(app_can_edit_trip(trip_id) AND (category = 'attraction'::text))",
+    "app_pretrip.candidate_allowed(trip_id, category)",
     null
   ],
   [
@@ -764,8 +860,8 @@
       "authenticated"
     ],
     "UPDATE",
-    "(app_can_edit_trip(trip_id) AND (category = 'attraction'::text))",
-    "(app_can_edit_trip(trip_id) AND (category = 'attraction'::text))"
+    "app_pretrip.candidate_allowed(trip_id, category)",
+    "app_pretrip.candidate_allowed(trip_id, category)"
   ],
   [
     "public",
@@ -776,7 +872,7 @@
       "authenticated"
     ],
     "DELETE",
-    "(app_can_edit_trip(trip_id) AND (category = 'attraction'::text))",
+    "app_pretrip.candidate_allowed(trip_id, category)",
     null
   ],
   [
@@ -789,7 +885,7 @@
     ],
     "INSERT",
     null,
-    "(app_can_edit_trip(trip_id) AND (category = 'attraction'::text))"
+    "app_pretrip.candidate_allowed(trip_id, category)"
   ],
   [
     "public",
@@ -800,7 +896,7 @@
       "authenticated"
     ],
     "SELECT",
-    "(app_can_edit_trip(trip_id) AND (category = 'attraction'::text))",
+    "app_pretrip.candidate_allowed(trip_id, category)",
     null
   ],
   [
@@ -812,8 +908,8 @@
       "authenticated"
     ],
     "UPDATE",
-    "(app_can_edit_trip(trip_id) AND (category = 'attraction'::text))",
-    "(app_can_edit_trip(trip_id) AND (category = 'attraction'::text))"
+    "app_pretrip.candidate_allowed(trip_id, category)",
+    "app_pretrip.candidate_allowed(trip_id, category)"
   ],
   [
     "public",
@@ -1222,6 +1318,18 @@
     "UPDATE",
     "(app_can_edit_trip(trip_id) AND (item_type = 'activity'::text))",
     "(app_can_edit_trip(trip_id) AND (item_type = 'activity'::text))"
+  ],
+  [
+    "public",
+    "trip_itinerary",
+    "pretrip_formal_select",
+    "RESTRICTIVE",
+    [
+      "authenticated"
+    ],
+    "SELECT",
+    "((plan_id IS NULL) OR (EXISTS ( SELECT 1\n   FROM trips t\n  WHERE ((t.id = trip_itinerary.trip_id) AND (t.active_plan_id = trip_itinerary.plan_id)))))",
+    null
   ],
   [
     "public",
@@ -1930,6 +2038,54 @@
     "UPDATE",
     "((app_trip_role(trip_id) = ANY (ARRAY['organizer'::text, 'participant'::text])) AND (created_by IS NOT NULL) AND ((created_by = app_current_member_id()) OR (app_trip_role(trip_id) = 'organizer'::text)))",
     "((app_trip_role(trip_id) = ANY (ARRAY['organizer'::text, 'participant'::text])) AND (created_by IS NOT NULL) AND ((created_by = app_current_member_id()) OR (app_trip_role(trip_id) = 'organizer'::text)))"
+  ],
+  [
+    "public",
+    "trip_plan_snapshots",
+    "pretrip_guard",
+    "RESTRICTIVE",
+    [
+      "authenticated"
+    ],
+    "ALL",
+    "app_pretrip.enabled(trip_id)",
+    "false"
+  ],
+  [
+    "public",
+    "trip_plan_snapshots",
+    "pretrip_read",
+    "PERMISSIVE",
+    [
+      "authenticated"
+    ],
+    "SELECT",
+    "app_pretrip.enabled(trip_id)",
+    null
+  ],
+  [
+    "public",
+    "trip_plans",
+    "pretrip_guard",
+    "RESTRICTIVE",
+    [
+      "authenticated"
+    ],
+    "ALL",
+    "app_pretrip.enabled(trip_id)",
+    "false"
+  ],
+  [
+    "public",
+    "trip_plans",
+    "pretrip_read",
+    "PERMISSIVE",
+    [
+      "authenticated"
+    ],
+    "SELECT",
+    "app_pretrip.enabled(trip_id)",
+    null
   ],
   [
     "public",

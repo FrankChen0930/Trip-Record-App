@@ -18,6 +18,7 @@ do $$ declare p record; begin
  'hotfix_media_allow_select','hotfix_media_allow_insert','hotfix_media_allow_update','hotfix_media_allow_delete') loop
  execute format('drop policy %I on storage.objects',p.policyname); end loop;
 end $$;
+drop schema if exists app_pretrip cascade;
 drop schema if exists app_phase1 cascade;
 drop schema if exists app_hotfix_1_0 cascade;
 drop schema if exists app_hotfix_realtime_1_0 cascade;

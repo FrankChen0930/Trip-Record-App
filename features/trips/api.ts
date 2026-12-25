@@ -21,9 +21,14 @@ export const tripsApi = {
   photoCount: (tripIds: string[]) =>
     supabase.from('trip_photos').select('id', { count: 'exact', head: true }).in('trip_id', tripIds),
 
-  footprints: (tripIds: string[], from: number, to: number) =>
-    supabase.from('trip_itinerary').select('trip_id, lat, lng').in('trip_id', tripIds)
-      .not('lat', 'is', null).order('id').range(from, to),
+  footprints: async (tripIds: string[], from: number, to: number) => {
+    const result = await (process.env.NEXT_PUBLIC_FEATURE_PHASE1_MEMBERSHIP === '1'
+      ? supabase.rpc('app_formal_itineraries',{p_trips:tripIds}).select('trip_id, lat, lng')
+      : supabase.from('trip_itinerary').select('trip_id, lat, lng').in('trip_id', tripIds))
+      .not('lat', 'is', null).order('id').range(from, to);
+    if (result.data !== null && !Array.isArray(result.data)) throw new Error('行程座標資料格式錯誤');
+    return { data: result.data, error: result.error };
+  },
 
   create: (payload: TripPayload) =>
     supabase.from('trips').insert([payload]).select(process.env.NEXT_PUBLIC_FEATURE_PHASE1_MEMBERSHIP === '1' ? 'id,version' : 'id').returns<{ id: string; version?: number }[]>().single(),

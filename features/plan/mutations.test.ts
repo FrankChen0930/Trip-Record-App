@@ -115,3 +115,21 @@ test('R4-5 transport batch accepts zero or many rows, propagates errors and stil
   batchResult = { data: [], error: null };
   await assert.rejects(options.mutationFn(vars), /權限/);
 });
+
+test('B02 returning a linked placement deletes only that relation and rejects permission loss', async () => {
+  const calls: string[] = [];
+  let denied = false;
+  const hooks = loadModule('./hooks/usePlanMutations.ts', {
+    '@tanstack/react-query': { useQueryClient: () => ({}), useMutation: (options: unknown) => options },
+    '../api': { planApi: {
+      addBucket: () => assert.fail('original candidate must remain; never recreate it'),
+      removeItinerary: async (id: string) => { calls.push(id); return {data: denied?[]:[{id}],error:null}; },
+    } }, '@/lib/mutationResult': { requireMutationRows },
+  });
+  const options = hooks.useUnassignItinerary('demo-trip' as never) as { mutationFn: (item: unknown) => Promise<unknown> };
+  const item = { id: 'demo-placement', candidate_id: 'demo-candidate', plan_id: 'demo-plan' };
+  await options.mutationFn(item);
+  assert.deepEqual(calls,['demo-placement']);
+  denied=true;
+  await assert.rejects(options.mutationFn(item),/權限/);
+});

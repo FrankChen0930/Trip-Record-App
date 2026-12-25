@@ -54,3 +54,7 @@ Batch A 最終本機驗證：typecheck／指定 ESLint exit 0；unit 46/46、DB 
 使用者已指派共用 ImportService、旗標預設 off 的 AI JSON MOCK UI、DRAFT 交易 SQL 與合成測試；實作／逐項驗收／完整命令與限制見 [ImportService completion report](../ai-import/IMPORT_SERVICE.md)。**IMPLEMENTED / LOCALLY TESTED；NOT integration tested，整體 Partial**。正式 session authorizer／DB repository 尚未接通；SQL 只驗證本人 memo 新增 subset，其他 kinds 與全部 fill 仍受 schema／field-state 缺口阻擋。不代表 Phase 3 可上線，沒有遠端、SQL 套用、commit／push／merge／deploy。
 
 本批實際驗證：typecheck exit 0；指定 ESLint 0 errors／1 既有 warning；unit 58/58 files，最後 import-contract＋service 定向 49/49；DB 87/87（本批 6）；scripts 114/114。唯一 E2E 57 passed／2 既有 mobile-only skipped／0 failed，含新手機匯入與 flag-off；cleanup exit 0。scripts 最初受限沙箱失敗，較寬鬆本機重跑通過，未改弱測試。
+
+## 2026-12-25 — Phase 2 Batch 2 K01 pretrip
+
+依本批授權實作新旅程候選／多清單、五級投票、獨立方案與正式方案 CAS／快照；ImportService 保持 MOCK。實際檢查與限制見 [Batch 2 報告](phase-2/BATCH2_K01_PRETRIP.md)。真本機 Supabase pending Docker socket；無 migration 套用、正式連線或 Git 提交。**LOCALLY TESTED**：typecheck／ESLint exit 0（5 既有 warnings）；unit 709／DB 152／scripts 150 全過；完整 e2e 244 passed＋4 既有 skipped，最終定向 repeat-each=2 為 30 passed＋4 既有 skipped，兩次 cleanup exit 0。所有新 K01 手機／桌面案例皆通過。本機驗證與真服務驗收分開記錄。
