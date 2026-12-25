@@ -53,10 +53,11 @@ begin
  perform app_phase1.require_operations();
  if not coalesce(public.app_is_active_member() and public.app_trip_role(trip) in ('organizer','participant') and public.app_trip_writable(trip),false) then raise exception 'LODGING_FORBIDDEN' using errcode='42501';end if;
  if p_id is null and p_version is not null then raise exception 'TRAVEL_VERSION_CONFLICT' using errcode='40001';end if;
- if p_members is null or cardinality(p_members)=0 or cardinality(p_members)<>(select count(distinct m) from unnest(p_members) m)
+ if p_members is null or cardinality(p_members)<>(select count(distinct m) from unnest(p_members) m)
  or not app_lodging.valid(p_rooms,p_members,(p_input->>'total_price_minor')::bigint,p_input->>'currency') then raise exception 'LODGING_ALLOCATION_INVALID' using errcode='23514';end if;
  foreach member in array p_members loop
-  if not exists(select 1 from public.trip_members m join public.trip_participants p on p.member_id=m.id where p.trip_id=trip and m.id=member and m.status='active') then raise exception 'TRAVEL_INVALID_MEMBER' using errcode='23514';end if;
+  -- Unbound companions share rooms and costs too; only participation in this trip matters.
+  if not exists(select 1 from public.trip_participants p where p.trip_id=trip and p.member_id=member) then raise exception 'TRAVEL_INVALID_MEMBER' using errcode='23514';end if;
  end loop;
  result:=public.app_save_travel_booking('stay',p_id,p_version,p_input,p_members);
  -- The existing version trigger remains authoritative for both updates.

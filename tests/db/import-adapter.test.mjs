@@ -148,6 +148,18 @@ test('undo protects voted/listed/privately noted/placed candidates and edited dr
  assert.deepEqual(undo.protectedRows.flatMap(x=>x.reasons).sort(),['listed','placed','private_notes_by_others','voted'].sort());
  });
 });
+test('undo removes a candidate whose only placement is in the recycle bin; that activity stays restorable',async()=>{
+ await as(1,async()=>{
+ const version=async()=>(await q('select version from trips where id=$1',[trip]))[0].version;
+ const a=await prepare('deleted-placement',[item('gone','candidate',{name_zh:'合成已移除安排'})]);const r=await apply(a);
+ const placed=(await rpc('app_pretrip_write',[trip,'place',JSON.stringify({candidateId:r.createdIds[0],day:1}),await version()])).id;
+ await rpc('app_recycle_write',['itinerary',placed,'delete',await version()]);
+ assert.deepEqual((await rpc('app_import_undo',[trip,r.batchId])).undoableIds,r.createdIds);
+ await rpc('app_recycle_write',['itinerary',placed,'restore',await version()]);
+ const row=(await q('select location,candidate_id from trip_itinerary where id=$1',[placed]))[0];assert.deepEqual(row,{location:'合成已移除安排',candidate_id:null});
+ await rpc('app_recycle_write',['itinerary',placed,'delete',await version()]);
+ });
+});
 test('kill switch/global disable/maintenance/legacy/archived/inactive deny even replay/history/undo',async()=>{
  let a,r;await as(1,async()=>{a=await prepare('gate-replay',[item('gate')]);r=await apply(a);});
  const probes=()=>as(1,async()=>{for(const [name,args] of [['app_import_read',[trip]],['app_import_access',[trip]],['app_import_history',[trip]],['app_import_apply',[trip,JSON.stringify(a)]],['app_import_undo',[trip,r.batchId]],['app_import_preview',[trip,a.preview.hash]],['app_import_prepare',[trip,JSON.stringify(a.preview)]]])await assert.rejects(rpc(name,args),/IMPORT_FORBIDDEN/);});

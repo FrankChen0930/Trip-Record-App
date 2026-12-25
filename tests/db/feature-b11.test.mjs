@@ -41,7 +41,7 @@ test('B11 malformed rooms, mismatch, duplicate/foreign guests and old-client inv
  await as(1,async()=>{
  const bad=[null,{},[{}],[{...rooms[0],price_minor:-1}],[{...rooms[0],price_minor:1.5}],[{...rooms[0],price_minor:'101'}],[{...rooms[0],name:''}],[{...rooms[0],member_ids:[]}],[{...rooms[0],member_ids:[id(15)]}],rooms.map(r=>({...r,private_code:'no'})),[...rooms,rooms[0]],[{...rooms[0],member_ids:members}],rooms.map(r=>({...r,price_minor:r.price_minor+1}))];
  for(const allocation of bad){const before=await read();await assert.rejects(save(input,stay,allocation));assert.deepEqual(await read(),before);}
- for(const guests of [[],[id(11),id(11)],null,[id(15)]])await assert.rejects(save(input,stay,[],guests));
+ for(const guests of [[id(11),id(11)],null,[id(15)]])await assert.rejects(save(input,stay,[],guests));
  await assert.rejects(save({...input,currency:null}));
  await assert.rejects(save({...input,total_price_minor:null}));
  await assert.rejects(save({...input,version:999}));
@@ -51,6 +51,14 @@ test('B11 malformed rooms, mismatch, duplicate/foreign guests and old-client inv
  assert.deepEqual(await read(),before);
  await assert.rejects(q('update lodging_stays set total_price_minor=0 where id=$1',[stay.id]),/ALLOCATION_INVALID/);
  });
+});
+test('B11 an unbound companion can take a bed and a share; a stay may still have no guests chosen',async()=>{
+ await q("insert into trip_members(id,nickname,status) values($1,'合成未綁定','unbound')",[id(17)]);await q("insert into trip_participants(trip_id,member_id,kind) values($1,$2,'one_off')",[trip,id(17)]);
+ await as(1,async()=>{
+ const extra=await save({...input,name:'含未綁定'},null,[{name:'家庭房',room_type:'',price_minor:301,member_ids:[id(11),id(17)]}],[id(11),id(17)]);assert.equal(extra.rooms[0].member_ids.length,2);
+ const empty=await save({...input,name:'尚未選人'},null,[],[]);assert.deepEqual(empty.rooms,[]);
+ });
+ await q("delete from lodging_stays where name in ('含未綁定','尚未選人')");
 });
 test('B11 outsider, other circle, anon, revoked and suspended denied; one-off limited to own trip',async()=>{
  for(const n of [4,5])await as(n,async()=>{assert.deepEqual(await read(),[]);await assert.rejects(save(),/FORBIDDEN/);});

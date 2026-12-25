@@ -86,9 +86,11 @@ test('C08 reference/payment/footprint checks protect rows and new links cannot t
  await as(1,async()=>{
  await assert.rejects(write('expense',expense),/PAYMENT/);
  await q("select app_set_activity_participation($1,$2,false,'全員')",[trip,item]);
- await assert.rejects(write('itinerary',item),/REFERENCED/);
  await q('select app_confirm_day($1,1,$2)',[trip,'2027-01-16']);
- await assert.rejects(write('itinerary',item),/REFERENCED/);
+ const visits=()=>q('select * from actual_visits where itinerary_id=$1',[item]),kept=await visits();assert.equal(kept.length,1);
+ await write('itinerary',item);assert.deepEqual(await visits(),kept);
+ await q("select app_save_visit($1,$2,'2027-01-17',$3)",[trip,kept[0].id,'修正後足跡']);
+ await write('itinerary',item,'restore');assert.equal((await visits()).length,1);
  await q("update wallet_items set payment_status='paid' where id=$1",[wallet]);await assert.rejects(write('wallet',wallet),/PAYMENT/);
  const transfer=(await q('select app_settle_transfer($1,$2,$3,100,$4) id',[id(90),trip,id(13),'TWD']))[0].id;
  await assert.rejects(write('expense',transfer),/PAYMENT/);await assert.rejects(write('expense',expense),/PAYMENT/);

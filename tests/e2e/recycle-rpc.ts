@@ -26,7 +26,6 @@ export function recycleRpc(tables:Record<string,Row[]>,me:Row|undefined,canTrip:
  if(!row||!allowed(String(a.p_kind),row))return fail('RECYCLE_FORBIDDEN');
  if(a.p_action==='restore'&&(!row.deleted_at||Date.parse(String(row.deleted_at))+30*86400000<=Date.now()))return fail('RECYCLE_EXPIRED_OR_ACTIVE');
  if(a.p_kind==='candidate'&&tables.trip_itinerary.some(i=>i.candidate_id===row.id&&!i.deleted_at))return fail('RECYCLE_REFERENCED');
- if(a.p_kind==='itinerary'&&(tables.actual_visits.some(v=>v.itinerary_id===row.id)||tables.activity_participation.some(v=>v.itinerary_id===row.id)))return fail('RECYCLE_REFERENCED');
  if(a.p_kind==='wallet'&&(row.payment_status!=='unpaid'||row.ref_id||row.ticket_status==='used'||tables.booking_payment_events.some(e=>e.ref_id===row.id)))return fail('RECYCLE_PAYMENT_LOCKED');
  if(a.p_kind==='expense'&&(row.payment_event_id||row.is_transfer||row.settlement_key||tables.trip_expenses.some(e=>e.trip_id===trip.id&&(e.is_transfer||e.settlement_key))))return fail('RECYCLE_PAYMENT_LOCKED');
  if(a.p_kind==='itinerary'&&row.candidate_id&&tables.trip_bucket_list.some(c=>c.id===row.candidate_id&&c.deleted_at))return fail('RECYCLE_PARENT_DELETED');

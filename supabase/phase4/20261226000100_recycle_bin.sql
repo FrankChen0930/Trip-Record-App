@@ -46,9 +46,9 @@ create or replace function app_recycle.check_refs(p_kind text,p_row jsonb) retur
 declare target uuid:=(p_row->>'id')::uuid; begin
  if p_kind='candidate' and (exists(select 1 from public.trip_itinerary where candidate_id=target and deleted_at is null)
  or exists(select 1 from public.trip_memos where import_data->>'candidate_id'=target::text and deleted_at is null)) then raise exception 'RECYCLE_REFERENCED'; end if;
- if p_kind='itinerary' and (exists(select 1 from public.actual_visits where itinerary_id=target)
- or exists(select 1 from public.trip_member_ticket_status where itinerary_id=target)
- or exists(select 1 from public.activity_participation where itinerary_id=target)) then raise exception 'RECYCLE_REFERENCED'; end if;
+ -- Participation and visits keep pointing at the retained row, so they never block a delete (R15);
+ -- legacy per-item ticket status is money-adjacent and still does.
+ if p_kind='itinerary' and exists(select 1 from public.trip_member_ticket_status where itinerary_id=target) then raise exception 'RECYCLE_REFERENCED'; end if;
  if p_kind='expense' and (p_row->>'payment_event_id' is not null or p_row->>'settlement_key' is not null or coalesce((p_row->>'is_transfer')::boolean,false)
  or exists(select 1 from public.trip_expenses where trip_id=(p_row->>'trip_id')::uuid and (is_transfer or settlement_key is not null))) then raise exception 'RECYCLE_PAYMENT_LOCKED'; end if;
  if p_kind='wallet' and (p_row->>'payment_status'<>'unpaid' or p_row->>'ticket_status'='used' or p_row->>'ref_id' is not null
@@ -255,7 +255,10 @@ create or replace view public.travel_preparation_status with (security_barrier=t
  where w.deleted_at is null and public.travel_can_read_private(w.trip_id) and to_jsonb(t)->>'organizer_member_id'=public.app_current_member_id()::text;
 
 create or replace function app_recycle.reference_guard() returns trigger language plpgsql security definer set search_path='' as $$
-declare r jsonb:=to_jsonb(new); begin
+declare r jsonb:=to_jsonb(new); prev jsonb:=case when tg_op='UPDATE' then to_jsonb(old) else '{}' end; begin
+ -- Only a new link is checked: correcting a visit must still work after its activity was deleted.
+ if tg_op='UPDATE' and r->>'candidate_id' is not distinct from prev->>'candidate_id' and r->>'itinerary_id' is not distinct from prev->>'itinerary_id'
+  and r->>'wallet_item_id' is not distinct from prev->>'wallet_item_id' then return new; end if;
  if r->>'candidate_id' is not null and exists(select 1 from public.trip_bucket_list where id=(r->>'candidate_id')::uuid and deleted_at is not null) then raise exception 'RECYCLE_PARENT_DELETED'; end if;
  if r->>'itinerary_id' is not null and exists(select 1 from public.trip_itinerary where id=(r->>'itinerary_id')::uuid and deleted_at is not null) then raise exception 'RECYCLE_PARENT_DELETED'; end if;
  if r->>'wallet_item_id' is not null and exists(select 1 from public.wallet_items where id=(r->>'wallet_item_id')::uuid and deleted_at is not null) then raise exception 'RECYCLE_PARENT_DELETED'; end if;
@@ -268,6 +271,20 @@ do $$ declare tab text; begin
  execute format('create trigger recycle_reference before insert or update on public.%I for each row execute function app_recycle.reference_guard()',tab);
  end loop;
 end $$;
+-- Import undo really deletes its own unused candidate. A placement of it that is already in the
+-- recycle bin would block that through the foreign key: detach it, keeping it restorable by itself.
+create or replace function app_recycle.detach_deleted_placements() returns trigger language plpgsql security definer set search_path='' as $$
+declare item uuid; begin
+ for item in select id from public.trip_itinerary where trip_id=old.trip_id and candidate_id=old.id and deleted_at is not null for update loop
+  insert into app_recycle.capabilities values(txid_current(),'trip_itinerary',item);
+  update public.trip_itinerary set candidate_id=null where id=item;
+  delete from app_recycle.capabilities where tx=txid_current() and tab='trip_itinerary' and target=item;
+ end loop;
+ return old;
+end $$;
+revoke all on function app_recycle.detach_deleted_placements() from public,anon,authenticated;
+drop trigger if exists recycle_detach on public.trip_bucket_list;
+create trigger recycle_detach before delete on public.trip_bucket_list for each row execute function app_recycle.detach_deleted_placements();
 -- Child reads must also exclude the deleted parent (including private notes/sources).
 do $$ declare tab text; begin
  foreach tab in array array['candidate_votes','candidate_private_notes','candidate_list_items'] loop

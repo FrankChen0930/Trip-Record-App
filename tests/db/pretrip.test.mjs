@@ -185,7 +185,7 @@ test('R13 flag-off RPC placement without a plan parameter preserves candidate, l
  assert.deepEqual(await Promise.all(['candidate_votes','candidate_private_notes','candidate_list_items'].map(t=>q(`select * from ${t} where candidate_id=$1`,[candidate]))),saved);
  assert.equal((await q('select intent from trip_bucket_list where id=$1',[candidate]))[0].intent,'must');
 });
-test('C08 delete and unplace refuse referenced participation and preserve visit snapshots',async()=>{
+test('R15 delete and unplace keep participation, candidates, votes, notes and visit snapshots',async()=>{
  for(const mode of ['unplace','delete']) await as(1,async()=>{
   const item=(await write('place',{candidateId:candidate,day:1})).id;
   await q('select app_set_activity_participation($1,$2,false,$3)',[trip,item,'合成分組']);
@@ -194,7 +194,8 @@ test('C08 delete and unplace refuse referenced participation and preserve visit 
   const tables=['trip_bucket_list','candidate_votes','candidate_private_notes','candidate_list_items'];
   const saved=[];for(const t of tables)saved.push(await q(`select * from ${t} where ${t==='trip_bucket_list'?'id':'candidate_id'}=$1`,[candidate]));
   const visits=await q('select * from actual_visits where itinerary_id=$1',[item]);assert.equal(visits.length,1);
-  if(mode==='unplace')await assert.rejects(write('unplace',{itemId:item}),/RECYCLE_REFERENCED/);else await assert.rejects(q('delete from trip_itinerary where id=$1 returning id',[item]),/permission denied/);
+  if(mode==='unplace')await write('unplace',{itemId:item});else await q("select app_recycle_write('itinerary',$1,'delete',$2)",[item,await version()]);
+  assert.deepEqual(await q('select id from trip_itinerary where id=$1',[item]),[]);
   assert.equal((await q('select * from activity_participation where itinerary_id=$1',[item])).length,1);
   assert.deepEqual(await q('select * from actual_visits where id=$1',[visits[0].id]),visits);
   for(let i=0;i<tables.length;i++)assert.deepEqual(await q(`select * from ${tables[i]} where ${i===0?'id':'candidate_id'}=$1`,[candidate]),saved[i]);
