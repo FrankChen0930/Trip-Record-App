@@ -4,7 +4,7 @@ import {readFile} from 'node:fs/promises';
 import {stagingDatabase} from './staging-bootstrap.mjs';
 import {loadLayer,fileSql} from '../../scripts/staging/common.mjs';
 const id=n=>`00000000-0000-4000-8000-${String(n).padStart(12,'0')}`;
-let db,trip=id(80),candidate,A,B;
+let db,trip=id(80),candidate,A,B,guardCandidate;
 const q=async(sql,args=[]) => (await db.query(sql,args)).rows;
 async function as(n,action,role='authenticated') {
  await db.query("select set_config('request.jwt.claims',$1,false)",[JSON.stringify(n?{sub:id(n)}:{})]);
@@ -114,6 +114,94 @@ test('apply never duplicates shared flights/lodging/expenses/visits; transaction
  for(const pid of [B,A,B,A]) await as(1,()=>write('apply',{planId:pid}));
  for(const table of ['flight_segments','lodging_stays','trip_expenses']) assert.equal((await q(`select * from ${table}`)).length,1);
 });
+test('R13 shared projection excludes published inactive plans for existing and later spectators',async()=>{
+ await as(1,async()=>{
+  for(const item of await q('select * from app_pretrip_items($1)',[trip])) await q("select app_publish_trip_item($1,'itinerary',$2,true)",[trip,item.id]);
+  await write('apply',{planId:B});
+ });
+ await q("insert into trip_itinerary(id,trip_id,day,location,item_type,phase1_shared) values($1,$2,1,'合成共用活動','activity',true)",[id(989),trip]);
+ await q('update trip_itinerary set plan_id=null where id=$1',[id(989)]);
+ await db.query('insert into group_members(group_id,member_id) values($1,$2)',[id(70),id(15)]);
+ try {
+  const expected=(await q('select id from trip_itinerary where trip_id=$1 and (plan_id is null or plan_id=$2)',[trip,B])).map(i=>i.id);
+  for(const actor of [4,5]) await as(actor,async()=>{
+   const shared=(await q('select app_trip_shared_content($1) r',[trip]))[0].r;
+   assert.deepEqual(shared.itinerary.map(i=>i.id).sort(),expected.sort());
+  });
+ } finally {
+  await q('delete from trip_itinerary where id=$1',[id(989)]);
+  await db.query('delete from group_members where group_id=$1 and member_id=$2',[id(70),id(15)]);
+  await as(1,()=>write('apply',{planId:A}));
+ }
+});
+test('R13 draft RPC returns activities only, never holder-only ticket data',async()=>{
+ const ticket=id(990);
+ await q("insert into trip_itinerary(id,trip_id,day,location,item_type,note) values($1,$2,1,'合成票券','ticket','合成持有人秘密')",[ticket,trip]);
+ try {
+  for(const actor of [1,2]) await as(actor,async()=>{
+   const items=await q('select * from app_pretrip_items($1)',[trip]);
+   assert.ok(items.length>0);
+   assert.ok(items.every(i=>i.item_type==='activity'));
+   assert.ok(!items.some(i=>i.id===ticket));
+   assert.deepEqual(await q('select * from trip_itinerary where id=$1',[ticket]),[]);
+  });
+ } finally {await q('delete from trip_itinerary where id=$1',[ticket]);}
+});
+test('R13 old insert/delete placement cannot cascade a new candidate; legacy deletion still works',async()=>{
+ const cid=guardCandidate=(await as(1,()=>write('candidate',{category:'attraction',title:'合成舊客戶端候選',privateNote:'合成私註',intent:'must'}))).id;
+ await as(1,async()=>{
+  for(const name of ['合成一','合成二']) {const list=await write('create_list',{name});await write('list_add',{candidateId:cid,listId:list.id});}
+  await write('vote',{candidateId:cid,preference:3});
+ });
+ await as(2,()=>write('vote',{candidateId:cid,preference:2}));
+ const tables=['trip_bucket_list','candidate_votes','candidate_private_notes','candidate_list_items'];
+ const saved=await Promise.all(tables.map(t=>q(`select * from ${t} where ${t==='trip_bucket_list'?'id':'candidate_id'}=$1`,[cid])));
+ await as(1,async()=>{
+  await assert.rejects(db.exec(`begin; insert into trip_itinerary(trip_id,day,location,item_type) values('${trip}',1,'合成舊式搬移','activity'); delete from trip_bucket_list where id='${cid}'; commit;`),/CANDIDATE_DELETE_FORBIDDEN/);
+  await db.exec('rollback');
+  const orphan=(await q("insert into trip_itinerary(trip_id,day,location,item_type) values($1,1,'合成分開請求','activity') returning id",[trip]))[0].id;
+  await assert.rejects(q('delete from trip_bucket_list where id=$1',[cid]),/CANDIDATE_DELETE_FORBIDDEN/);
+  assert.equal((await q('delete from trip_itinerary where id=$1 returning id',[orphan])).length,1,'legacy client can compensate its first insert');
+ });
+ assert.deepEqual(await Promise.all(tables.map(t=>q(`select * from ${t} where ${t==='trip_bucket_list'?'id':'candidate_id'}=$1`,[cid]))),saved);
+ assert.deepEqual(await q("select id from trip_itinerary where location='合成舊式搬移'"),[]);
+ await db.exec(`insert into trips(id,name,group_id,legacy_eligible,legacy_group_edit) values('${id(82)}','合成可編舊旅程','${id(70)}',true,true);insert into legacy_trip_access(trip_id,member_id) values('${id(82)}','${id(11)}');`);
+ await as(1,async()=>{
+  const old=(await q("insert into trip_bucket_list(trip_id,category,title) values($1,'attraction','合成舊候選') returning id",[id(82)]))[0].id;
+  assert.equal((await q('delete from trip_bucket_list where id=$1 returning id',[old])).length,1);
+ });
+});
+test('R13 flag-off RPC placement without a plan parameter preserves candidate, lists, votes and private note on return',async()=>{
+ const saved=await Promise.all(['candidate_votes','candidate_private_notes','candidate_list_items'].map(t=>q(`select * from ${t} where candidate_id=$1`,[candidate])));
+ await as(1,async()=>{
+  const placed=await write('place',{candidateId:candidate,day:1,time:'09:30'});
+  const row=(await q('select * from trip_itinerary where id=$1',[placed.id]))[0];
+  assert.equal(row.candidate_id,candidate);assert.equal(row.plan_id,A);assert.equal(row.start_time,'09:30:00');
+  await write('unplace',{itemId:placed.id});
+ });
+ assert.deepEqual(await Promise.all(['candidate_votes','candidate_private_notes','candidate_list_items'].map(t=>q(`select * from ${t} where candidate_id=$1`,[candidate]))),saved);
+ assert.equal((await q('select intent from trip_bucket_list where id=$1',[candidate]))[0].intent,'must');
+});
+test('R13 first flag-off placement creates a formal plan atomically and rejects stale CAS',async()=>{
+ const fresh=id(83);
+ await as(1,()=>q("insert into trips(id,name,group_id,start_date,end_date) values($1,'合成新旅程',$2,'2027-01-16','2027-01-20')",[fresh,id(70)]));
+ await as(1,async()=>{
+  const cid=(await q("insert into trip_bucket_list(trip_id,category,title,note) values($1,'attraction','合成首次安排','合成共用筆記') returning id",[fresh]))[0].id;
+  const v=(await q('select version from trips where id=$1',[fresh]))[0].version;
+  const args=[fresh,'place',JSON.stringify({candidateId:cid,day:1,time:'09:00'}),v];
+  await assert.rejects(q('select app_pretrip_write($1,$2,$3,$4)',[fresh,'place',JSON.stringify({candidateId:cid,day:99}),v]),/DAY_OUT_OF_RANGE/);
+  assert.equal((await q('select * from trip_plans where trip_id=$1',[fresh])).length,0);
+  assert.equal((await q('select active_plan_id from trips where id=$1',[fresh]))[0].active_plan_id,null);
+  const result=(await q('select app_pretrip_write($1,$2,$3,$4) r',args))[0].r;
+  const row=(await q('select * from trip_itinerary where id=$1',[result.id]))[0];
+  assert.equal(row.candidate_id,cid);assert.equal(row.note,'合成共用筆記');
+  assert.equal(row.plan_id,(await q('select active_plan_id from trips where id=$1',[fresh]))[0].active_plan_id);
+  await assert.rejects(q('select app_pretrip_write($1,$2,$3,$4)',args),e=>e.code==='40001');
+  assert.equal((await q('select * from trip_plans where trip_id=$1',[fresh])).length,1);
+  assert.equal((await q('select * from trip_itinerary where trip_id=$1',[fresh])).length,1);
+  assert.equal((await q('select * from trip_bucket_list where id=$1',[cid])).length,1);
+ });
+});
 test('cross-trip keys rejected, legacy categories stay fenced, closed lifecycle and revoked member deny',async()=>{
  await db.exec(`insert into trips(id,name,group_id,legacy_eligible,legacy_group_edit) values('${id(81)}','合成歷史旅程','${id(70)}',true,true);insert into legacy_trip_access(trip_id,member_id) values('${id(81)}','${id(11)}');`);
  await as(1,async()=>{
@@ -146,4 +234,10 @@ test('anon denied; rollback disables writes without losing snapshots or merging 
  await db.exec(await readFile(new URL('../../supabase/phase2/20261226000400_pretrip.rollback.sql',import.meta.url),'utf8'));
  await as(1,()=>assert.rejects(write('apply',{planId:B}),e=>e.code==='42501'));
  assert.deepEqual(await q('select * from trip_plan_snapshots'),before);
+ const expected=(await q('select id from trip_itinerary where trip_id=$1 and (plan_id is null or plan_id=(select active_plan_id from trips where id=$1)) and phase1_shared',[trip])).map(i=>i.id);
+ await as(4,async()=>{
+  const shared=(await q('select app_trip_shared_content($1) r',[trip]))[0].r;
+  assert.deepEqual(shared.itinerary.map(i=>i.id).sort(),expected.sort());
+ });
+ await as(1,()=>assert.rejects(q('delete from trip_bucket_list where id=$1',[guardCandidate]),/CANDIDATE_DELETE_FORBIDDEN/));
 });

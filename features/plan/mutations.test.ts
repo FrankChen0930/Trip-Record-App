@@ -133,3 +133,34 @@ test('B02 returning a linked placement deletes only that relation and rejects pe
   denied=true;
   await assert.rejects(options.mutationFn(item),/權限/);
 });
+
+
+test('R13 flag-off new-trip placement uses the preserving RPC, propagates denial and never deletes the candidate', async () => {
+  let denied = false;
+  const calls: unknown[][] = [];
+  const hooks = loadModule('./hooks/usePlanMutations.ts', {
+    '@tanstack/react-query': { useQueryClient: () => ({}), useMutation: (options: unknown) => options },
+    '../api': { planApi: {
+      insertItinerary: () => assert.fail('new trips must use the atomic RPC'),
+      removeBucket: () => assert.fail('candidate and dependent data must survive'),
+      placeCandidate: async (...args: unknown[]) => { calls.push(args); return { data: denied ? null : { id: 'demo-placement' }, error: denied ? { message: '合成拒絕' } : null }; },
+    } }, '@/lib/mutationResult': { requireMutationRows },
+  });
+  const options = hooks.useAssignBucket('demo-trip' as never, '步行' as never, { legacy_eligible: false, version: 7 } as never) as { mutationFn: (vars: unknown) => Promise<unknown> };
+  const vars = { bucketItem: { id: 'demo-candidate' }, day: 1, time: '09:30' };
+  await options.mutationFn(vars);
+  assert.deepEqual(calls, [['demo-trip', 'demo-candidate', 1, '09:30', 7]]);
+  denied = true;
+  await assert.rejects(options.mutationFn(vars), /合成拒絕/);
+});
+
+
+test('R13 placement API calls the versioned RPC without a destructive fallback', async () => {
+  const calls: unknown[][] = [];
+  const { planApi } = loadModule('./api.ts', { '@/lib/supabase/client': { supabase: {
+    from: () => assert.fail('placement must not insert then delete'),
+    rpc: async (...args: unknown[]) => { calls.push(args); return { data: { id: 'demo-placement' }, error: null }; },
+  } } }) as unknown as { planApi: { placeCandidate: (...args: unknown[]) => Promise<unknown> } };
+  await planApi.placeCandidate('demo-trip', 'demo-candidate', 1, '09:30', 7);
+  assert.deepEqual(calls, [['app_pretrip_write', { p_trip: 'demo-trip', p_action: 'place', p_data: { candidateId: 'demo-candidate', day: 1, time: '09:30' }, p_expected_version: 7 }]]);
+});

@@ -278,7 +278,7 @@ export default function PlanPage() {
   const bucketList = useMemo(() => planData?.bucketList ?? [], [planData]);
   // p10：新卡預設帶旅程主要交通工具
   const defaultTransport = tripInfo?.default_transport ?? '機車';
-  const assignBucket = useAssignBucket(tripId, defaultTransport);
+  const assignBucket = useAssignBucket(tripId, defaultTransport, tripInfo);
   const insertItinerary = useInsertItinerary(tripId, defaultTransport);
   const removeItinerary = useRemoveItinerary(tripId);
   const addBucket = useAddBucket(tripId);

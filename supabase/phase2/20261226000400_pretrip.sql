@@ -89,6 +89,17 @@ create function app_pretrip.relation_guard() returns trigger language plpgsql se
  return new;
 end $$;
 create trigger pretrip_relation before insert or update on public.trip_itinerary for each row execute function app_pretrip.relation_guard();
+-- A stale/flag-off client may insert an unlinked activity then DELETE its candidate.
+-- Refuse that destructive second step for new trips, independent of UI flags.
+-- SECURITY INVOKER retains the caller identity; legacy trips keep their old flow.
+create function app_pretrip.candidate_delete_guard() returns trigger language plpgsql security invoker set search_path='' as $$ begin
+ if current_user='authenticated' and exists(select 1 from public.trips where id=old.trip_id and not legacy_eligible) then
+  raise exception 'CANDIDATE_DELETE_FORBIDDEN' using errcode='42501';
+ end if;
+ return old;
+end $$;
+revoke all on function app_pretrip.candidate_delete_guard() from public,anon,authenticated;
+create trigger pretrip_candidate_delete before delete on public.trip_bucket_list for each row execute function app_pretrip.candidate_delete_guard();
 -- All mutations serialize on the same trip row, including lifecycle/CAS switches.
 create function public.app_pretrip_write(p_trip uuid,p_action text,p_data jsonb,p_expected_version integer) returns jsonb
 language plpgsql security definer set search_path='' as $$
@@ -121,11 +132,19 @@ begin
    update public.trip_itinerary set plan_id=result where trip_id=p_trip and item_type='activity' and plan_id is null;
    update public.trips set active_plan_id=result where id=p_trip;
   end if;
- elsif p_action='place' and cid is not null and pid is not null then
+ elsif p_action='place' and cid is not null then
+  -- Flag-off clients target the current formal plan. First placement creates it
+  -- and adopts unplanned activities atomically, under this same lock and CAS.
+  pid:=coalesce(pid,t.active_plan_id);
+  if pid is null then
+   insert into public.trip_plans(trip_id,name) values(p_trip,'正式方案') returning id into pid;
+   update public.trip_itinerary set plan_id=pid where trip_id=p_trip and item_type='activity' and plan_id is null;
+   update public.trips set active_plan_id=pid where id=p_trip;
+  end if;
   select * into c from public.trip_bucket_list where id=cid and trip_id=p_trip;
   if (p_data->>'day')::integer<0 or (p_data->>'day')::integer>coalesce(t.end_date-t.start_date+1,1) then raise exception 'DAY_OUT_OF_RANGE'; end if;
-  insert into public.trip_itinerary(trip_id,plan_id,candidate_id,day,start_time,location,item_type,transport_type,map_url,lat,lng,place_id)
-  values(p_trip,pid,cid,(p_data->>'day')::integer,nullif(p_data->>'time','')::time,c.title,'activity',t.default_transport,c.link,c.lat,c.lng,c.place_id) returning id into result;
+  insert into public.trip_itinerary(trip_id,plan_id,candidate_id,day,start_time,location,item_type,transport_type,note,map_url,lat,lng,place_id)
+  values(p_trip,pid,cid,(p_data->>'day')::integer,nullif(p_data->>'time','')::time,c.title,'activity',t.default_transport,c.note,c.link,c.lat,c.lng,c.place_id) returning id into result;
  elsif p_action='unplace' then
   delete from public.trip_itinerary where trip_id=p_trip and id=(p_data->>'itemId')::uuid and candidate_id is not null returning id into result;
   if result is null then raise exception 'PLACEMENT_NOT_FOUND'; end if;
@@ -199,7 +218,7 @@ create policy pretrip_formal_select on public.trip_itinerary as restrictive for 
  using(plan_id is null or exists(select 1 from public.trips t where t.id=trip_id and t.active_plan_id=plan_id));
 create function public.app_pretrip_items(p_trip uuid) returns setof public.trip_itinerary
 language sql stable security definer set search_path='' as $$
- select i.* from public.trip_itinerary i where i.trip_id=p_trip and app_pretrip.enabled(p_trip)
+ select i.* from public.trip_itinerary i where i.trip_id=p_trip and i.item_type='activity' and app_pretrip.enabled(p_trip)
 $$;
 revoke all on function public.app_pretrip_items(uuid) from public,anon;
 grant execute on function public.app_pretrip_items(uuid) to authenticated;

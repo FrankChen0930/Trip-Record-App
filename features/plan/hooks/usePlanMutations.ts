@@ -11,13 +11,17 @@ const refreshPlan = (client: QueryClient, tripId: string | undefined) => Promise
   ['plan','pretrip','trip','itinerary'].map(key => client.invalidateQueries({queryKey:[key,tripId]})),
 );
 
-// 拖曳備選項目到時間格：樂觀地把它移進行程、移出備選池，再寫入 DB。
+// 拖曳備選項目到時間格：新旅程保留候選及附屬資料，舊旅程沿用搬移流程。
 // defaultTransport：旅程主要交通工具（p10，trips.default_transport）
-export function useAssignBucket(tripId: string | undefined, defaultTransport = '機車') {
+export function useAssignBucket(tripId: string | undefined, defaultTransport = '機車', trip?: { legacy_eligible?: boolean; version?: number } | null) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (vars: { bucketItem: BucketItem; day: number; time: string }) => {
       const operation = captureSessionOperation();
+      if (trip?.legacy_eligible === false) {
+        requireMutationRows(await operation.run(() => planApi.placeCandidate(tripId, vars.bucketItem.id, vars.day, vars.time, trip.version)));
+        return;
+      }
       const { data: inserted, error: insErr } = await operation.run(() => planApi.insertItinerary({
         trip_id: tripId, day: vars.day, start_time: vars.time, location: vars.bucketItem.title,
         transport_type: defaultTransport, item_type: 'activity',
@@ -50,6 +54,7 @@ export function useAssignBucket(tripId: string | undefined, defaultTransport = '
         if (!old) return old;
         const tempItem: ItineraryItem = {
           id: `temp-${Date.now()}`, trip_id: tripId as string, day: vars.day, start_time: vars.time,
+          candidate_id: trip?.legacy_eligible === false ? vars.bucketItem.id : undefined,
           end_time: null, location: vars.bucketItem.title, transport_type: defaultTransport, item_type: 'activity',
           note: vars.bucketItem.note ?? null, map_url: vars.bucketItem.link ?? null,
           lat: vars.bucketItem.lat ?? null, lng: vars.bucketItem.lng ?? null,
@@ -58,7 +63,7 @@ export function useAssignBucket(tripId: string | undefined, defaultTransport = '
         return {
           ...old,
           itinerary: [...old.itinerary, tempItem],
-          bucketList: old.bucketList.filter((b) => b.id !== vars.bucketItem.id),
+          bucketList: trip?.legacy_eligible === false ? old.bucketList : old.bucketList.filter((b) => b.id !== vars.bucketItem.id),
         };
       });
       return { previous };

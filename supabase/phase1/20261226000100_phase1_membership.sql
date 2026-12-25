@@ -298,9 +298,11 @@ language sql stable security definer set search_path='' as $$
  -- Cover access requires the separate media signing integration. Do not leak legacy public URLs.
  select t.id,t.name,null::text,t.start_date,t.end_date from public.trips t where public.app_can_read_trip(t.id)
 $$;
+-- JSON field access keeps Phase 1 installable before the additive Phase 2 columns exist.
+-- Once plans exist, explicit publication never exposes an inactive draft.
 create or replace function public.app_trip_shared_content(p_trip uuid) returns jsonb language sql stable security definer set search_path='' as $$
  select case when public.app_can_read_trip(t.id) and (public.app_trip_role(t.id) in ('organizer','participant') or t.visibility='group_shared') then jsonb_build_object(
- 'itinerary',coalesce((select jsonb_agg(jsonb_build_object('id',i.id,'day',i.day,'startTime',i.start_time,'endTime',i.end_time,'location',i.location,'lat',i.lat,'lng',i.lng)) from public.trip_itinerary i where i.trip_id=t.id and i.phase1_shared and i.item_type='activity'),'[]'),
+ 'itinerary',coalesce((select jsonb_agg(jsonb_build_object('id',i.id,'day',i.day,'startTime',i.start_time,'endTime',i.end_time,'location',i.location,'lat',i.lat,'lng',i.lng)) from public.trip_itinerary i where i.trip_id=t.id and i.phase1_shared and i.item_type='activity' and ((to_jsonb(i)->>'plan_id') is null or to_jsonb(i)->>'plan_id'=to_jsonb(t)->>'active_plan_id')),'[]'),
  'places',coalesce((select jsonb_agg(jsonb_build_object('id',b.id,'title',b.title,'lat',b.lat,'lng',b.lng)) from public.trip_bucket_list b where b.trip_id=t.id and b.phase1_shared and b.category='attraction'),'[]'),
  'album',coalesce((select jsonb_agg(jsonb_build_object('id',p.id,'day',p.day)) from public.trip_photos p where p.trip_id=t.id and p.phase1_shared),'[]'))
  else null end from public.trips t where t.id=p_trip and public.app_can_read_trip(t.id)

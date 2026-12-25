@@ -76,3 +76,37 @@ for (const table of ['trip_itinerary', 'trip_accommodations', 'trip_bucket_list'
     await expect(page.getByRole('alert', { name: '載入錯誤' })).toHaveCount(0);
   });
 }
+
+
+test.describe('R13 flag-off placement on a new trip', () => {
+  test.use({ phase1: true, member: 21 });
+  test('preserves candidate identity, lists, votes and private note after drag and reload', async ({ page, mock }) => {
+    await page.setViewportSize({ width: 1365, height: 900 });
+    const trip = mock.tables.trips.find(t => t.id === id(41))!;
+    // Flag-off access uses group membership; this synthetic organizer belongs to Alpha.
+    Object.assign(trip, { group_id: id(10), legacy_eligible: false, lifecycle: 'planning', active_plan_id: null });
+    const candidate = mock.tables.trip_bucket_list.find(c => c.id === id(90))!;
+    candidate.intent = 'must';
+    mock.tables.candidate_lists.push({ id: id(980), trip_id: trip.id, name: '合成清單甲' }, { id: id(981), trip_id: trip.id, name: '合成清單乙' });
+    mock.tables.candidate_list_items.push(...[980, 981].map(n => ({ trip_id: trip.id, candidate_id: candidate.id, list_id: id(n) })));
+    mock.tables.candidate_votes.push({ trip_id: trip.id, candidate_id: candidate.id, member_id: id(21), preference: 3 }, { trip_id: trip.id, candidate_id: candidate.id, member_id: id(22), preference: 2 });
+    mock.tables.candidate_private_notes.push({ trip_id: trip.id, candidate_id: candidate.id, member_id: id(21), note: '合成私註' });
+    const tables = ['trip_bucket_list', 'candidate_list_items', 'candidate_votes', 'candidate_private_notes'];
+    const saved = tables.map(t => structuredClone(mock.tables[t]));
+    await page.goto(`/trip/${trip.id}/plan`);
+    await expect(page.getByRole('region', { name: '候選與方案' })).toHaveCount(0);
+    const source = page.getByRole('button').filter({ hasText: 'Synthetic palace' }).filter({ has: page.getByRole('heading', { name: /Synthetic palace/ }) });
+    await expect(source).toBeVisible();
+    await drag(page, source, page.locator('div.h-28.group').nth(1));
+    await expect(page.getByText('行程已建立', { exact: true })).toBeVisible();
+    const placement = mock.tables.trip_itinerary.find(i => i.candidate_id === candidate.id)!;
+    expect(placement).toMatchObject({ plan_id: trip.active_plan_id, day: 1, start_time: '07:30', location: candidate.title });
+    expect(placement.plan_id).toBeTruthy();
+    expect(mock.writes.filter(w => w.table === 'app_pretrip_write')).toHaveLength(1);
+    expect(mock.writes.filter(w => w.table === 'trip_bucket_list' && w.method === 'DELETE')).toEqual([]);
+    expect(tables.map(t => mock.tables[t])).toEqual(saved);
+    await page.reload();
+    await expect(page.getByRole('heading', { name: /Synthetic palace/ })).toHaveCount(2);
+    expect(tables.map(t => mock.tables[t])).toEqual(saved);
+  });
+});

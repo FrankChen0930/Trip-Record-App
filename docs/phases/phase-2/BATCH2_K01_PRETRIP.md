@@ -1,8 +1,10 @@
 # Phase 2 Batch 2：K01 行前候選、投票與方案
 
-日期：2026-12-25。分支 `feat/korea-upgrade-phase-1`，基準 `5477586`；單一 Codex writer，依本批使用者指示實作，所有變更未提交。
+原批次紀錄日期：2026-12-25。分支 `feat/korea-upgrade-phase-1`，基準 `5477586`；單一 Codex writer，依本批使用者指示實作，所有變更未提交。
 
-狀態：**LOCALLY TESTED**；本機驗證結果見下表。真本機 Supabase／PostgREST／caller JWT 驗收 **PENDING Docker**，不宣稱 K01 已完成真服務驗收。
+R13 最新狀態：SQL／unit／scripts 已通過；定向 e2e 38 passed／3 failed／2 既有 skipped。3 個新增案例的合成群組資格已修正，重跑待使用者核准（原指示僅跑一次），詳見末節。
+
+原批次狀態：**LOCALLY TESTED**；本機驗證結果見下表。真本機 Supabase／PostgREST／caller JWT 驗收 **PENDING Docker**，不宣稱 K01 已完成真服務驗收。
 
 ## 範圍與規格決策
 
@@ -34,7 +36,7 @@
 | 測試與工具 | `features/plan/pretrip.test.ts`、`mutations.test.ts`；`features/journal/r11.test.ts`；`tests/db/pretrip.test.mjs`；`tests/e2e/pretrip.spec.ts`、`mock.ts`、`phase1-rpc.ts`；`scripts/dev/e2e-servers.mjs`；`scripts/staging/generate-layers.mjs`、`staging.test.ts` |
 | 文件 | 本報告、`docs/phases/PROGRESS.md`、`docs/KNOWN_ISSUES.md` |
 
-## 驗收與實際命令
+## 原批次驗收與實際命令
 
 只使用合成資料、example.test 與虛構成員。測試過程不載入真實環境檔、不使用正式 API。
 
@@ -67,8 +69,53 @@
 
 先關閉既有旗標並停止本批 UI 寫入。SQL rollback 撤銷 `app_pretrip_write` authenticated EXECUTE，恢復 attraction 類別 fence，保留方案／快照／私註／關聯與正式過濾函式，避免草稿混入正式資料或丟失隱私欄位。這是保留資料的安全鎖定，不是完整刪除 schema。任何正式套用／rollback 仍需另行授權；本批只在合成 PGlite 驗證。
 
-## Completion Report
+## 原批次 Completion Report
 
 候選／多清單、五級投票、獨立方案、正式指標 CAS 與快照及既有規劃頁整合為 **LOCALLY TESTED**。完整 e2e 的 K01 390／1365 流程通過，最終手機觸控／桌面拖曳版本各連跑兩次也通過。所有指定命令 exit 0；既有平台 skip 與圖片 warnings 保留，測試沒有刪除或改弱。
 
 真本機 Supabase／PostgREST／caller JWT 與真兩帳號持久性仍 pending Docker，整體 K01 integration 未完成。已同步 Progress／Known issues；本報告記錄本批規格決策，不額外擴大到 Batch 3／4。沒有 commit／push／merge／tag／deploy，沒有正式服務連線或 migration 套用。
+
+
+## R13 修正紀錄（2026-12-25；基準 dbb82c2）
+
+本次以 R13 獨立審查的三項發現為範圍，單一 writer，先新增回歸測試再修正。以下結果是本次重新執行的證據；上方原批次數字保留為歷史，不代表本次重跑完整 e2e。
+
+| R13 發現 | 修正及規格依據 | 回歸證據 |
+|---|---|---|
+| P1：已發布的 A 在切換正式方案 B 後仍由 SECURITY DEFINER 分享 RPC 外流 | §1.2、§2.1、§6.5／C05：Phase 1 分享 RPC 額外限制 `plan_id IS NULL OR plan_id = active_plan_id`。透過 JSON 欄位取值兼容 Phase 2 尚未新增欄位的安裝順序；欄位存在後同樣嚴格過濾。Phase 2 rollback 不覆寫此函式。 | 發布 A、B，套用 B；既有及後加入旁觀者皆只見 B 與無方案共用活動；rollback 後仍不混入草稿。 |
+| P1：flag-off／舊 client 先插行程再刪候選，使選票、私註、清單關聯 cascade 遺失 | §3.2–3.3／B02–B03、§6.5：新旅程直接 candidate DELETE 由 SECURITY INVOKER trigger 拒絕（42501），不依賴 UI 旗標；legacy 保留原行為。flag-off 的新旅程使用同一 version CAS 非破壞 `place` RPC；省略方案時鎖定並使用當前正式方案，尚無方案則在同一交易建立「正式方案」及接收既有活動。保留共用 note；私人備註仍不複製。 | 先插後刪的同交易及分開請求皆拒絕刪候選，分開請求可補償刪除新活動；多清單、多人選票、私註、原 ID／意向保留。放置及退回保留全部附屬資料，首次放置失敗回復方案及指標；stale CAS 拒絕。unit 驗證 RPC 路由、拒絕傳遞、不執行 candidate DELETE。新增 flag-off 瀏覽器拖曳／reload 案例。 |
+| P2：草稿 RPC 讀取 ticket 完整內容 | §1.2 私人票券、§2.1／A07：`app_pretrip_items` 限定 `item_type='activity'`，票券繼續走持有人授權介面。 | 合成 activity／ticket 共存，主辦人及同行者的草稿 RPC 皆只回傳 activity，直接查詢無授權 ticket 也不可見。 |
+
+RED 證據：修正前 `node --experimental-strip-types --test features/plan/mutations.test.ts` 為 7 passed／1 failed；`node --test tests/db/pretrip.test.mjs` 為 8 passed／5 failed，重現分享、ticket、cascade、缺少省略方案的安排入口及 rollback 分享隔離。原有測試及斷言保留；測試沒有新增 skip。新增 rollback 斷言曾使用旁觀者直接查表作期望值，已改為由測試管理角色取得正式且已發布項目，避免把本就受限的旁觀查表結果誤作分享投影。
+
+本次變更：`supabase/phase1/20261226000100_phase1_membership.sql`、`supabase/phase2/20261226000400_pretrip.sql`／`.rollback.sql`、`features/plan/api.ts`、`features/plan/hooks/usePlanMutations.ts`、`app/trip/[id]/plan/page.tsx`、`features/plan/mutations.test.ts`、`tests/db/pretrip.test.mjs`、`tests/e2e/plan.spec.ts`／`phase1-rpc.ts`、本文件與重新生成的 layer manifests。policy fingerprints 亦離線重算，本次未改 policies，內容不變。
+
+### 本次檢查
+
+所有測試依序執行；e2e 沒有與 typecheck、ESLint、DB 或 scripts 並行。啟動前指定 `ps` 檢查為 0 個其他 Playwright run；D: 約 75 GiB 可用，記憶體 available 約 10 GiB。
+
+| 命令 | 實際結果 |
+|---|---|
+| `node scripts/staging/generate-layers.mjs .` | exit 0；重新生成四份 manifests，sourceHead 為 dbb82c2，sourceDirty=true |
+| `node scripts/local/generate-policies.mjs` | exit 0；B／C fingerprints 重算，內容不變 |
+| `npm run typecheck` | 初次 exit 2，Trip 可為 null 的 hook 型別已修正；修正後及最終 fixture 修改後皆 exit 0 |
+| `npx eslint .` | exit 0；0 errors／5 個既有圖片 warnings |
+| `npm test` | exit 0；714 passed／0 failed／0 skipped |
+| `npm run test:db` | exit 0；163 passed／0 failed／0 skipped；PGlite |
+| `npm run test:scripts` | exit 0；150 passed／0 failed／0 skipped |
+| `TRIP_E2E_PROJECTS=desktop-chromium,mobile-pixel,mobile-iphone,phase1-management LD_LIBRARY_PATH=/home/frank/.local/share/trip-record-pwlibs/root/usr/lib/x86_64-linux-gnu npx playwright test tests/e2e/plan.spec.ts tests/e2e/plan-locate.spec.ts tests/e2e/pretrip.spec.ts tests/e2e/phase1-management.spec.ts` | exit 1；43 cases，38 passed／3 failed／2 既有 skipped，3.3 分鐘；單一 worker、僅兩個隔離 servers |
+| `npm run test:e2e:clean` | exit 0；e2e 失敗使原 `&&` cleanup 未執行，故另行執行清理；成功移除 artifacts／隔離快照 |
+| `npx eslint tests/e2e/plan.spec.ts` | 最終 fixture 修正後 exit 0；0 errors／0 warnings |
+| `git diff --check` | exit 0 |
+
+3 個 e2e 失敗都在新增 R13 測試進入規劃頁之前：fixture 使用 Alpha 成員，卻把新旅程掛在 Beta 群組，flag-off 的既有 group access gate 因此正確拒絕。已把此合成旅程改掛 Alpha，不變更產品授權、不移除或放寬任何斷言。既有 plan／plan-locate／phase1-management／pretrip 案例皆通過；新增測試的拖曳／reload 尚未完成實測。已提出僅重跑這 3 個案例的核准問題；未取得同意前遵守「e2e 只跑一次」，不再次執行。不能宣稱 R13 瀏覽器回歸已通過。
+
+原批次既有的兩個 mobile mouse-drag skips 未修改；本次未新增 skip。phase1-management 產生的非本次截圖已還原至 HEAD，未保留於 diff。
+
+### 風險與 rollback
+
+新旅程直接刪候選會明確拒絕，包含舊版 client 的刪除按鈕；非破壞候選刪除／回收桶不在這次範圍。舊 client 若以分開請求先插入行程，刪候選時會失敗，候選及附屬資料仍保留；既有 client 會補償刪除剛新增的行程。新 client 全部使用交易 RPC，沒有這個中間狀態。未知旅程版本／過期版本交由 RPC 拒絕，不退回破壞性流程。
+
+Phase 2 rollback 保留 candidate delete guard、activity-only 草稿讀取、正式方案 RLS 與分享 RPC 的正式方案條件，只撤銷新寫入入口；flag-off 放置在 rollback 後會安全失敗。未連線正式 Supabase／R2／Google／Vercel，未讀取真實環境檔或私人資料，未執行 migration／部署／commit／push／merge／tag。
+
+Docker socket 權限仍由 owner 處理；未使用 sudo、未改群組／socket／daemon。`test:db` 僅為 PGlite，真 Supabase／PostgREST／caller JWT／多連線競爭驗證未執行；Playwright 使用隔離快照及合成 mock，不能替代真服務驗收。

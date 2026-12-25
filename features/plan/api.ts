@@ -18,6 +18,9 @@ export const planApi = {
   listBucket: (tripId: string) =>
     supabase.from('trip_bucket_list').select('*').eq('trip_id', tripId).order('created_at', { ascending: false }),
 
+  placeCandidate: (tripId: string | undefined, candidateId: string, day: number, time: string, version: number | undefined) =>
+    supabase.rpc('app_pretrip_write', { p_trip: tripId, p_action: 'place', p_data: { candidateId, day, time }, p_expected_version: version }),
+
   insertItinerary: (row: Record<string, unknown>) =>
     supabase.from('trip_itinerary').insert([row]).select('id').single(),
   updateItinerary: (id: string, data: Record<string, unknown>) =>

@@ -1,4 +1,5 @@
 -- Safety rollback: preserve independent plans/snapshots/relations; lock new RPC.
+-- Keep candidate delete guard, activity-only draft reads and active-plan shared projection.
 -- Never flatten draft rows into the formal itinerary or discard private data.
 begin;
 revoke execute on function public.app_pretrip_write(uuid,text,jsonb,integer) from authenticated;

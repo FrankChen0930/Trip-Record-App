@@ -45,7 +45,7 @@ export function phase1Rpc(tables: Record<string, Row[]>, current: () => Row | un
       let data: unknown = null;
       const me = current();
       if (name === 'app_formal_itinerary') data = tables.trip_itinerary.filter(i=>i.trip_id===args.p_trip && (!i.plan_id || i.plan_id===tables.trips.find(t=>t.id===args.p_trip)?.active_plan_id));
-      else if (name === 'app_pretrip_items') data = tables.trip_itinerary.filter(i=>i.trip_id===args.p_trip);
+      else if (name === 'app_pretrip_items') data = tables.trip_itinerary.filter(i=>i.trip_id===args.p_trip&&i.item_type==='activity');
       else if (name === 'app_formal_itineraries') data = tables.trip_itinerary.filter(i=>(args.p_trips as string[]).includes(String(i.trip_id)) && (!i.plan_id || i.plan_id===tables.trips.find(t=>t.id===i.trip_id)?.active_plan_id));
       else if (name === 'app_pretrip_voters') data = tables.trip_participants.filter(p=>p.trip_id===args.p_trip).flatMap(p=>{const m=tables.trip_members.find(m=>m.id===p.member_id);return m?.user_id&&m.status==='active'?[{member_id:m.id,nickname:m.nickname}]:[];});
       else if (name === 'app_pretrip_write') {
@@ -65,7 +65,9 @@ export function phase1Rpc(tables: Record<string, Row[]>, current: () => Row | un
           if(!trip.active_plan_id){trip.active_plan_id=result;tables.trip_itinerary.filter(i=>i.trip_id===trip.id&&i.item_type==='activity').forEach(i=>i.plan_id=result);}
         } else if(action==='place') {
           const c=tables.trip_bucket_list.find(c=>c.id===payload.candidateId)!;result=next();
-          tables.trip_itinerary.push({id:result,trip_id:trip.id,plan_id:payload.planId,candidate_id:c.id,day:payload.day,start_time:null,location:c.title,item_type:'activity'});
+          let planId=payload.planId??trip.active_plan_id;
+          if(!planId){planId=next();tables.trip_plans.push({id:planId,trip_id:trip.id,name:'正式方案'});trip.active_plan_id=planId;tables.trip_itinerary.filter(i=>i.trip_id===trip.id&&i.item_type==='activity'&&!i.plan_id).forEach(i=>i.plan_id=planId);}
+          tables.trip_itinerary.push({id:result,trip_id:trip.id,plan_id:planId,candidate_id:c.id,day:payload.day,start_time:payload.time??null,location:c.title,item_type:'activity',note:c.note,map_url:c.link,lat:c.lat,lng:c.lng,place_id:c.place_id,transport_type:trip.default_transport});
         } else if(action==='unplace') tables.trip_itinerary=tables.trip_itinerary.filter(i=>i.id!==payload.itemId);
         else if(action==='apply') {
           if(trip.organizer_member_id!==me!.id) return error('ORGANIZER_REQUIRED');
