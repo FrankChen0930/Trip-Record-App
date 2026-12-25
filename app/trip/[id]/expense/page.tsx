@@ -59,7 +59,8 @@ export default function TripExpensePage() {
   const [customLabel, setCustomLabel] = useState('');
   const [kindFilter, setKindFilter] = useState('all');
   const baseCurrency = MULTI_CURRENCY ? (tripInfo?.base_currency ?? 'TWD') : 'TWD';
-  const memberKey = (m: { id: string; nickname: string }) => MULTI_CURRENCY ? m.id : m.nickname;
+  const stableMemberIds = membershipEnabled || MULTI_CURRENCY;
+  const memberKey = (m: { id: string; nickname: string }) => stableMemberIds ? m.id : m.nickname;
   const memberName = (key: string) => members.find(m => m.id === key)?.nickname ?? key;
   const resolveKey = (key: string) => members.find(m => m.id === key)?.id ?? (members.filter(m => m.nickname === key).length === 1 ? members.find(m => m.nickname === key)!.id : key);
   const shownExpenses = MULTI_CURRENCY && kindFilter !== 'all' ? expenses.filter(e => (e.kind ?? 'actual') === kindFilter && !e.is_transfer) : expenses;
@@ -86,7 +87,7 @@ export default function TripExpensePage() {
   const {expenseLocked}=useRecordState(tripId);
   const canEditCurrency = !expenseLocked && (isAdmin || members.some(m => m.id === myId));
   const [ledgerDraft, setSelectedLedgerMember] = useState<string | null>(null);
-  const selectedLedgerMember = ledgerDraft ?? members.find(m => m.id === myId)?.nickname ?? '';
+  const selectedLedgerMember = ledgerDraft ?? (members.find(m => m.id === myId) ? memberKey(members.find(m => m.id === myId)!) : '');
 
   // 捲動視差
   useEffect(() => {
@@ -100,14 +101,14 @@ export default function TripExpensePage() {
     setItem(exp.item_name);
     setAmount(MULTI_CURRENCY ? decimal(expenseMoney(exp)) : exp.amount.toString());
     if (MULTI_CURRENCY) { setCurrency(currencyCode(exp.currency ?? 'TWD')); setKind(exp.kind ?? 'actual'); setCategory(exp.category ?? 'other'); setCustomLabel(exp.custom_label ?? ''); }
-    setPayer(MULTI_CURRENCY ? resolveKey(exp.payer) : exp.payer);
-    setSelectedFriends(MULTI_CURRENCY ? exp.participants.map(resolveKey) : exp.participants);
+    setPayer(stableMemberIds ? resolveKey(exp.payer) : exp.payer);
+    setSelectedFriends(stableMemberIds ? exp.participants.map(resolveKey) : exp.participants);
     setSplitType(exp.split_type || 'equal');
     
     const parsedDetails: Record<string, string> = {};
     if (exp.split_details) {
       Object.entries(exp.split_details).forEach(([key, val]) => {
-        parsedDetails[MULTI_CURRENCY ? resolveKey(key) : key] = String(val);
+        parsedDetails[stableMemberIds ? resolveKey(key) : key] = String(val);
       });
     }
     setSplitDetails(parsedDetails);
@@ -119,14 +120,14 @@ export default function TripExpensePage() {
     setItem(exp.item_name);
     setAmount(MULTI_CURRENCY ? decimal(expenseMoney(exp)) : exp.amount.toString());
     if (MULTI_CURRENCY) { setCurrency(currencyCode(exp.currency ?? 'TWD')); setKind(exp.kind ?? 'actual'); setCategory(exp.category ?? 'other'); setCustomLabel(exp.custom_label ?? ''); }
-    setPayer(MULTI_CURRENCY ? resolveKey(exp.payer) : exp.payer);
-    setSelectedFriends(MULTI_CURRENCY ? exp.participants.map(resolveKey) : exp.participants);
+    setPayer(stableMemberIds ? resolveKey(exp.payer) : exp.payer);
+    setSelectedFriends(stableMemberIds ? exp.participants.map(resolveKey) : exp.participants);
     setSplitType(exp.split_type || 'equal');
     
     const parsedDetails: Record<string, string> = {};
     if (exp.split_details) {
       Object.entries(exp.split_details).forEach(([key, val]) => {
-        parsedDetails[MULTI_CURRENCY ? resolveKey(key) : key] = String(val);
+        parsedDetails[stableMemberIds ? resolveKey(key) : key] = String(val);
       });
     }
     setSplitDetails(parsedDetails);
@@ -212,7 +213,12 @@ export default function TripExpensePage() {
   };
 
   // 餘額與最佳結清路徑（純函式，已抽到 features/expenses/settle.ts）
-  const balances = MULTI_CURRENCY ? {} : computeBalances(members, expenses);
+  let balances: Record<string, number> = {};
+  let balanceError = '';
+  if (!MULTI_CURRENCY && !rosterLoading) {
+    try { balances = computeBalances(members, expenses, membershipEnabled); }
+    catch (error) { balanceError = error instanceof Error ? error.message : '帳務成員關聯待確認。'; }
+  }
   const transactions = getTransactions(balances);
   const totalExpenses = (MULTI_CURRENCY ? [] : expenses).reduce((acc, e) => acc + (e.is_transfer ? 0 : (typeof e.amount === 'number' ? e.amount : parseFloat(String(e.amount)))), 0);
 
@@ -221,7 +227,7 @@ export default function TripExpensePage() {
     const cat: Record<string, number> = {};
     (MULTI_CURRENCY ? [] : expenses).forEach(e => {
       if (e.is_transfer) return;
-      const key = e.payer;
+      const key = memberName(e.payer);
       cat[key] = (cat[key] || 0) + (typeof e.amount === 'number' ? e.amount : parseFloat(String(e.amount)));
     });
     return cat;
@@ -320,13 +326,13 @@ export default function TripExpensePage() {
                 <span className="text-[11px] lg:text-[13px] text-[var(--color-ink-muted)] font-mono">ALGORITHM V3.1</span>
               </div>
 
-              {transactions.length > 0 ? (
+              {balanceError ? <p role="alert">{balanceError}結算暫停。</p> : transactions.length > 0 ? (
                 <div className="space-y-3">
                   {transactions.map((t, i) => (
                     <div key={i} className="flex justify-between items-center bg-[var(--color-bg-page)] p-4 lg:py-5 rounded-2xl border border-[var(--color-border-hairline)] card-hover">
                       <div className="flex flex-col">
                         <span className="text-[11px] lg:text-[13px] text-[var(--color-ink-muted)] font-bold uppercase">Debtor</span>
-                        <span className="font-bold text-red-700">{t.from}</span>
+                        <span className="font-bold text-red-700">{memberName(t.from)}</span>
                       </div>
                       <div className="flex flex-col items-center px-4 flex-1">
                         <span className="text-[var(--color-ink-subtle)] text-xl">→</span>
@@ -334,9 +340,9 @@ export default function TripExpensePage() {
                       </div>
                       <div className="flex flex-col items-end mr-4">
                         <span className="text-[11px] lg:text-[13px] text-[var(--color-ink-muted)] font-bold uppercase text-right">Creditor</span>
-                        <span className="font-bold text-[var(--color-primary-strong)]">{t.to}</span>
+                        <span className="font-bold text-[var(--color-primary-strong)]">{memberName(t.to)}</span>
                       </div>
-                      <button disabled={expenseLocked} onClick={() => handleSettleDebt(t.from, t.to, t.amt)} className="px-3 py-2 bg-[var(--color-primary-soft)] text-[var(--color-primary-strong)] hover:bg-[var(--color-primary-soft-hover)] font-bold text-xs lg:text-[15px] rounded-xl transition-colors whitespace-nowrap">清帳</button>
+                      <button disabled={expenseLocked || (membershipEnabled && t.from !== myId)} onClick={() => handleSettleDebt(t.from, t.to, t.amt)} className="px-3 py-2 bg-[var(--color-primary-soft)] text-[var(--color-primary-strong)] hover:bg-[var(--color-primary-soft-hover)] font-bold text-xs lg:text-[15px] rounded-xl transition-colors whitespace-nowrap">清帳</button>
                     </div>
                   ))}
                 </div>
@@ -361,12 +367,12 @@ export default function TripExpensePage() {
               </div>
 
               {selectedLedgerMember ? (() => {
-                const memberTxs = expenses.filter(e => !e.is_transfer && (e.payer === selectedLedgerMember || e.participants.includes(selectedLedgerMember)));
-                const totalPaid = memberTxs.filter(e => e.payer === selectedLedgerMember).reduce((acc, e) => acc + Number(e.amount), 0);
+                const memberTxs = expenses.filter(e => !e.is_transfer && ((stableMemberIds ? resolveKey(e.payer) : e.payer) === selectedLedgerMember || e.participants.some(key => (stableMemberIds ? resolveKey(key) : key) === selectedLedgerMember)));
+                const totalPaid = memberTxs.filter(e => (stableMemberIds ? resolveKey(e.payer) : e.payer) === selectedLedgerMember).reduce((acc, e) => acc + Number(e.amount), 0);
                 const totalOwed = memberTxs.reduce((acc, e) => {
-                  if (e.split_type === 'custom' && e.split_details?.[selectedLedgerMember]) {
-                    return acc + Number(e.split_details[selectedLedgerMember]);
-                  } else if (e.participants.includes(selectedLedgerMember)) {
+                  if (e.split_type === 'custom' && e.split_details) {
+                    return acc + Number(Object.entries(e.split_details).find(([key]) => (stableMemberIds ? resolveKey(key) : key) === selectedLedgerMember)?.[1] ?? 0);
+                  } else if (e.participants.some(key => (stableMemberIds ? resolveKey(key) : key) === selectedLedgerMember)) {
                     return acc + (Number(e.amount) / e.participants.length);
                   }
                   return acc;
@@ -387,9 +393,9 @@ export default function TripExpensePage() {
                     <div className="space-y-2 max-h-[300px] overflow-y-auto custom-scrollbar pr-2">
                       {memberTxs.map(exp => {
                          let myShare = 0;
-                         if (exp.split_type === 'custom' && exp.split_details?.[selectedLedgerMember]) {
-                           myShare = Number(exp.split_details[selectedLedgerMember]);
-                         } else if (exp.participants.includes(selectedLedgerMember)) {
+                         if (exp.split_type === 'custom' && exp.split_details) {
+                           myShare = Number(Object.entries(exp.split_details).find(([key]) => (stableMemberIds ? resolveKey(key) : key) === selectedLedgerMember)?.[1] ?? 0);
+                         } else if (exp.participants.some(key => (stableMemberIds ? resolveKey(key) : key) === selectedLedgerMember)) {
                            myShare = Number(exp.amount) / exp.participants.length;
                          }
                          const iPaid = exp.payer === selectedLedgerMember;

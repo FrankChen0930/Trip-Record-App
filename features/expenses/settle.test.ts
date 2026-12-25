@@ -66,3 +66,12 @@ test('清帳(is_transfer)後餘額歸零', () => {
   assert.equal(Math.round(b['B']), 0);
   assert.equal(getTransactions(b).length, 0);
 });
+
+test('R15 membership without multi-currency normalizes legacy names and stored UUID repayments', () => {
+  const members = [{...mk('合成甲'),id:'00000000-0000-4000-8000-000000000701'}, {...mk('合成乙'),id:'00000000-0000-4000-8000-000000000702'}];
+  const expenses = [exp({payer:'合成乙',amount:200,participants:['合成甲','合成乙']})];
+  const transfers = getTransactions(computeBalances(members,expenses,true));
+  assert.deepEqual(transfers,[{from:members[0].id,to:members[1].id,amt:100}]);
+  expenses.push(exp({payer:transfers[0].from,amount:100,participants:[transfers[0].to],is_transfer:true}));
+  assert.deepEqual(computeBalances(members,expenses,true),{[members[0].id]:0,[members[1].id]:0});
+});

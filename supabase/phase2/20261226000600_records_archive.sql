@@ -21,6 +21,21 @@ create or replace function public.app_trip_content_writable(p_trip uuid,p_kind t
  select public.app_can_edit_trip(p_trip) and (public.app_effective_lifecycle(p_trip) in ('planning','ongoing','wrap_up') or
  (public.app_effective_lifecycle(p_trip)='completed' and p_kind in ('trip_photos','trip_journals') and p_op='INSERT'))
 $$;
+-- Qualification additions expose historical content. Serialize with lifecycle changes,
+-- including invitation acceptance by a caller who is not yet a participant.
+create or replace function app_record.participant_lifecycle_guard() returns trigger
+language plpgsql security definer set search_path='' as $$
+declare state text; begin
+ if tg_op='UPDATE' and new.trip_id=old.trip_id and new.member_id=old.member_id then return new; end if;
+ perform app_phase1.require_operations();
+ select coalesce(manual_lifecycle,lifecycle) into state from public.trips where id=new.trip_id for update;
+ perform app_phase1.require_operations();
+ if state is null or state in ('completed','archived') then raise exception 'TRIP_LIFECYCLE_LOCKED' using errcode='42501'; end if;
+ return new;
+end $$;
+revoke all on function app_record.participant_lifecycle_guard() from public,anon,authenticated;
+drop trigger if exists record_participant_lifecycle on public.trip_participants;
+create trigger record_participant_lifecycle before insert or update on public.trip_participants for each row execute function app_record.participant_lifecycle_guard();
 -- Existing caller-scoped projection gains endpoint zones and the effective state.
 do $$ declare body text; begin
  body=pg_get_functiondef('public.app_trip_authorization_facts(uuid)'::regprocedure);
@@ -98,6 +113,9 @@ create table if not exists public.activity_participation (
  member_id uuid not null references public.trip_members(id),subgroup text not null default '全員' check(length(btrim(subgroup)) between 1 and 60),
  skipped boolean not null default false,primary key(itinerary_id,member_id)
 );
+-- Participation overrides belong to the placement; personal visit snapshots do not.
+alter table public.activity_participation drop constraint if exists activity_participation_itinerary_id_fkey;
+alter table public.activity_participation add constraint activity_participation_itinerary_id_fkey foreign key(itinerary_id) references public.trip_itinerary(id) on delete cascade;
 create table if not exists public.actual_visits (
  id uuid primary key default gen_random_uuid(),trip_id uuid not null references public.trips(id),member_id uuid not null references public.trip_members(id),
  source_key text not null, itinerary_id uuid references public.trip_itinerary(id) on delete set null,
@@ -136,14 +154,15 @@ declare n integer; begin
  get diagnostics n=row_count; return n;
 end $$;
 -- Stable client key for an ad-hoc stop; edits require the same key and retain personal corrections on daily retry.
-create or replace function public.app_save_visit(p_trip uuid,p_key uuid,p_date date,p_location text,p_lat double precision default null,p_lng double precision default null,p_rating integer default null) returns uuid language plpgsql security definer set search_path='' as $$
+drop function if exists public.app_save_visit(uuid,uuid,date,text,double precision,double precision,integer);
+create or replace function public.app_save_visit(p_trip uuid,p_key uuid,p_date date,p_location text,p_lat double precision default null,p_lng double precision default null,p_rating integer default null,p_clear_coordinates boolean default false) returns uuid language plpgsql security definer set search_path='' as $$
 declare v uuid; begin
  perform app_phase1.require_operations(); perform 1 from public.trips where id=p_trip for update;
  perform app_phase1.require_operations();
  if not coalesce(public.app_trip_writable(p_trip),false) then raise exception 'TRIP_LIFECYCLE_LOCKED' using errcode='42501'; end if;
  insert into public.actual_visits(id,trip_id,member_id,source_key,visit_date,place_key,location,lat,lng,private_rating,corrected)
- values(p_key,p_trip,public.app_current_member_id(),'adhoc:'||p_key,p_date,'location:'||lower(btrim(p_location)),btrim(p_location),p_lat,p_lng,p_rating,true)
- on conflict(id) do update set visit_date=excluded.visit_date,place_key=excluded.place_key,location=excluded.location,lat=excluded.lat,lng=excluded.lng,private_rating=excluded.private_rating,corrected=true
+ values(p_key,p_trip,public.app_current_member_id(),'adhoc:'||p_key,p_date,'location:'||lower(btrim(p_location)),btrim(p_location),case when p_clear_coordinates then null else p_lat end,case when p_clear_coordinates then null else p_lng end,p_rating,true)
+ on conflict(id) do update set visit_date=excluded.visit_date,place_key=excluded.place_key,location=excluded.location,lat=case when p_clear_coordinates then null else coalesce(p_lat,actual_visits.lat) end,lng=case when p_clear_coordinates then null else coalesce(p_lng,actual_visits.lng) end,private_rating=excluded.private_rating,corrected=true
  where actual_visits.trip_id=p_trip and actual_visits.member_id=public.app_current_member_id() returning id into v;
  if v is null then raise exception 'VISIT_FORBIDDEN' using errcode='42501'; end if;
  return v;

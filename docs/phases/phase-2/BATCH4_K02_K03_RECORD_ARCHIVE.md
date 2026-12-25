@@ -51,6 +51,61 @@ LD_LIBRARY_PATH=/home/frank/.local/share/trip-record-pwlibs/root/usr/lib/x86_64-
 
 完整全套僅執行一次，不能記為全套全綠。最終修正後 records 重跑兩次皆通過；新增錯誤訊息案例後 unit 為 719/719，typecheck 與上述 ESLint 檢查亦通過。沒有新增 expected failure／skip，四個 skip 均是既有裝置條件。測試自動更新的三張既有截圖已還原為執行前的 Git 版本；沒有保留額外二進位產物。
 
+## R15 獨立審查修正（本輪；未提交）
+
+依完整 R15 報告逐項先補回歸再修正。初始 focused RED：DB 20 passed／4 failed（座標遺失、預約缺第二次權限檢查、封存新增同行者、活動 FK 衝突），settlement unit 4 passed／1 failed（傳回暱稱而非 UUID）。測試 fixture 的邀請模式輸入先校正為既有合法的指定信箱模式；此 fixture 建立失敗不計作產品回歸證據。修正後 focused DB 25/25、settlement unit 5/5 通過。
+
+| R15 | 修正及規格依據 | 回歸驗證 |
+|---|---|---|
+| 1 座標遭清除 | §3.3、§4.3、B04/B05：`app_save_visit` 省略座標時保留既有值；明確清除使用 `p_clear_coordinates=true`。client 未提供 coordinates 不傳座標欄位，傳入 `{lat:null,lng:null}` 才明確清除。舊七參數簽章移除，使用帶預設第八參數的新簽章，避免 PostgREST 多載歧義。 | 真 RPC 更正日期／評價後仍為 `(37,127)`，足跡座標查詢仍含該筆；日確認重試只保留一筆；明確清除則為 NULL。瀏覽器案例同步驗證更正時沒有遺失座標。 |
+| 2 參與 FK 擋刪除 | §4.3、B02/B04：參與覆寫 FK 改為 `ON DELETE CASCADE`，跟活動刪除／unplace 同交易；`actual_visits` 仍 `ON DELETE SET NULL`，保存獨立快照。 | 分組→確認→我不去後分別執行 unplace 與直接 DELETE，覆寫清空；候選、投票、私人備註、清單資料逐列相同；造訪只解除 itinerary 引用，其餘逐欄相同。 |
+| 3 membership=1／multi-currency=0 結清 | §4.2、K03：固定 ID 正規化改由 membership 或 multi-currency 任一開啟決定；舊台幣 balances 在 membership 下把暱稱／UUID 都解析成固定 ID，結清路徑直接給 RPC UUID。表單、複製與個人帳本也使用同一身分鍵；畫面繼續顯示暱稱，本人只能操作自己的還款。名冊未完成不提早計算，身分不明時只在結算卡顯示繁中錯誤並停止結算，仍可讀帳與新增／編輯支出。 | unit 比對 UUID 結清路徑及新舊混合帳務餘額；DB 以真 RPC 寫入、相同 key 重試、重讀餘額零且僅一筆還款。新增 browser 案例驗證此旗標組合的 UUID payload 與 reload 後平清。 |
+| 4 本機照片等待鎖 | A10、§2.3：`app_local_reserve_photo` 取得旅程 share lock 後再次 `require_operations()`，仍僅 LOCAL ONLY。 | 確定性插入全域停用切換：第一次檢查通過後關閉 operations，第二次應拒絕，沒有預約資料；另斷言第二次檢查位於 lock 後。既有 `lib/serverRoutes.test.ts` 的 LOCAL ONLY denied reservation 案例也通過，403 且 signer/serviceCalls=0。PGlite 不代表真 PostgreSQL 多連線等待／簽名驗收。 |
+| 5 既有同行資格缺口 | §2.2–2.3、A03/A10：`trip_participants` 的 INSERT／資格對象改動以 trigger 在 trip lock 內重驗 operations 與 lifecycle；completed／archived 拒絕，須有原因重開。不依賴尚未加入者的讀取權來判定狀態；移除資格／縮減分享仍可執行。 | 封存時 direct RPC、指定信箱接受、快速 trip／group_trip 接受及 review 批准皆拒絕；used_count、receipts、申請狀態與群組資格不發生部分提交。移除與取消分享可成功，重開後 direct add 與接受邀請成功。 |
+| 6 測試偏弱 | §6.5、A10、K03：保留原 helper matrix 並加真資料及實際操作，未刪除／skip／放寬既有斷言。 | 封存矩陣對 13 表執行 INSERT／UPDATE／DELETE，驗證拒絕或 RLS 零列且逐列不變；另呼叫 confirm／participation／save／settle／pretrip／photo RPC。plan apply 測試先建立實際造訪，再比對失敗回滾與四次方案切換後完整造訪列。 |
+
+重新產生 staging layer／provenance manifests 及 local policy fingerprints；後者因 policies 未變，輸出無差異。僅離線 PGlite；不套用正式 SQL。新增 participant guard 在本批 rollback 後保留封存限制；既有 fail-closed helper 與資料保留策略不變。
+
+本輪指定檢查依序執行，e2e 未與 typecheck／ESLint／DB 並行。前節為前一輪 Batch 4 的歷史結果，不能當成本輪結果。
+
+| 本輪命令 | 結果 |
+|---|---|
+| `npm run typecheck` | exit 0；完整 e2e 後 UI 修正重跑亦 exit 0 |
+| `npx eslint .` | exit 0；0 errors／5 個既有 no-img-element warnings；UI 修正後重跑亦 exit 0 |
+| `npx eslint tests/e2e/records.spec.ts tests/e2e/records-rpc.ts` | exit 0；完整 e2e 前最後的 fixture 變更無診斷 |
+| `npm test` | exit 0；720 passed／0 failed／0 skipped；UI 修正後重跑亦 720/720、exit 0 |
+| `npm run test:db` | exit 0；188 passed／0 failed／0 skipped |
+| `npm run test:scripts` | exit 0；150 passed／0 failed／0 skipped |
+| 指定完整 e2e（本輪僅一次） | exit 1；254 passed／3 failed／4 個既有裝置條件 skipped；0 flaky |
+| `npm run test:e2e:clean` | exit 0；首輪失敗使原命令的 `&&` 未執行清理，記錄後另行執行成功 |
+| 兩個失敗規格 `--repeat-each=2` | exit 0；44 passed／0 failed／0 skipped（兩檔全部案例各兩次） |
+| 重跑後 `npm run test:e2e:clean` | exit 0；隔離快照與測試產物已清理 |
+| `node --test --test-isolation=none tests/db/batch4-records-archive.test.mjs` | exit 0；最後將隱私撤權 fixture 改為已分享→未分享後，10 passed／0 failed／0 skipped |
+| `npx eslint tests/db/batch4-records-archive.test.mjs` | exit 0；0 errors／0 warnings |
+| `git diff --check` | exit 0 |
+
+完整 e2e 的兩個 Batch 1 cross_group／one_off 同行者案例發現本輪新加的身分不明錯誤被放在整頁 early return，擋住原本可用的支出新增 FAB。已將錯誤移到結算卡內：身分不明時拒絕不可靠的結算，但帳本、編輯及未綁定分帳名單仍可使用；保留兩個既有測試的全部斷言，沒有修改其 fixture。
+
+第三個失敗為本輪 records 座標回歸檢查：mock 的日確認資料缺少真 SQL 已有的 `itinerary_id`，導致找不到來源活動；補上 mock 欄位以符合 SQL。座標案例會顯示地圖，僅對 exact OSM tile URL 回應合成 PNG，不發出外部連線；其餘 network guard 與 `blocked=[]` 斷言保留。新的 membership=1／multi-currency=0 瀏覽器清帳案例首輪即通過。
+
+實際完整與重跑命令（log 為受控 `/tmp`，不進 Git）：
+
+```bash
+LD_LIBRARY_PATH=/home/frank/.local/share/trip-record-pwlibs/root/usr/lib/x86_64-linux-gnu npm run test:e2e > /tmp/r15-e2e.log 2>&1 && npm run test:e2e:clean > /tmp/r15-e2e-clean.log 2>&1
+LD_LIBRARY_PATH=/home/frank/.local/share/trip-record-pwlibs/root/usr/lib/x86_64-linux-gnu TRIP_E2E_PROJECTS=phase1-management npx playwright test tests/e2e/phase1-management.spec.ts tests/e2e/records.spec.ts --project=phase1-management --repeat-each=2 > /tmp/r15-e2e-repeat.log 2>&1 && npm run test:e2e:clean > /tmp/r15-e2e-repeat-clean.log 2>&1
+```
+
+完整全套不能記為全綠；失敗修正後的限定重跑 44/44 通過，涵蓋兩輪既有同行者、桌面／手機紀錄更正與結清重讀。沒有新增 skip、expected failure 或放寬等待上限。最後隱私撤權回歸明確先設為已分享，再於 archived 真正取消分享並斷言 false，10/10 通過。測試自動覆寫的三張既有截圖已還原為執行前 HEAD 的內容；沒有保留二進位產物。清理後 D: available 為 80,270,544,896 bytes，高於 50 GB 停止線。
+
+本輪異動 15 檔（下方 39 檔清單屬前一輪）：
+
+- Client：`app/trip/[id]/expense/page.tsx`、`features/expenses/settle.ts`、`features/records/api.ts`。
+- SQL：`supabase/phase2/20261226000600_records_archive.sql`、`scripts/local/media.sql`。
+- 回歸：`features/expenses/settle.test.ts`、`tests/db/batch4-records-archive.test.mjs`、`tests/db/pretrip.test.mjs`、`tests/e2e/records-rpc.ts`、`tests/e2e/records.spec.ts`。
+- Manifests：`supabase/staging/legacy_baseline.json`、`supabase/staging/hotfix_baseline.json`、`supabase/staging/upgrade.json`、`supabase/staging/provenance.json`。
+- 文件：本報告 `docs/phases/phase-2/BATCH4_K02_K03_RECORD_ARCHIVE.md`。
+
+
 ## 回滾與重套
 
 `20261226000600_records_archive.rollback.sql` 保留實際造訪、私人更正、分組、狀態原因／audit、結清款與唯一鍵；撤銷新寫入 RPC，將共用內容／帳務寫入 helper 固定拒絕，不恢復任何 legacy ACL。upgrade manifest 將本批 rollback 排在 Batch 3／2 之前。前向草稿可重套，保留既有資料；所有正式 SQL 仍需 coordinator／owner 獨立審查與授權。

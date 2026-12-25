@@ -1,23 +1,34 @@
 import type { Member, Expense } from '@/lib/types';
 
 // 計算每人餘額：正值=別人欠他，負值=他欠別人。純函式，方便單元測試。
-export function computeBalances(members: Member[], expenses: Expense[]): Record<string, number> {
+export function computeBalances(members: Member[], expenses: Expense[], stableIds = false): Record<string, number> {
   const balances: Record<string, number> = {};
-  members.forEach((m) => { balances[m.nickname] = 0; });
+  const resolve = (key: string) => {
+    if (!stableIds) return key;
+    const byId = members.find(m => m.id === key);
+    if (byId) return byId.id;
+    const byName = members.filter(m => m.nickname === key);
+    if (byName.length !== 1) throw new Error('成員關聯待確認，請先確認帳務名單。');
+    return byName[0].id;
+  };
+  members.forEach((m) => { balances[stableIds ? m.id : m.nickname] = 0; });
 
   expenses.forEach((exp) => {
     const amt = typeof exp.amount === 'number' ? exp.amount : parseFloat(String(exp.amount));
-    if (balances[exp.payer] !== undefined) balances[exp.payer] += amt;
+    const payer = resolve(exp.payer);
+    if (balances[payer] !== undefined) balances[payer] += amt;
 
     if (exp.split_type === 'custom' && exp.split_details) {
-      Object.entries(exp.split_details).forEach(([person, personAmt]) => {
+      Object.entries(exp.split_details).forEach(([key, personAmt]) => {
+        const person = resolve(key);
         if (balances[person] !== undefined) {
           balances[person] -= (typeof personAmt === 'number' ? personAmt : parseFloat(String(personAmt)));
         }
       });
     } else {
       const perPerson = amt / exp.participants.length;
-      exp.participants.forEach((p) => {
+      exp.participants.forEach((key) => {
+        const p = resolve(key);
         if (balances[p] !== undefined) balances[p] -= perPerson;
       });
     }

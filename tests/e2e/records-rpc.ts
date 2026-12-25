@@ -23,11 +23,18 @@ export function recordsRpc(tables:Record<string,Row[]>,me:Row|undefined,canTrip:
   let n=0;for(const item of tables.trip_itinerary.filter(i=>i.trip_id===a.p_trip&&i.day===a.p_day&&i.item_type==='activity')){
    if(tables.activity_participation.some(c=>c.itinerary_id===item.id&&c.member_id===me.id&&c.skipped))continue;
    const source='item:'+item.id;if(tables.actual_visits.some(v=>v.trip_id===trip.id&&v.member_id===me.id&&v.source_key===source))continue;
-   tables.actual_visits.push({id:next(),trip_id:trip.id,member_id:me.id,source_key:source,visit_date:a.p_date,place_key:'location:'+item.location,location:item.location,lat:item.lat,lng:item.lng,private_rating:null,corrected:false});n++;
+   tables.actual_visits.push({id:next(),trip_id:trip.id,member_id:me.id,itinerary_id:item.id,source_key:source,visit_date:a.p_date,place_key:'location:'+item.location,location:item.location,lat:item.lat,lng:item.lng,private_rating:null,corrected:false});n++;
   }return {data:n};
  }
  if(name==='app_save_visit'){
-  const existing=tables.actual_visits.find(v=>v.id===a.p_key);const row={id:a.p_key,trip_id:trip.id,member_id:me.id,visit_date:a.p_date,location:a.p_location,place_key:'location:'+a.p_location,corrected:true};if(existing)Object.assign(existing,row);else tables.actual_visits.push(row);return {data:a.p_key};
+  const existing=tables.actual_visits.find(v=>v.id===a.p_key);const row={private_rating:a.p_rating??null,...(a.p_clear_coordinates?{lat:null,lng:null}:{...(a.p_lat==null?{}:{lat:a.p_lat}),...(a.p_lng==null?{}:{lng:a.p_lng})}),id:a.p_key,trip_id:trip.id,member_id:me.id,visit_date:a.p_date,location:a.p_location,place_key:'location:'+a.p_location,corrected:true};if(existing)Object.assign(existing,row);else tables.actual_visits.push(row);return {data:a.p_key};
+ }
+ if(name==='app_settle_transfer'){
+  if(!tables.trip_participants.some(p=>p.trip_id===trip.id&&p.member_id===a.p_to)||a.p_to===me.id)return fail('INVALID_TRANSFER','23514');
+  const old=tables.trip_expenses.find(e=>e.settlement_key===a.p_key);
+  if(old)return {data:old.id};
+  const row={id:next(),trip_id:trip.id,item_name:'✔️ 結清款項',payer:me.id,participants:[a.p_to],amount:Number(a.p_amount)/100,amount_minor:a.p_amount,currency:a.p_currency,split_type:'equal',is_transfer:true,created_by:me.id,settlement_key:a.p_key};
+  tables.trip_expenses.push(row);return {data:row.id};
  }
  return fail('MOCK_UNSUPPORTED');
 }

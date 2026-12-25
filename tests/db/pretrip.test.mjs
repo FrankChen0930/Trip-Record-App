@@ -105,13 +105,16 @@ test('apply never duplicates shared flights/lodging/expenses/visits; transaction
  await db.exec(`insert into flight_segments(trip_id,dep_local,dep_tz,arr_local,arr_tz) values('${trip}','2027-01-16 08:00','Asia/Taipei','2027-01-16 11:30','Asia/Seoul');
  insert into lodging_stays(trip_id,name,check_in_local,check_out_local,tz) values('${trip}','合成住宿','2027-01-16','2027-01-20','Asia/Seoul');
  insert into trip_expenses(trip_id,item_name,amount,payer,participants) values('${trip}','合成支出',0,'合成',array['合成']);`);
+ await as(1,()=>q("select app_confirm_day($1,2,'2027-01-17')",[trip]));
+ const visits=await q('select * from actual_visits order by id');assert.ok(visits.length>0);
  const snapshots=(await q('select * from trip_plan_snapshots')).length;
  await db.exec(`create function public.synthetic_apply_fail() returns trigger language plpgsql as $$begin if new.active_plan_id is distinct from old.active_plan_id then raise exception 'SYNTHETIC_FAILURE'; end if; return new; end$$;create trigger zz_synthetic_failure before update on trips for each row execute function public.synthetic_apply_fail();`);
  await as(1,()=>assert.rejects(write('apply',{planId:B}),/SYNTHETIC_FAILURE/));
  assert.equal((await q('select active_plan_id from trips where id=$1',[trip]))[0].active_plan_id,A);
- assert.equal((await q('select * from trip_plan_snapshots')).length,snapshots);
+ assert.equal((await q('select * from trip_plan_snapshots')).length,snapshots);assert.deepEqual(await q('select * from actual_visits order by id'),visits);
  await db.exec('drop trigger zz_synthetic_failure on trips; drop function public.synthetic_apply_fail();');
  for(const pid of [B,A,B,A]) await as(1,()=>write('apply',{planId:pid}));
+ assert.deepEqual(await q('select * from actual_visits order by id'),visits);
  for(const table of ['flight_segments','lodging_stays','trip_expenses']) assert.equal((await q(`select * from ${table}`)).length,1);
 });
 test('R13 shared projection excludes published inactive plans for existing and later spectators',async()=>{
@@ -181,6 +184,21 @@ test('R13 flag-off RPC placement without a plan parameter preserves candidate, l
  });
  assert.deepEqual(await Promise.all(['candidate_votes','candidate_private_notes','candidate_list_items'].map(t=>q(`select * from ${t} where candidate_id=$1`,[candidate]))),saved);
  assert.equal((await q('select intent from trip_bucket_list where id=$1',[candidate]))[0].intent,'must');
+});
+test('R15 delete and unplace clear participation atomically and retain candidates, votes, notes and visit snapshots',async()=>{
+ for(const mode of ['unplace','delete']) await as(1,async()=>{
+  const item=(await write('place',{candidateId:candidate,day:1})).id;
+  await q('select app_set_activity_participation($1,$2,false,$3)',[trip,item,'合成分組']);
+  await q("select app_confirm_day($1,1,'2027-01-16')",[trip]);
+  await q('select app_set_activity_participation($1,$2,true,$3)',[trip,item,'合成略過']);
+  const tables=['trip_bucket_list','candidate_votes','candidate_private_notes','candidate_list_items'];
+  const saved=[];for(const t of tables)saved.push(await q(`select * from ${t} where ${t==='trip_bucket_list'?'id':'candidate_id'}=$1`,[candidate]));
+  const visits=await q('select * from actual_visits where itinerary_id=$1',[item]);assert.equal(visits.length,1);
+  if(mode==='unplace')await write('unplace',{itemId:item});else assert.equal((await q('delete from trip_itinerary where id=$1 returning id',[item])).length,1);
+  assert.deepEqual(await q('select * from activity_participation where itinerary_id=$1',[item]),[]);
+  assert.deepEqual(await q('select * from actual_visits where id=$1',[visits[0].id]),visits.map(v=>({...v,itinerary_id:null})));
+  for(let i=0;i<tables.length;i++)assert.deepEqual(await q(`select * from ${tables[i]} where ${i===0?'id':'candidate_id'}=$1`,[candidate]),saved[i]);
+ });
 });
 test('R13 first flag-off placement creates a formal plan atomically and rejects stale CAS',async()=>{
  const fresh=id(83);

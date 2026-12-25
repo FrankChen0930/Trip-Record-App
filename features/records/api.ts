@@ -19,5 +19,5 @@ export const recordsApi={
  participation:(trip:string)=>checked<Participation[]>(supabase.from('activity_participation').select('itinerary_id,member_id,subgroup,skipped').eq('trip_id',trip)),
  participate:(trip:string,item:string,skipped:boolean,group:string)=>checked<void>(supabase.rpc('app_set_activity_participation',{p_trip:trip,p_item:item,p_skipped:skipped,p_group:group})),
  confirm:(trip:string,day:number,date:string)=>checked<number>(supabase.rpc('app_confirm_day',{p_trip:trip,p_day:day,p_date:date})),
- save:(trip:string,key:string,date:string,location:string,rating:number|null)=>checked<string>(supabase.rpc('app_save_visit',{p_trip:trip,p_key:key,p_date:date,p_location:location,p_rating:rating})),
+ save:(trip:string,key:string,date:string,location:string,rating:number|null,coordinates?:{lat:number|null;lng:number|null})=>checked<string>(supabase.rpc('app_save_visit',{p_trip:trip,p_key:key,p_date:date,p_location:location,p_rating:rating,...(coordinates===undefined?{}:{p_lat:coordinates.lat,p_lng:coordinates.lng,p_clear_coordinates:coordinates.lat===null&&coordinates.lng===null})})),
 };
