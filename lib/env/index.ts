@@ -1,3 +1,4 @@
+import { localEnvInvalid } from './local.mjs';
 import { classifySupabaseUrl } from './url.mjs';
 export { classifySupabaseUrl } from './url.mjs';
 export { validateDeployEnv, assertDeployEnv } from './deploy.mjs';
@@ -9,7 +10,7 @@ export const productionRequired = ['R2_ACCOUNT_ID', 'R2_ACCESS_KEY_ID', 'R2_SECR
 export function validateEnv(input: EnvInput, appEnv: AppEnv) {
   const required: readonly string[] = appEnv === 'production' ? [...appRequired, ...productionRequired] : appRequired;
   const missing = required.filter(name => !input[name]?.trim());
-  const invalid: string[] = [];
+  const invalid: string[] = localEnvInvalid(input);
   if (!['development', 'test', 'production'].includes(appEnv) || input.APP_ENV !== appEnv) invalid.push('APP_ENV');
   const supabase = classifySupabaseUrl(input.NEXT_PUBLIC_SUPABASE_URL);
   if (supabase === 'invalid' || (appEnv !== 'production' && supabase !== 'local')) invalid.push('NEXT_PUBLIC_SUPABASE_URL');

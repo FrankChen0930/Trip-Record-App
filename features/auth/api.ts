@@ -1,3 +1,4 @@
+import { localAuthEnabled } from '@/lib/env/local.mjs';
 import { supabase } from '@/lib/supabase/client';
 
 export const authApi = {
@@ -10,6 +11,14 @@ export const authApi = {
         queryParams: { prompt: 'select_account' },
       },
     }),
+
+  signInLocal: (email: string, password: string) => {
+    if (!localAuthEnabled({ NEXT_PUBLIC_LOCAL_AUTH: process.env.NEXT_PUBLIC_LOCAL_AUTH,
+      NEXT_PUBLIC_SUPABASE_URL: process.env.NEXT_PUBLIC_SUPABASE_URL, NODE_ENV: process.env.NODE_ENV })) {
+      throw new Error('本機測試登入未啟用');
+    }
+    return supabase.auth.signInWithPassword({ email, password });
+  },
 
   signOut: () => supabase.auth.signOut(),
 

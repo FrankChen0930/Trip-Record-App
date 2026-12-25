@@ -84,3 +84,6 @@ backups/
 *.gpg
 *.dump
 tmp-backup*/
+
+# Isolated synthetic Supabase runtime (never commit local passwords)
+/.local-supabase/

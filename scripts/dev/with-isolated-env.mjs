@@ -1,3 +1,4 @@
+import { assertLocalEnv } from '../../lib/env/local.mjs';
 import { defaultFeatureFlags, featureFlagsForPurpose } from './e2e-servers.mjs';
 import { spawn } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
@@ -28,7 +29,7 @@ export function isolatedEnv(parent = {}, appEnv = 'development', template = '') 
   guardTestDatabase(env, { localOnly: true });
   return env;
 }
-export async function runIsolated(args, { root = process.cwd(), appEnv = 'development', purpose = 'command', watch = false, prepare, onSpawn } = {}) {
+export async function runIsolated(args, { root = process.cwd(), appEnv = 'development', purpose = 'command', watch = false, prepare, onSpawn, localIntegration } = {}) {
   if (!args.length) throw new Error('Command required');
   // Turbopack cannot resolve dependencies symlinked outside its filesystem root.
   // Keep that root narrow: use webpack rather than granting access to the checkout.
@@ -39,6 +40,15 @@ export async function runIsolated(args, { root = process.cwd(), appEnv = 'develo
   Object.assign(env, featureFlagsForPurpose(purpose));
   if (args.includes('build')) env.NODE_ENV = 'production';
   if ((npmNext || directNext) && args.includes('dev')) env.NODE_ENV = 'development';
+  if (localIntegration) {
+    const allowed = ['NEXT_PUBLIC_SUPABASE_URL', 'NEXT_PUBLIC_SUPABASE_ANON_KEY', 'SUPABASE_DB_URL',
+      'NEXT_PUBLIC_LOCAL_AUTH', 'R2_ENDPOINT_OVERRIDE', 'R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY',
+      'R2_BUCKET', 'ALLOWED_ORIGINS', ...Object.keys(defaultFeatureFlags)];
+    if (Object.keys(localIntegration).some(key => !allowed.includes(key))) throw new Error('Local integration environment refused');
+    Object.assign(env, localIntegration, { MOCK_EXTERNAL_SERVICES: 'false', NEXT_PUBLIC_MOCK_EXTERNAL_SERVICES: 'false' });
+    assertLocalEnv(env);
+    guardTestDatabase(env, { localOnly: true });
+  }
   const workspace = prepareWorkspace(root, { purpose });
   let timer;
   let child;

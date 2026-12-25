@@ -17,7 +17,13 @@
     "test:e2e": "playwright test",
     "test:e2e:local": "E2E_LAYER=local playwright test",
     "test:e2e:clean": "node scripts/dev/clean-test-artifacts.mjs",
-    "verify:deploy-env": "node --experimental-strip-types scripts/dev/verify-deploy-env.mjs"
+    "verify:deploy-env": "node --experimental-strip-types scripts/dev/verify-deploy-env.mjs",
+    "local:preflight": "node scripts/local/local-preflight.mjs",
+    "local:start": "node scripts/local/local-start.mjs",
+    "local:seed": "node scripts/local/local-seed.mjs",
+    "local:health": "node scripts/local/local-health.mjs",
+    "local:app": "node scripts/local/local-app.mjs",
+    "local:stop": "node scripts/local/local-stop.mjs"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1087.0",

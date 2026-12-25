@@ -1,5 +1,7 @@
 'use client';
 
+import { localAuthEnabled } from '@/lib/env/local.mjs';
+import LocalLoginForm from './LocalLoginForm';
 import { useState } from 'react';
 import Link from 'next/link';
 import { Button, Card } from '@/components/ui';
@@ -53,6 +55,8 @@ export default function LoginScreen() {
             </div>
           ) : (
             <div className="flex flex-col gap-4">
+              {localAuthEnabled({ NEXT_PUBLIC_LOCAL_AUTH: process.env.NEXT_PUBLIC_LOCAL_AUTH,
+                NEXT_PUBLIC_SUPABASE_URL: process.env.NEXT_PUBLIC_SUPABASE_URL, NODE_ENV: process.env.NODE_ENV }) && <LocalLoginForm />}
               <button type="button" onClick={handleGoogleSignIn} disabled={redirecting}
                 aria-label={redirecting ? '正在前往 Google…' : '使用 Google 帳號登入'}
                 aria-busy={redirecting}
