@@ -39,7 +39,7 @@ test('manifest plan verifies digests, enforces phase dependency order including 
   assert.equal(b.length, 5);
   await assert.rejects(plan({ layer: 'legacy_baseline', from: 'hotfix_baseline' }), /LAYER_ORDER/);
   const c = await plan({ layer: 'upgrade', from: 'hotfix_baseline' });
-  assert.equal(c.length, 17);
+  assert.equal(c.length, 18);
   assert.equal(c[6].path, 'supabase/phase1/20261226001000_trip_lifecycle.sql');
   assert.ok(c.slice(0, 7).every(entry => entry.path.startsWith('supabase/phase1/')));
   assert.ok(c.slice(7, 12).every(entry => entry.path.startsWith('supabase/phase2/')));
@@ -51,7 +51,9 @@ test('manifest plan verifies digests, enforces phase dependency order including 
   assert.equal(c[14].path, 'supabase/phase4/20261226000010_shared_memos.sql');
   assert.equal(c[15].path, 'supabase/phase4/20261226000100_recycle_bin.sql');
   assert.equal(c[16].path, 'supabase/phase4/20261226000200_destinations.sql');
+  assert.equal(c[17].path, 'supabase/phase4/20261226000300_preferences.sql');
   const upgrade = await loadLayer('upgrade');
+  assert.equal(upgrade.rollback.shift().path,'supabase/phase4/20261226000300_preferences.rollback.sql');
   assert.equal(upgrade.rollback[0].path,'supabase/phase4/20261226000200_destinations.rollback.sql');
   assert.equal(upgrade.rollback[1].path, 'supabase/phase4/20261226000100_recycle_bin.rollback.sql');
   assert.equal(upgrade.rollback[2].path, 'supabase/phase4/20261226000010_shared_memos.rollback.sql');

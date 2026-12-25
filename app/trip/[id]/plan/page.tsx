@@ -1,4 +1,5 @@
 'use client';
+import PreferencesPanel from '@/features/preferences/PreferencesPanel';
 import DestinationPanel from '@/features/destinations/DestinationPanel';
 import { DESTINATIONS } from '@/lib/featureFlags';
 import { useDestinations } from '@/features/destinations/hooks';
@@ -674,6 +675,7 @@ export default function PlanPage() {
         </div>
       )}
       {/* Header */}
+      {tripId && <PreferencesPanel trip={tripId} writable={!planError && !['completed','archived'].includes(tripInfo?.manual_lifecycle??tripInfo?.lifecycle??'planning')} />}
       {DESTINATIONS && tripId && <DestinationPanel trip={tripId} start={tripInfo?.start_date} end={tripInfo?.end_date} writable={!planError && !['completed','archived'].includes(tripInfo?.manual_lifecycle??tripInfo?.lifecycle??'planning')} />}
       <div className="flex items-center justify-between p-4 border-b border-[var(--color-border)] bg-surface shadow-sm z-20 flex-shrink-0">
         <div className="flex items-center gap-4">

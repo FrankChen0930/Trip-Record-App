@@ -1,3 +1,4 @@
+import {preferencesRpc} from './preferences-rpc';
 import { recycleRpc } from './recycle-rpc.ts';
 import {recordsRpc} from './records-rpc.ts';
 import { travelRpc } from './travel-rpc.ts';
@@ -18,7 +19,7 @@ export async function installMockBackend({ page, context, baseURL, member = 22, 
       tables.trip_fx_rates = [];
       tables.trip_category_budgets = [];
     }
-    for (const table of ['trip_destination_settings','actual_visits','activity_participation','trip_lifecycle_events','trip_plans','candidate_votes','candidate_private_notes','candidate_lists','candidate_list_items','trip_plan_snapshots','flight_segments','flight_segment_passengers','lodging_stays','lodging_stay_members','transport_segments','wallet_items','wallet_item_holders','booking_private_details','travel_preparation_status','booking_payment_events','travel_timeline_refs']) tables[table] = [];
+    for (const table of ['preference_defaults','preference_trips','trip_destination_settings','actual_visits','activity_participation','trip_lifecycle_events','trip_plans','candidate_votes','candidate_private_notes','candidate_lists','candidate_list_items','trip_plan_snapshots','flight_segments','flight_segment_passengers','lodging_stays','lodging_stay_members','transport_segments','wallet_items','wallet_item_holders','booking_private_details','travel_preparation_status','booking_payment_events','travel_timeline_refs']) tables[table] = [];
     // Private media fixtures: exercise actual client signed-URL paths, never r2.dev.
     for (const photo of tables.trip_photos) {
       photo.is_storage = true;
@@ -60,7 +61,7 @@ export async function installMockBackend({ page, context, baseURL, member = 22, 
     };
     const canRead = (table: string, row: Row): boolean => {
       const actor = me;
-      if (!actor || row.deleted_at) return false;
+      if (!actor || row.deleted_at || ['preference_defaults','preference_trips'].includes(table)) return false;
       const refTrip = (kind: unknown, ref: unknown) => tables[kind === 'flight_segment' ? 'flight_segments' : kind === 'lodging_stay' ? 'lodging_stays' : kind === 'transport_segment' ? 'transport_segments' : 'wallet_items'].find(r => r.id === ref)?.trip_id;
       if (table === 'actual_visits')return canTrip(row.trip_id)&&row.member_id===actor.id;
       if (table === 'candidate_private_notes') return canTrip(row.trip_id) && row.member_id === actor.id;
@@ -167,6 +168,8 @@ export async function installMockBackend({ page, context, baseURL, member = 22, 
       if (url.pathname.startsWith('/rest/v1/rpc/')) {
         const rpcName = url.pathname.split('/').at(-1)!;
         const travelArgs=req.postDataJSON()??{};
+        const preferenceResult=preferencesRpc(rpcName,travelArgs,tables,me,canTrip);
+        if(preferenceResult){if(preferenceResult.error)await json({message:preferenceResult.error,code:'42501'},400);else await json(preferenceResult.data);return;}
         if(['app_destinations_read','app_destinations_write','app_destination_candidate'].includes(rpcName)) {
           const trip=tables.trips.find(t=>t.id===travelArgs.p_trip);
           const fail=async(message:string)=>json({message,code:'42501'},400);

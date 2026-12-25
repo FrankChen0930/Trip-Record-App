@@ -9,3 +9,6 @@ export const RECYCLE_BIN = process.env.NEXT_PUBLIC_FEATURE_RECYCLE_BIN === '1';
 
 /** B06: ordered trip destinations and shared calendar setting. Default off. */
 export const DESTINATIONS = process.env.NEXT_PUBLIC_FEATURE_DESTINATIONS === '1';
+
+/** B07: private personal preferences and explicit trip disclosures. Default off. */
+export const PREFERENCES = process.env.NEXT_PUBLIC_FEATURE_PREFERENCES === '1';
