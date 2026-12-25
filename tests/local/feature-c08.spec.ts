@@ -1,5 +1,5 @@
 import {test,expect} from '@playwright/test';
-import {makeFixture,signIn,logout,preventExternalTraffic,localStatus} from './support';
+import {makeFixture,signIn,logout,preventExternalTraffic,localStatus,shot} from './support';
 import {sql} from '../../scripts/local/common.mjs';
 import {literal} from '../../scripts/local/verify-support.mjs';
 import {recycleFlow,recyclePersonalRows} from '../helpers/recycle-flow';
@@ -18,6 +18,6 @@ test('C08 real stack: recycle + snapshot restore survive reload and fresh GoTrue
  expect(count(`select count(*) from trip_itinerary i join trips t on t.id=i.trip_id where i.trip_id=${t} and i.plan_id=t.active_plan_id and i.deleted_at is null;`)).toBe(1);
  // A current participant may use the bin, but cannot restore a formal snapshot.
  await logout(page);await signIn(page,f.member);await page.goto(`/trip/${f.trip}/recycle`);
- await expect(page.getByRole('button',{name:/^復原版本 /}).first()).toBeDisabled();
+ await expect(page.getByRole('button',{name:/^復原版本 /}).first()).toBeDisabled();await shot(page,'C08-recycle-bin');
  // Keep synthetic fixture for coordinator inspection, as with the import suite.
 });
