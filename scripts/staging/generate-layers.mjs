@@ -8,6 +8,18 @@ const git = promisify(execFile);
 import { pathToFileURL } from 'node:url';
 export const root = resolve(new URL('../../', import.meta.url).pathname);
 export const sha256 = text => createHash('sha256').update(text).digest('hex');
+export async function phaseFiles(base = root) {
+  const result = [];
+  for (const phase of ['phase1', 'phase2', 'phase3', 'phase4']) {
+    const entries = await readdir(join(base, 'supabase', phase)).catch(error => {
+      if (phase === 'phase4' && error.code === 'ENOENT') return [];
+      throw error;
+    });
+    const names = entries.filter(name => /^\d+_[a-z0-9_]+\.sql$/.test(name)).sort();
+    for (const name of names) result.push(`supabase/${phase}/${name}`);
+  }
+  return result;
+}
 export async function generate(sourceTree) {
   if (!sourceTree) throw new Error('SOURCE_TREE');
   const source = resolve(sourceTree);
@@ -35,13 +47,9 @@ export async function generate(sourceTree) {
   const files = async paths => Promise.all(paths.map(async path => ({ path, sha256: sha256(await readFile(join(root, path))), transaction: path.endsWith('20261225000200_storage_media_policies.sql') })));
   const a = ['supabase/staging/prerequisites.sql', baseline, 'supabase/staging/legacy-acl.sql', 'supabase/migrations/20261225000000_production_storage_state.sql'];
   const b = [...a, ...hotfix];
-  const drafts = [];
   // Keep phase dependency order, then timestamp order within each phase. Explicitly
   // exclude maintenance unlock and rollback scripts from the forward chain.
-  for (const phase of ['phase1', 'phase2', 'phase3']) {
-    const names = (await readdir(join(root, 'supabase', phase))).filter(name => /^\d+_[a-z0-9_]+\.sql$/.test(name)).sort();
-    for (const name of names) drafts.push(`supabase/${phase}/${name}`);
-  }
+  const drafts = await phaseFiles();
   const c = [...b, ...drafts];
   const rollbackNames = ['storage_media_relock', '20261225000500_legacy_anon_policy_cleanup.rollback', '20261225000600_ticket_status_unique.rollback', '20261225000200_storage_media_policies.rollback', '20261225000100_hotfix_rls.rollback'];
   for (const [layer, paths] of [['legacy_baseline', a], ['hotfix_baseline', b], ['upgrade', c]]) {

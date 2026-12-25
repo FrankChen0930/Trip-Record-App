@@ -26,6 +26,7 @@
     "local:stop": "node scripts/local/local-stop.mjs",
     "demo:mock": "node --experimental-strip-types scripts/demo/mock.mjs",
     "local:up": "node scripts/local/up.mjs",
+    "local:upgrade": "node scripts/local/local-upgrade.mjs",
     "local:down": "node scripts/local/down.mjs",
     "local:rc8": "node scripts/local/rc8-app.mjs",
     "local:verify:concurrency": "node scripts/local/verify-concurrency.mjs",
