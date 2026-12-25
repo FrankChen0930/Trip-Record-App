@@ -12,7 +12,7 @@ test('same retained Korea rows survive an independently restarted stack',async({
   const snapshot=dataSnapshot(m.trip);expect(snapshot.trip.name).toBe(m.name);expect(snapshot.trip.manual_lifecycle).toBe(m.state);
   expect(snapshotFingerprint(snapshot)).toBe(m.fingerprint);
   expect(snapshot.plans).toHaveLength(2);expect(snapshot.votes).toHaveLength(2);expect(snapshot.candidates).toHaveLength(1);
-  expect(snapshot.candidates[0].title).toBe(m.candidate);expect(snapshot.expenses).toHaveLength(2);expect(snapshot.visits).toHaveLength(1);expect(snapshot.events).toHaveLength(3);
+  expect(snapshot.candidates[0].title).toBe(m.candidate);expect(snapshot.expenses).toHaveLength(2);expect(snapshot.visits).toHaveLength(1);expect(snapshot.events).toHaveLength(4);
   expect(snapshot.expenses.find((e:{item_name:string})=>e.item_name===m.expense)).toMatchObject({currency:'KRW',amount_minor:12000});
   await preventExternalTraffic(page);await installPasswordSession(page,await resumeSession(m));
   await expect(page.locator(`[data-trip-card="${m.trip}"]`)).toBeVisible();await shot(page,'persistence-trips');
