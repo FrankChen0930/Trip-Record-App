@@ -192,6 +192,7 @@ export function planMerge(payload: Payload, places: readonly MatchPlace[]): Merg
     return { result: possibleDuplicateIds.length ? 'pending_review' : 'added', fills: {}, conflicts: possibleDuplicateIds.length ? ['possible_duplicate_only'] : [], possibleDuplicateIds };
   }
   const place = matches[0], fills: Payload = {}, conflicts: string[] = [];
+  if (Object.entries(maps).some(([platform,id]) => place.mapIds?.[platform] && place.mapIds[platform] !== id) || (payload.official_branch_id && place.officialBranchId && payload.official_branch_id !== place.officialBranchId)) return { result: 'pending_review', targetId: place.id, fills: {}, conflicts: ['conflicting_place_identity'], possibleDuplicateIds: [place.id] };
   for (const [key, value] of Object.entries(payload)) {
     if (identityKeys.has(key)) continue;
     if (sensitive.has(key)) { conflicts.push(`protected:${key}`); continue; }
@@ -266,7 +267,7 @@ export function planImport(request: ImportRequest, permission: ImportPermission,
     if (prior.response.items.some(i => i.result === 'filled') && !permission.canFillSharedPlaces) throw new Error('Permission denied: shared write revoked');
   }
   const preview = options.preview;
-  const confirmed = !!preview?.confirmed && preview.actorMemberId === permission.actorMemberId && canonical(preview.target) === canonical(request.target) && preview.contentDigest === digest && preview.expectedVersion === options.version && canonical(preview.expectedPlaces) === canonical(options.places ?? []) && canonical(preview.resolvedTargets) === canonical(nested.targets) && nested.denied.size === 0;
+  const confirmed = !!preview?.confirmed && preview.actorMemberId === permission.actorMemberId && canonical(preview.target) === canonical(request.target) && preview.contentDigest === digest && preview.expectedVersion === options.version && canonical(preview.expectedPlaces) === canonical(options.places ?? []) && canonical(preview.resolvedTargets) === canonical(nested.targets);
   if (preview?.confirmed && !confirmed) throw new Error('Preview invalidated; recalculate');
   const operations: WriteOperation[] = [];
   const previewOperations: WriteOperation[] = [];
