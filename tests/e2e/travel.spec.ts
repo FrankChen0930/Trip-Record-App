@@ -56,11 +56,11 @@ test.describe('travel flag on',()=>{
   await expect(today).not.toContainText('DEMO-ONLY-ME');
   if(info.project.name==='desktop-chromium') { await today.scrollIntoViewIfNeeded();await page.screenshot({path:'docs/screenshots/phase2-travel-today.png'}); }
   await today.getByRole('button',{name:/合成展館入場券/}).click();await expect(page.getByText('DEMO-ONLY-ME',{exact:true})).toBeVisible();
-  expect(mock.writes.filter(w=>w.table==='flight_segments'&&w.method==='POST')).toHaveLength(1);
+  expect(mock.writes.filter(w=>w.table==='app_save_travel_booking'&&(w.body as {p_kind:string}).p_kind==='flight')).toHaveLength(1);
   expect(mock.tables.wallet_items[0].ref_id).toBe(mock.tables.flight_segments[0].id);
   expect(mock.tables.transport_segments[0].mode).toBe('walk');
   expect(mock.tables.booking_private_details[0].shared_with).toEqual([]);
-  expect(mock.writes.filter(w=>w.table==='wallet_items'&&w.method==='PATCH')[0].query).toContain('version=eq.1');
+  expect((mock.writes.filter(w=>w.table==='app_save_travel_booking'&&(w.body as {p_kind:string;p_version:number}).p_kind==='wallet'&&(w.body as {p_version:number}).p_version===1)[0].body as {p_version:number}).p_version).toBe(1);
   expect(mock.blocked).toEqual([]);
  });
  test('another member cannot get a private ticket or its details in API responses',async({page,mock})=>{
@@ -77,4 +77,60 @@ test.describe('travel flag on',()=>{
   },id(810));
   expect(result).toEqual([]);expect(bodies).toEqual([[]]);expect(mock.blocked).toEqual([]);
  });
+});
+
+test.describe('BATCH3 K02 mobile and desktop',()=>{
+ test.use({clockTime:'2027-01-16T00:00:00Z'});
+ test('flight → two stays → home ticket → deposit accept twice → KRW expense → settlement',async({page,mock})=>{
+  test.setTimeout(120_000);
+  const trip=mock.tables.trips.find(t=>t.id===id(41))!;trip.start_date='2027-01-16';trip.end_date='2027-01-20';
+  for(const row of mock.tables.trip_itinerary)if(row.trip_id===id(41)){row.lat=null;row.lng=null;}
+  await page.goto(`/trip/${id(41)}/wallet`);
+  await page.getByRole('button',{name:'新增航班',exact:true}).click();
+  await page.getByLabel('航班編號').fill('DEMO303');await page.getByLabel('出發當地時間').fill('2027-01-16T08:00');await page.getByLabel('抵達當地時間').fill('2027-01-16T11:30');
+  await page.getByRole('button',{name:'儲存航班',exact:true}).click();await expect(page.getByText('飛行 150 分鐘')).toBeVisible();
+  for(const [name,start,end] of [['合成旅館甲','2027-01-16','2027-01-18'],['合成旅館乙','2027-01-18','2027-01-20']]){
+   await page.getByRole('button',{name:'新增住宿',exact:true}).click();await page.getByLabel('住宿名稱').fill(name);
+   await page.getByLabel('入住當地時間').fill(`${start}T15:00`);await page.getByLabel('退房當地時間').fill(`${end}T11:00`);
+   await page.getByRole('button',{name:'儲存住宿',exact:true}).click();await expect(page.getByRole('heading',{name:`🏨 ${name}`})).toBeVisible();
+  }
+  expect(mock.tables.lodging_stays).toHaveLength(2);
+  await page.goto(`/trip/${id(41)}`);const fixed=page.getByRole('region',{name:'固定航班與住宿'});await expect(fixed).toContainText('DEMO303');await expect(fixed).toContainText('合成旅館甲');await page.goto(`/trip/${id(41)}/wallet`);
+  await page.getByRole('button',{name:'新增票券',exact:true}).click();await page.getByLabel('票券名稱').fill('合成今日票');
+  await page.getByLabel('使用當地時間').fill('2027-01-16T14:00');await page.getByLabel('預約狀態').selectOption('reserved');await page.getByRole('button',{name:'儲存票券',exact:true}).click();
+  await page.getByRole('button',{name:/合成今日票.*開啟票券/}).click();await page.getByRole('button',{name:'編輯自己的私人資料'}).click();await page.getByLabel('座位',{exact:true}).fill('DEMO-12A');await page.getByRole('button',{name:'儲存私人資料'}).click();await expect(page.getByText('DEMO-12A',{exact:true})).toBeVisible();
+  await page.getByRole('button',{name:'關閉',exact:true}).click();await page.goto('/');
+  const today=page.getByTestId('travel-today');await expect(today).toContainText('合成今日票');await today.getByRole('button',{name:/合成今日票/}).click();await expect(page.getByText('DEMO-12A',{exact:true})).toBeVisible();
+  const payments=page.getByRole('region',{name:'訂單付款'});await payments.getByText('新增付款事件',{exact:true}).click();
+  await payments.getByLabel('訂單原幣總價').fill('100000');await payments.getByLabel('本次原幣付款').fill('30000');await payments.getByRole('button',{name:'儲存付款',exact:true}).click();
+  await expect(payments).toContainText('待付 70000 · 實支 0');await payments.getByRole('button',{name:'拒絕',exact:true}).click();await expect(payments).toContainText('拒絕入帳');await expect(payments).toContainText('已付 30000');
+  await payments.getByRole('button',{name:'接受',exact:true}).click();await expect(payments).toContainText('待付 70000 · 實支 30000');await payments.getByRole('button',{name:'接受',exact:true}).click();
+  await expect.poll(()=>mock.writes.filter(w=>w.table==='app_decide_booking_payment'&&(w.body as {p_decision:string}).p_decision==='accept').length).toBe(2);
+  expect(mock.tables.trip_expenses.filter(e=>e.payment_event_id)).toHaveLength(1);
+  await page.getByRole('button',{name:'關閉',exact:true}).click();await page.goto(`/trip/${id(41)}/wallet`);
+  await page.getByRole('button',{name:'編輯票券',exact:true}).click();await page.getByLabel('預約狀態').selectOption('cancelled');await page.getByRole('button',{name:'儲存票券',exact:true}).click();
+  await expect(page.getByText('取消此訂單？請核對相關固定行程與付款；既有支出會保留，不會自動刪帳。',{exact:true})).toBeVisible();await page.getByRole('button',{name:'仍要取消',exact:true}).click();await expect(page.getByText('已取消 · 尚未付款 · 尚未領票',{exact:true})).toBeVisible();expect(mock.tables.trip_expenses.filter(e=>e.payment_event_id)).toHaveLength(1);
+  await page.goto(`/trip/${id(41)}/expense`);
+  await page.locator('button.fab-button').click();const modal=page.locator('.modal-content');await modal.getByPlaceholder('例如：晚餐、油錢').fill('合成韓元點心');await modal.getByRole('combobox',{name:'支出幣別'}).selectOption('KRW');await modal.getByPlaceholder('0',{exact:true}).fill('12000');await modal.getByRole('button',{name:'儲存',exact:true}).click();
+  await expect(page.getByRole('heading',{name:'合成韓元點心',exact:true})).toBeVisible();await expect(page.getByRole('region',{name:'多幣別結算'})).toContainText('缺少匯率');
+  expect(mock.tables.travel_timeline_refs).toHaveLength(3);expect(mock.blocked).toEqual([]);
+ });
+ test('second passenger cannot retrieve first passenger seat or booking code',async({page,mock})=>{
+  mock.tables.flight_segments.push({id:id(880),trip_id:id(41),flight_no:'DEMO-PRIVATE',created_by:id(22),dep_local:'2027-01-16T08:00',dep_tz:'Asia/Taipei',arr_local:'2027-01-16T11:30',arr_tz:'Asia/Seoul',version:1});
+  mock.tables.flight_segment_passengers.push({segment_id:id(880),member_id:id(22)},{segment_id:id(880),member_id:id(23)});
+  mock.tables.booking_private_details.push({id:id(881),owner_member_id:id(22),ref_type:'flight_segment',ref_id:id(880),seat:'DEMO-FIRST-SEAT',booking_code:'DEMO-FIRST-CODE',shared_with:[],version:1});
+  await page.goto('/');await mock.switchActor(23);await page.goto(`/trip/${id(41)}/wallet`);await expect(page.getByRole('heading',{name:/DEMO-PRIVATE/})).toBeVisible();
+  await page.getByRole('button',{name:'私人資料',exact:true}).click();await expect(page.getByText('尚無可讀取的私人資料。')).toBeVisible();await expect(page.getByText('DEMO-FIRST-SEAT')).toHaveCount(0);await expect(page.getByText('DEMO-FIRST-CODE')).toHaveCount(0);
+  expect(mock.blocked).toEqual([]);
+ });
+});
+
+test.describe('home local day',()=>{
+ test.use({clockTime:'2027-01-15T15:30:00Z'});
+ test('home shows own locally dated ticket even outside itinerary date range',async({page,mock})=>{
+ const trip=mock.tables.trips.find(t=>t.id===id(41))!;trip.start_date='2027-01-17';trip.end_date='2027-01-20';
+ mock.tables.wallet_items.push({id:id(890),trip_id:id(41),title:'合成行前當地票',category:'ticket',created_by:id(22),version:1,use_local:'2027-01-16T08:30',tz:'Asia/Seoul',reservation_status:'reserved',payment_status:'unpaid',ticket_status:'received'});
+ mock.tables.wallet_item_holders.push({wallet_item_id:id(890),member_id:id(22)});
+ await page.goto('/');await expect(page.getByTestId('travel-today')).toContainText('合成行前當地票');expect(mock.blocked).toEqual([]);
+});
 });

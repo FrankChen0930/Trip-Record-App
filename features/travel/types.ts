@@ -1,4 +1,4 @@
-import type { TransportMode, TravelOrderStatus } from '../../lib/domain/travel';
+import type { TransportMode, TravelOrderStatus } from '../../lib/domain/travel.ts';
 export const categories = { flight: '航空', lodging: '住宿', transport: '交通', ticket: '門票', experience: '體驗', restaurant: '餐廳', rental: '租車', internet: '網路', insurance: '保險', other: '其他' } as const;
 export type Category = keyof typeof categories;
 export type RefType = 'flight_segment' | 'lodging_stay' | 'transport_segment' | 'wallet_item';

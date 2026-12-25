@@ -199,6 +199,7 @@ test('R11 actual PlanPage keeps cached accommodation editors mounted and disable
     '@/features/plan/hooks/usePlanMutations': mutations,
     '@/features/plan/PretripPanel': {},
     '@/features/plan/pretripApi': { pretripEnabled: false },
+    '@/features/travel/api': { travelEnabled: false },
     '@/features/trips/hooks/useTrip': { useTrip: () => ({ data: {} }) },
     '@/features/wishlist/hooks/useWishPlaces': { useWishPlaces: () => ({ data: [] }) },
     '@/features/plan/hooks/usePanelSizes': { usePanelSizes: () => ({ values: { map: 0.4, mobile: 40, bucket: 300 }, limits: { map: {}, mobile: {}, bucket: {} }, style: {}, change: noop, reset: noop }) },

@@ -1,3 +1,4 @@
+import { membershipEnabled } from '@/features/management/hooks';
 import { supabase } from '@/lib/supabase/client';
 import type { Expense } from '@/lib/types';
 import { MULTI_CURRENCY } from '@/lib/featureFlags';
@@ -6,7 +7,7 @@ import type { ExpenseInput } from './payload';
 export type { ExpenseInput } from './payload';
 export const expensesApi = {
   list: (tripId: string) =>
-    supabase.from('trip_expenses').select(MULTI_CURRENCY ? currencyColumns : legacyColumns).eq('trip_id', tripId).order('created_at', { ascending: false }).returns<Expense[]>(),
+    supabase.from('trip_expenses').select((MULTI_CURRENCY ? currencyColumns : legacyColumns)+(membershipEnabled?',created_by':'')).eq('trip_id', tripId).order('created_at', { ascending: false }).returns<Expense[]>(),
   create: (payload: ExpenseInput) =>
     supabase.from('trip_expenses').insert([expensePayload(payload, MULTI_CURRENCY)]).select('id'),
   update: (id: string, payload: ExpenseInput) =>

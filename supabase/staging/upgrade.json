@@ -102,12 +102,22 @@
       "transaction": false
     },
     {
+      "path": "supabase/phase2/20261226000500_travel_money.sql",
+      "sha256": "6fad24f48b9f150cd4328581ca20e761c387cbc2680726c0fd35d3f34c8bd101",
+      "transaction": false
+    },
+    {
       "path": "supabase/phase3/20261226000400_import_batches.sql",
       "sha256": "604228fdf3e9b20f1f3a352bfba081b4f8b637e77b95e3932b2c0d87e09f7ef5",
       "transaction": false
     }
   ],
   "rollback": [
+    {
+      "path": "supabase/phase2/20261226000500_travel_money.rollback.sql",
+      "sha256": "95ec23cc9096d87b256db3581200f3abd80170c51a2f45b697d9a4807d3c1a7e",
+      "transaction": false
+    },
     {
       "path": "supabase/phase2/20261226000400_pretrip.rollback.sql",
       "sha256": "4b345b5d0b9882e1ae2636e91976486d00d4b3f23de412df201fcae351d3b6db",

@@ -8,6 +8,8 @@ test('original currency precision, zero and unknown amounts remain distinct',()=
  assert.deepEqual(bookingPrice('','KRW'),{price_minor:null,currency:null});
  assert.equal(decimalPrice(1250,'TWD'),'12.50');
  assert.equal(decimalPrice(0,'TWD'),'0.00');
+ assert.equal(decimalPrice(BigInt(-1),'TWD'),'-0.01');
+ assert.equal(decimalPrice(BigInt('18014398509481982'),'TWD'),'180143985094819.82');
  assert.throws(()=>bookingPrice('1.2','KRW'));
  assert.throws(()=>bookingPrice('-1','TWD'));
  assert.throws(()=>bookingPrice('9007199254740992','KRW'));

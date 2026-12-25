@@ -25,6 +25,18 @@
   ],
   [
     "public",
+    "booking_payment_events",
+    "payment_read",
+    "PERMISSIVE",
+    [
+      "authenticated"
+    ],
+    "SELECT",
+    "travel_can_read_private(trip_id)",
+    null
+  ],
+  [
+    "public",
     "booking_private_details",
     "travel_insert",
     "PERMISSIVE",
@@ -622,6 +634,18 @@
     "UPDATE",
     "travel_can_edit(trip_id)",
     "travel_can_edit(trip_id)"
+  ],
+  [
+    "public",
+    "travel_timeline_refs",
+    "travel_read",
+    "PERMISSIVE",
+    [
+      "authenticated"
+    ],
+    "SELECT",
+    "(travel_can_read_private(trip_id) AND\nCASE\n    WHEN (ref_type = 'flight_segment'::text) THEN travel_flight_read(ref_id)\n    ELSE (travel_ref_trip(ref_type, ref_id) = trip_id)\nEND)",
+    null
   ],
   [
     "public",

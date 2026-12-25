@@ -8,9 +8,10 @@ export function bookingPrice(amount: string, currency: string): { price_minor: n
  if (!Number.isSafeInteger(minor)||minor<0) throw new Error('金額須為有效的非負原幣金額');
  return {price_minor:minor,currency:parsed.currency};
 }
-export function decimalPrice(minor: number | null | undefined,currency: string | null | undefined): string {
+export function decimalPrice(minor: number | string | bigint | null | undefined,currency: string | null | undefined): string {
  if(minor==null||!currency||!Object.hasOwn(currencyExponents,currency))return '';
  const exponent=currencyExponents[currency as Currency];
- const digits=String(minor).padStart(exponent+1,'0');
- return exponent?`${digits.slice(0,-exponent)}.${digits.slice(-exponent)}`:digits;
+ const raw=String(minor),sign=raw.startsWith('-')?'-':'';
+ const digits=(sign?raw.slice(1):raw).padStart(exponent+1,'0');
+ return sign+(exponent?`${digits.slice(0,-exponent)}.${digits.slice(-exponent)}`:digits);
 }

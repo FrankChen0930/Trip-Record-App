@@ -3,6 +3,7 @@
 import { confirmInSession, isSessionChangedError } from '@/features/auth/sessionBoundary';
 import QueryError from '@/components/QueryError';
 import { travelEnabled } from '@/features/travel/api';
+import { FixedTimeline } from '@/features/travel/FixedTimeline';
 import { TodayCard } from '@/features/travel/TodayCard';
 
 import { useEffect, useState, useRef, useMemo } from 'react';
@@ -43,7 +44,7 @@ export default function TripMasterPage() {
   const { data: members, error: rosterError, isLoading: rosterLoading } = useTripMembers(tripId);
   const { data: itineraryBundle, isLoading: loading, refetch: refetchItinerary } = useItinerary(tripId);
   const data = useMemo(() => itineraryBundle?.items ?? [], [itineraryBundle]);
-  const accommodations = itineraryBundle?.accommodations ?? [];
+  const accommodations = tripInfo?.legacy_eligible===false ? [] : itineraryBundle?.accommodations ?? [];
   const saveItinerary = useSaveItinerary(tripId);
   const deleteItinerary = useDeleteItinerary(tripId);
   const updateTicket = useUpdateMemberTicket(tripId);
@@ -207,6 +208,7 @@ export default function TripMasterPage() {
       <main className="detail-body">
         <section className="trip-detail-tiles detail-main">
           <DaySummary day={activeDay} date={dayDate(tripInfo?.start_date, activeDay, showDayZero)} items={currentItems} legs={travelLegs} stay={todayStay} />
+          {travelEnabled && tripId && <FixedTimeline tripId={tripId} date={tripInfo?.start_date?new Date(Date.parse(tripInfo.start_date+'T00:00:00Z')+(activeDay-1)*86400000).toISOString().slice(0,10):''} items={currentItems}/>}
           {loading ? <ItinerarySkeleton /> : <DayTimeline key={activeDay} items={currentItems} legs={travelLegs} highlightedId={highlightedId} onHighlight={setHighlightedId} onEdit={handleEdit} onDelete={handleDelete} onTicket={updateMemberTicket} members={memberNicknames} itemRefs={itemRefs} />}
           {!loading && todayStay && <div className="detail-mobile-stay"><StayCard stay={todayStay} /></div>}
         </section>

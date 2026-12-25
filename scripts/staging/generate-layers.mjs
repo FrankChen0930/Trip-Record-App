@@ -50,7 +50,7 @@ export async function generate(sourceTree) {
       layer, sourceHead, sourceDirty, generated: true,
       blocked: [],
       files: await files(paths),
-      rollback: layer === 'hotfix_baseline' ? await files(rollbackNames.map(name => `supabase/staging/snapshots/hotfix/${name}.sql`)) : layer === 'upgrade' ? await files(['supabase/phase2/20261226000400_pretrip.rollback.sql']) : [],
+      rollback: layer === 'hotfix_baseline' ? await files(rollbackNames.map(name => `supabase/staging/snapshots/hotfix/${name}.sql`)) : layer === 'upgrade' ? await files(['supabase/phase2/20261226000500_travel_money.rollback.sql','supabase/phase2/20261226000400_pretrip.rollback.sql']) : [],
       optional: layer === 'legacy_baseline' ? [] : [{
         description: '00400 optional publication sweep; owner review required, after 00600 and before 00200',
         after: hotfix.find(path => path.includes('00600')),

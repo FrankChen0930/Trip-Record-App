@@ -1,4 +1,6 @@
 'use client';
+import { TodayCard } from '@/features/travel/TodayCard';
+import { travelEnabled } from '@/features/travel/api';
 import { membershipEnabled } from '@/features/management/hooks';
 
 import { confirmInSession, isSessionChangedError } from '@/features/auth/sessionBoundary';
@@ -210,6 +212,7 @@ export default function HomePage() {
       {(tripsError || groupsError || groupMembersError) && <QueryError error={tripsError || groupsError || groupMembersError} message="旅程或群組資料載入失敗，請重新整理後再試。" />}
       {!isAdmin && !groupsError && !groupMembersError && !groupsLoading && !groupMembersLoading && availableGroups.length === 0 && <p role="status" className="p-4">你尚未加入群組，無法建立旅程。請聯絡管理員。</p>}
       <p className="px-4 text-xs">未設群組的歷史旅程僅管理員可見。</p>
+      {travelEnabled && mounted && filteredTrips.filter(trip=>!trip.shared_preview).map(trip=><TodayCard key={trip.id} trip={trip} items={[]} home/>)}
       {!mounted || loading ? <main className="home-layout" aria-label="載入旅程" aria-busy="true"><div className="grid gap-8 lg:grid-cols-3"><TripCardSkeleton /><TripCardSkeleton /><TripCardSkeleton /></div></main>
         : (tripsError || groupsError || groupMembersError) ? null
         : theme === 'postcard' ? <HomePostcard {...layoutProps} />

@@ -3,6 +3,7 @@
 import { confirmInSession, isSessionChangedError } from '@/features/auth/sessionBoundary';
 import { useCoverUrl } from '@/features/trips/hooks/useCoverUrl';
 import QueryError from '@/components/QueryError';
+import { membershipEnabled } from '@/features/management/hooks';
 import { useCurrentMember } from '@/features/members/hooks/useCurrentMember';
 
 import { useEffect, useState, useSyncExternalStore } from 'react';
@@ -447,15 +448,15 @@ export default function TripExpensePage() {
                     <span className={`font-mono font-bold text-[var(--color-ink)] mr-2 ${MULTI_CURRENCY ? 'text-sm lg:text-xl max-w-[48vw] break-words' : 'text-xl lg:text-2xl'}`}>{MULTI_CURRENCY ? <ConvertedAmount amount={exp} base={currencyCode(baseCurrency)} rates={currencySettings.rates.data ?? []} /> : `$${Number(exp.amount).toFixed(0)}`}</span>
                     {/* 操作鈕常駐（行動裝置沒有 hover） */}
                     <div className="flex flex-col gap-1">
-                      <button onClick={() => handleEditClick(exp)} className="p-1.5 lg:p-2.5 bg-[var(--color-bg-page)] rounded-lg text-[var(--color-ink-muted)] hover:text-[var(--color-primary-strong)] hover:bg-[var(--color-primary-soft)] transition-all" title="編輯">
+                      {(!membershipEnabled||exp.created_by===myId)&&<button onClick={() => handleEditClick(exp)} className="p-1.5 lg:p-2.5 bg-[var(--color-bg-page)] rounded-lg text-[var(--color-ink-muted)] hover:text-[var(--color-primary-strong)] hover:bg-[var(--color-primary-soft)] transition-all" title="編輯">
                         <Edit2 className="w-4 h-4" />
-                      </button>
+                      </button>}
                       <button onClick={() => handleCopyClick(exp)} className="p-1.5 lg:p-2.5 bg-[var(--color-bg-page)] rounded-lg text-[var(--color-ink-muted)] hover:text-[var(--color-primary-strong)] hover:bg-[var(--color-primary-soft)] transition-all" title="複製">
                         <Copy className="w-4 h-4" />
                       </button>
-                      <button onClick={() => handleDelete(exp.id)} className="p-1.5 lg:p-2.5 bg-[var(--color-bg-page)] rounded-lg text-[var(--color-ink-muted)] hover:text-red-500 hover:bg-red-50 transition-all" title="刪除">
+                      {(!membershipEnabled||exp.created_by===myId)&&<button onClick={() => handleDelete(exp.id)} className="p-1.5 lg:p-2.5 bg-[var(--color-bg-page)] rounded-lg text-[var(--color-ink-muted)] hover:text-red-500 hover:bg-red-50 transition-all" title="刪除">
                         <Trash2 className="w-4 h-4" />
-                      </button>
+                      </button>}
                     </div>
                   </div>
                 </div>

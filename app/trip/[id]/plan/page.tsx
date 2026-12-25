@@ -1,4 +1,5 @@
 'use client';
+import { travelEnabled } from '@/features/travel/api';
 
 import { captureSessionOperation, confirmInSession, isSessionChangedError } from '@/features/auth/sessionBoundary';
 import { authFetch } from '@/lib/authFetch';
@@ -768,7 +769,7 @@ export default function PlanPage() {
                          onEditItem={openEditItin}
                        />
                      ))}
-                     <AccommodationCell day={d} data={accommodations.find(a => a.day === d)} tripId={tripId as string} disabled={planError} />
+                     {travelEnabled && tripInfo?.legacy_eligible===false ? <a className="block p-3 underline" href={`/trip/${tripId}/wallet`}>管理多晚住宿與換宿</a> : <AccommodationCell day={d} data={accommodations.find(a => a.day === d)} tripId={tripId as string} disabled={planError} />}
                      <div className="h-8 bg-[var(--color-bg-page)] border-r border-[var(--color-border)] border-b"></div>
                    </div>
                  ))}

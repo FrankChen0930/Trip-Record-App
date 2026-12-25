@@ -1,4 +1,6 @@
 'use client';
+import { useConfirm } from '@/components/ConfirmDialog';
+import { confirmInSession } from '@/features/auth/sessionBoundary';
 import { useState } from 'react';
 import { Input } from '@/components/ui/Input';
 import { Button } from '@/components/ui/Button';
@@ -18,8 +20,9 @@ export const modeLabels=['步行','捷運／地鐵','公車','計程車','叫車
 export function TravelForm({kind,tripId,initial,memberIds,onSaved,onClose}:{kind:Kind;tripId:string;initial?:Booking;memberIds:string[];onSaved:(row:Booking)=>void;onClose:()=>void}) {
  const {myId}=useCurrentMember(),{data:members,error:membersError,isLoading:membersLoading}=useTripMembers(tripId);
  const travel=useTravel(tripId);
+ const {confirm}=useConfirm();
  const [committed,setCommitted]=useState<Booking|undefined>(initial);
- const [linked,setLinked]=useState(memberIds);
+
  const initialValue=(name:string)=>initial && name in initial ? String((initial as unknown as Record<string,unknown>)[name]??'') : '';
  const save=useTravelSave(async (form:FormData,operation)=>{
    const str=(key:string)=>String(form.get(key)??'').trim();
@@ -27,11 +30,6 @@ export function TravelForm({kind,tripId,initial,memberIds,onSaved,onClose}:{kind
    const time=(key:string,tz:string)=>{const value=str(key);try{if(value) instant(value,tz);}catch{throw new Error('當地日期時間或時區無效，請核對日光節約時間');}return value||null;};
    const tz=str('tz')||'Asia/Seoul';
    if(!isTimeZone(tz)) throw new Error('請填寫有效的 IANA 時區，例如 Asia/Seoul');
-   if (kind==='flight' && committed && !initial) {
-     const selected=form.getAll('member').map(String), missing=selected.filter(id=>!linked.includes(id));
-     await travelApi.addMembers('flight',committed.id,missing,operation);
-     operation.assert(); setLinked([...linked,...missing]);
-   }
    const base={trip_id:tripId};
    const price=kind==='stay'||kind==='transport'?bookingPrice(str('amount'),str('currency')):null;
    let row:Booking;
@@ -40,7 +38,7 @@ export function TravelForm({kind,tripId,initial,memberIds,onSaved,onClose}:{kind
      const dep=time('dep_local',depTz)!,arr=time('arr_local',arrTz)!;
      if(instant(arr,arrTz)<instant(dep,depTz)) throw new Error('抵達時間不可早於出發時間');
      const input={...base,airline:nullable('airline'),flight_no:nullable('flight_no'),dep_airport:nullable('dep_airport'),arr_airport:nullable('arr_airport'),dep_terminal:nullable('dep_terminal'),arr_terminal:nullable('arr_terminal'),dep_local:dep,dep_tz:depTz,arr_local:arr,arr_tz:arrTz,cabin:nullable('cabin'),notes:nullable('notes'),created_by:(committed as Flight|undefined)?.created_by??myId!};
-     row=committed?await travelApi.update('flight_segments',committed.id,committed.version,input,operation):await travelApi.create('flight_segments',input,operation);
+     row=await travelApi.saveBooking('flight',input,form.getAll('member').map(String),committed?.id??null,committed?.version??null,operation);
    } else if(kind==='stay') {
      const checkIn=time('check_in_local',tz)!,checkOut=time('check_out_local',tz)!;
      if(checkOut<=checkIn) throw new Error('退房時間須晚於入住時間');
@@ -48,7 +46,7 @@ export function TravelForm({kind,tripId,initial,memberIds,onSaved,onClose}:{kind
      const cancel=str('free_cancel_until');
      if(cancel && (!/(?:Z|[+-]\d{2}:\d{2})$/.test(cancel)||!Number.isFinite(Date.parse(cancel)))) throw new Error('取消期限須包含日期與時區，例如 2027-01-15T18:00:00+09:00');
      const input={...base,name:str('name'),address:nullable('address'),map_url:nullable('map_url'),check_in_local:checkIn,check_out_local:checkOut,tz,breakfast:form.has('breakfast'),notes:nullable('notes'),free_cancel_until:cancel||null,total_price_minor:price!.price_minor,currency:price!.currency};
-     row=committed?await travelApi.update('lodging_stays',committed.id,committed.version,input,operation):await travelApi.create('lodging_stays',input,operation);
+     row=await travelApi.saveBooking('stay',input,form.getAll('member').map(String),committed?.id??null,committed?.version??null,operation);
    } else if(kind==='transport') {
      const depTz=str('dep_tz'),arrTz=str('arr_tz');
      const dep=time('dep_local',depTz),arr=time('arr_local',arrTz);
@@ -60,16 +58,10 @@ export function TravelForm({kind,tripId,initial,memberIds,onSaved,onClose}:{kind
      const use=time('use_local',tz),previous=committed as Wallet|undefined;
      const [refType,refId]=str('reference').split(':');
      const input={...base,category:str('category') as Wallet['category'],title:str('title'),use_local:use,tz:use?tz:null,ref_type:refId?refType as Wallet['ref_type']:null,ref_id:refId||null,reservation_status:str('reservation_status') as Wallet['reservation_status'],payment_status:str('payment_status') as Wallet['payment_status'],ticket_status:str('ticket_status') as Wallet['ticket_status'],created_by:previous?.created_by??myId!};
-     row=committed?await travelApi.update('wallet_items',committed.id,committed.version,input,operation):await travelApi.create('wallet_items',input,operation);
+     if(input.reservation_status==='cancelled' && previous?.reservation_status!=='cancelled' && !await confirmInSession(()=>confirm({message:'取消此訂單？請核對相關固定行程與付款；既有支出會保留，不會自動刪帳。',confirmText:'仍要取消',danger:true}))) throw new Error('尚未取消訂單');
+     row=await travelApi.saveBooking('wallet',input,form.getAll('member').map(String),committed?.id??null,committed?.version??null,operation);
    }
-   // Preserve the saved row/version for retry if a membership request fails. No duplicate bookings.
-   operation.assert();
-   setCommitted(row);
-   if(kind!=='transport') {
-     const selected=form.getAll('member').map(String),missing=selected.filter(id=>!linked.includes(id));
-     await travelApi.addMembers(kind,row.id,missing,operation);operation.assert();setLinked([...linked,...missing]);
-   }
-   operation.assert();
+   operation.assert(); setCommitted(row);
    onSaved(row);return row;
  });
  const field=(name:string,label:string,type='text',required=false,defaultValue='')=><label key={name} className="block text-sm">{label}<Input name={name} type={type} required={required} defaultValue={initialValue(name)||defaultValue}/></label>;
@@ -110,11 +102,10 @@ export function TravelForm({kind,tripId,initial,memberIds,onSaved,onClose}:{kind
      {kind==='stay'&&field('free_cancel_until','免費取消期限（含時區）')}
    </div></details>}
    {(kind==='flight'||kind==='stay')&&field('notes','共用備註（請勿填寫密碼或票碼）')}
-   {kind!=='transport'&&<fieldset className="space-y-2"><legend>適用成員（可新增，撤權需由 Owner 處理）</legend>
-     {membersError?<p role="alert">成員載入失敗</p>:membersLoading?<p role="status">載入成員中…</p>:members.map(m=><label className="block" key={m.id}><input type="checkbox" name="member" value={m.id} defaultChecked={linked.includes(m.id)||(!initial&&m.id===myId)} onChange={e=>{if(linked.includes(m.id)&&!e.target.checked)e.target.checked=true;}}/> {m.nickname}</label>)}
+   {kind!=='transport'&&<fieldset className="space-y-2"><legend>適用成員（可新增、移除或更換）</legend>
+     {membersError?<p role="alert">成員載入失敗</p>:membersLoading?<p role="status">載入成員中…</p>:members.map(m=><label className="block" key={m.id}><input type="checkbox" name="member" value={m.id} defaultChecked={memberIds.includes(m.id)||(!initial&&m.id===myId)}/> {m.nickname}</label>)}
    </fieldset>}
    <div className="rounded-xl p-3 bg-[var(--color-surface-muted)]"><h4 className="font-bold">僅自己可見</h4><p className="text-sm">儲存後點「私人資料」填寫訂位碼、座位與票券網址。</p></div>
-   {committed&&!initial&&<p role="status">主要資料已儲存；若成員連結失敗，可再次儲存重試。</p>}
    {save.isError&&<p role="alert">{save.error.message}</p>}
    <div className="flex gap-3"><Button type="submit" disabled={save.isPending||!!membersError||membersLoading}>儲存{kindLabels[kind]}</Button><Button type="button" variant="ghost" onClick={onClose}>取消</Button></div>
  </form>;

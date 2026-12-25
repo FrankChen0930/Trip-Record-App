@@ -15,5 +15,5 @@ export function useTravelPrivate(kind: RefType, id: string | null) {
 }
 export function useTravelSave<T>(save: (input:T, operation:SessionOperation)=>Promise<unknown>) {
   const client=useQueryClient();
-  return useMutation({mutationFn:(input:T)=>{const operation=captureSessionOperation();return operation.run(()=>save(input,operation));},onSuccess:()=>client.invalidateQueries({queryKey:['travel']})});
+  return useMutation({mutationFn:(input:T)=>{const operation=captureSessionOperation();return operation.run(()=>save(input,operation));},onSuccess:async()=>{await Promise.all([client.invalidateQueries({queryKey:['travel']}),client.invalidateQueries({queryKey:['expenses']})]);}});
 }

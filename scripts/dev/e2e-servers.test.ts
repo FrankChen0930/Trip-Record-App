@@ -40,9 +40,9 @@ test('controller and reloaded worker configs preserve every project/server URL a
       (await import(${JSON.stringify(configUrl)} + '?controller')).default,
       (await import(${JSON.stringify(configUrl)} + '?worker')).default,
     ];
-    const cases = [['phase1-management', 'phase1-management.spec.ts'], ['currency-mobile', 'multi-currency.spec.ts'], ['travel-mobile', 'travel.spec.ts'], ['ai-import-mobile', 'ai-import.spec.ts']];
+    const cases = [['phase1-management', 'phase1-management.spec.ts'], ['currency-mobile', 'multi-currency.spec.ts'], ['travel-mobile', 'travel.spec.ts'], ['travel-desktop', 'travel.spec.ts'], ['ai-import-mobile', 'ai-import.spec.ts']];
     for (const config of configs) {
-      if (config.projects.length !== 7 || config.webServer.length !== 5) process.exit(1);
+      if (config.projects.length !== 8 || config.webServer.length !== 5) process.exit(1);
       for (const [name, file] of cases) {
         const project = config.projects.find(p => p.name === name);
         if (!project.testMatch.test(file)) process.exit(2);

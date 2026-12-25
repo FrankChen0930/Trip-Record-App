@@ -1,17 +1,21 @@
 'use client';
+import { Payments } from './Payments';
 import { useState } from 'react';
 import Modal from '@/components/Modal';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { useCurrentMember } from '@/features/members/hooks/useCurrentMember';
 import { useTripMembers } from '@/features/members/hooks/useTripMembers';
-import { useTravelPrivate, useTravelSave } from './hooks';
+import { useTravel, useTravelPrivate, useTravelSave } from './hooks';
 import { travelApi } from './api';
 import { safeTravelUrl } from './selection';
 import { bookingPrice, decimalPrice } from './pricing';
 import type { RefType, PrivateDetails } from './types';
 export function TravelDetails({kind,id,title,tripId,onClose}:{kind:RefType;id:string;title:string;tripId:string;onClose:()=>void}) {
  const query=useTravelPrivate(kind,id), {myId}=useCurrentMember();
+ const travel=useTravel(tripId);
+ const reference=kind==='wallet_item'?travel.data?.wallet.find(w=>w.id===id):null;
+ const related=useTravelPrivate(reference?.ref_type??'wallet_item',reference?.ref_id??null);
  const {data:members,isLoading:membersLoading,error:membersError}=useTripMembers(tripId);
  const [edit,setEdit]=useState(false);
  const mine=query.data?.find(d=>d.owner_member_id===myId);
@@ -25,10 +29,12 @@ export function TravelDetails({kind,id,title,tripId,onClose}:{kind:RefType;id:st
    return mine?travelApi.update('booking_private_details',mine.id,mine.version,payload,operation):travelApi.create('booking_private_details',payload,operation);
  });
  return <Modal isOpen onClose={onClose} title={title}>
+   <Payments tripId={tripId} kind={kind} id={id}/>
    <p className="text-sm mb-4">私人資料僅本人及明確授權者可見。</p>
    {query.isPending?<p role="status">載入私人資料中…</p>:query.isError?<p role="alert">私人資料載入失敗 <Button onClick={()=>query.refetch()}>重試</Button></p>:<>
      {!query.data?.length && <p>尚無可讀取的私人資料。</p>}
      {query.data?.map(detail=><PrivateView key={detail.id} detail={detail}/>)}
+     {!!reference?.ref_id&&<div className="my-3"><h3 className="font-bold">關聯訂單的授權私人資料</h3>{related.isError?<p role="alert">關聯私人資料載入失敗</p>:related.data?.map(detail=><PrivateView key={detail.id} detail={detail}/>)}</div>}
      <Button variant="secondary" onClick={()=>setEdit(!edit)}>編輯自己的私人資料</Button>
      {edit && <form className="space-y-3 mt-4" onSubmit={async e=>{e.preventDefault();await save.mutateAsync(new FormData(e.currentTarget)).then(()=>setEdit(false)).catch(()=>{});}}>
        <h3 className="font-bold">僅自己可見</h3>

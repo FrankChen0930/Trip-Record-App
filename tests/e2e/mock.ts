@@ -1,3 +1,4 @@
+import { travelRpc } from './travel-rpc';
 import { readFileSync } from 'node:fs';
 import { test as base, expect } from '@playwright/test';
 import { seed, id, type Row } from './seed';
@@ -14,13 +15,13 @@ export const test = base.extend<{ mock: { writes: Write[]; blocked: string[]; ta
   mock: [async ({ page, context, member, rpcAvailable, baseURL, phase1, clockTime }, use, testInfo) => {
     if (clockTime) await page.clock.install({ time: new Date(clockTime) });
     const tables = seed(), writes: Write[] = [], blocked: string[] = [];
-    if (testInfo.project.name === 'currency-mobile') {
+    if (['currency-mobile','travel-mobile','travel-desktop'].includes(testInfo.project.name)) {
       for (const trip of tables.trips) trip.base_currency = 'TWD';
       for (const exp of tables.trip_expenses) Object.assign(exp, { currency: 'TWD', amount_minor: String(Math.round(Number(exp.amount) * 100)), fx_rate_to_base: null, fx_source: 'none', fx_recorded_at: null, kind: 'actual', category: 'other', custom_label: '' });
       tables.trip_fx_rates = [];
       tables.trip_category_budgets = [];
     }
-    for (const table of ['trip_plans','candidate_votes','candidate_private_notes','candidate_lists','candidate_list_items','trip_plan_snapshots','flight_segments','flight_segment_passengers','lodging_stays','lodging_stay_members','transport_segments','wallet_items','wallet_item_holders','booking_private_details','travel_preparation_status']) tables[table] = [];
+    for (const table of ['trip_plans','candidate_votes','candidate_private_notes','candidate_lists','candidate_list_items','trip_plan_snapshots','flight_segments','flight_segment_passengers','lodging_stays','lodging_stay_members','transport_segments','wallet_items','wallet_item_holders','booking_private_details','travel_preparation_status','booking_payment_events','travel_timeline_refs']) tables[table] = [];
     // Private media fixtures: exercise actual client signed-URL paths, never r2.dev.
     for (const photo of tables.trip_photos) {
       photo.is_storage = true;
@@ -64,7 +65,8 @@ export const test = base.extend<{ mock: { writes: Write[]; blocked: string[]; ta
       if (table === 'booking_private_details') return canTrip(refTrip(row.ref_type,row.ref_id)) && (row.owner_member_id === me.id || (row.shared_with as string[] | undefined)?.includes(String(me.id)) === true);
       if (table === 'wallet_items') return canTrip(row.trip_id) && (row.created_by === me.id || tables.wallet_item_holders.some(h => h.wallet_item_id === row.id && h.member_id === me.id));
       if (table === 'wallet_item_holders') { const parent=tables.wallet_items.find(w=>w.id===row.wallet_item_id); return !!parent && canRead('wallet_items',parent); }
-      if (table === 'flight_segment_passengers') return canTrip(refTrip('flight_segment',row.segment_id));
+      if (table === 'flight_segments') return canTrip(row.trip_id)&&tables.flight_segment_passengers.some(p=>p.segment_id===row.id&&p.member_id===me.id);
+      if (table === 'flight_segment_passengers') return canTrip(refTrip('flight_segment',row.segment_id))&&row.member_id===me.id;
       if (table === 'lodging_stay_members') return canTrip(refTrip('lodging_stay',row.stay_id));
       if (table === 'travel_preparation_status') return false; // baseline has no organizer field
       if (table === 'trips') return canTrip(row.id);
@@ -162,6 +164,9 @@ export const test = base.extend<{ mock: { writes: Write[]; blocked: string[]; ta
       if (url.pathname.startsWith('/realtime/')) { await route.abort(); return; }
       if (url.pathname.startsWith('/rest/v1/rpc/')) {
         const rpcName = url.pathname.split('/').at(-1)!;
+        const travelArgs=req.postDataJSON()??{};
+        const travelResponse=travelRpc(tables,me,canTrip,()=>id(next++),rpcName,travelArgs);
+        if(travelResponse){writes.push({table:rpcName,method:req.method(),body:travelArgs,query:''});await json(travelResponse.error??travelResponse.data,travelResponse.error?400:200);return;}
         if (phase1) {
           const args = req.postDataJSON() ?? {};
           writes.push({ table: rpcName, method: req.method(), body: args, query: '' });

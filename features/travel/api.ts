@@ -12,6 +12,25 @@ async function rows<T>(table: string, tripId: string): Promise<T[]> {
   if(error) throw new Error(error.message); return data as T[];
 }
 export const travelApi = {
+  async saveBooking(kind: 'flight'|'stay'|'wallet', input: Record<string, unknown>, memberIds: string[], id: string | null, version: number | null, operation: SessionOperation) {
+    enabled();
+    const {created_by: _owner, ...payload}=input; void _owner;
+    const {data,error}=await operation.run(()=>supabase.rpc('app_save_travel_booking',{p_kind:kind,p_id:id,p_version:version,p_input:payload,p_members:memberIds}));
+    if(error) throw new Error(error.code==='40001'?conflictMessage:error.message);
+    return data as Flight|Stay|Wallet;
+  },
+  async bookingMembers(kind: 'flight'|'stay'|'wallet', id: string) {
+    enabled(); const {data,error}=await supabase.rpc('app_travel_booking_members',{p_kind:kind,p_id:id});
+    if(error) throw new Error(error.message); return data as string[];
+  },
+  async recordPayment(input: Record<string, unknown>, operation: SessionOperation) {
+    enabled(); const {data,error}=await operation.run(()=>supabase.rpc('app_record_booking_payment',input));
+    if(error) throw new Error(error.message); return data as string;
+  },
+  async decidePayment(id:string, decision:'accept'|'later'|'reject', operation:SessionOperation) {
+    enabled(); const {data,error}=await operation.run(()=>supabase.rpc('app_decide_booking_payment',{p_event:id,p_decision:decision}));
+    if(error) throw new Error(error.message); return data;
+  },
   async list(tripId: string): Promise<TravelData> {
     enabled();
     const [flights,stays,transports,wallet,preparation]=await Promise.all([

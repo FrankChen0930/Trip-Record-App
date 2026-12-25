@@ -62,6 +62,7 @@ export interface Member {
 }
 
 export interface Expense {
+  created_by?: string | null;
   currency?: string;
   amount_minor?: string | null;
   fx_rate_to_base?: string | null;
