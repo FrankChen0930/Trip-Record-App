@@ -5,13 +5,13 @@ test('workers reuse all controller ports instead of allocating unreachable endpo
   const controller: Record<string, string> = {};
   let port = 32100;
   const expected = e2ePorts(controller, () => ++port);
-  assert.deepEqual(expected, { port: 32101, phase1Port: 32102, currencyPort: 32103, travelPort: 32104, importPort: 32105 });
+  assert.deepEqual(expected, { port: 32101, phase1Port: 32102, currencyPort: 32103, travelPort: 32104, importPort: 32105, phase4Port: 32106 });
   for (let worker = 0; worker < 3; worker++) {
     assert.deepEqual(e2ePorts({ ...controller }, () => { throw new Error('worker must not allocate'); }), expected);
   }
 });
 test('explicit valid ports are preserved and invalid or shared ports are rejected', () => {
-  assert.deepEqual(e2ePorts({ TRIP_E2E_PORT: '32100', TRIP_E2E_PHASE1_PORT: '32101', TRIP_E2E_TRAVEL_PORT: '32102', TRIP_E2E_IMPORT_PORT: '32103' }, () => 1), { port: 32100, phase1Port: 32101, currencyPort: 1, travelPort: 32102, importPort: 32103 });
+  assert.deepEqual(e2ePorts({ TRIP_E2E_PORT: '32100', TRIP_E2E_PHASE1_PORT: '32101', TRIP_E2E_TRAVEL_PORT: '32102', TRIP_E2E_IMPORT_PORT: '32103', TRIP_E2E_PHASE4_PORT: '32104' }, () => 1), { port: 32100, phase1Port: 32101, currencyPort: 1, travelPort: 32102, importPort: 32103, phase4Port: 32104 });
   for (const invalid of ['', '0', '-1', '65536', 'NaN', '1.5']) {
     assert.throws(() => e2ePorts({ TRIP_E2E_PORT: invalid, TRIP_E2E_PHASE1_PORT: '32101' }, () => 1), /Invalid isolated test port/);
     assert.throws(() => e2ePorts({ TRIP_E2E_PORT: '32101', TRIP_E2E_PHASE1_PORT: invalid }, () => 1), /Invalid isolated test port/);

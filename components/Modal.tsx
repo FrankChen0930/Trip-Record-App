@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 
 interface ModalProps {
   isOpen: boolean;
@@ -31,7 +32,8 @@ function OpenModal({ onClose, children, title }: ModalProps) {
     setTimeout(onClose, 300);
   };
 
-  return (
+  // Body-level: a panel with its own z-index would otherwise trap the dialog under page headers.
+  return createPortal(
     <div
       className={`modal-overlay ${isAnimating ? 'modal-overlay-visible' : ''}`}
       onClick={handleBackdropClick}
@@ -45,6 +47,7 @@ function OpenModal({ onClose, children, title }: ModalProps) {
         )}
         {children}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

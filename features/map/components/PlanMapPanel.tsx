@@ -185,8 +185,9 @@ export default function PlanMapPanel({ destination, tripId, itinerary, bucketLis
         className="w-full h-full"
       />
 
-      {/* 搜尋列（左上） */}
-      <form onSubmit={submitSearch} className="absolute top-3 left-3 z-[1000] flex gap-1.5 w-[min(360px,calc(100%-24px))]">
+      {/* 搜尋列與探索附近：寬度不足時換行，兩者不重疊 */}
+      <div className="absolute top-3 inset-x-3 z-[1000] flex flex-wrap justify-between gap-1.5 pointer-events-none">
+      <form onSubmit={submitSearch} className="flex gap-1.5 flex-1 min-w-[240px] max-w-[360px] pointer-events-auto">
         <div className="relative flex-1">
           <input
             value={searchText}
@@ -201,8 +202,7 @@ export default function PlanMapPanel({ destination, tripId, itinerary, bucketLis
         </button>
       </form>
 
-      {/* 探索附近（右上） */}
-      <div className="absolute top-3 right-3 z-[1000] flex gap-1">
+      <div className="flex gap-1 ml-auto pointer-events-auto">
         {NEARBY_KINDS.map((k) => (
           <button
             key={k.key}
@@ -217,6 +217,7 @@ export default function PlanMapPanel({ destination, tripId, itinerary, bucketLis
             <Compass className="w-3.5 h-3.5" />{k.label}
           </button>
         ))}
+      </div>
       </div>
 
       {/* 補定位模式橫幅 */}

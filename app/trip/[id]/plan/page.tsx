@@ -677,17 +677,17 @@ export default function PlanPage() {
       {/* Header */}
       {tripId && <PreferencesPanel trip={tripId} writable={!planError && !['completed','archived'].includes(tripInfo?.manual_lifecycle??tripInfo?.lifecycle??'planning')} />}
       {DESTINATIONS && tripId && <DestinationPanel trip={tripId} start={tripInfo?.start_date} end={tripInfo?.end_date} writable={!planError && !['completed','archived'].includes(tripInfo?.manual_lifecycle??tripInfo?.lifecycle??'planning')} />}
-      <div className="flex items-center justify-between p-4 border-b border-[var(--color-border)] bg-surface shadow-sm z-20 flex-shrink-0">
+      <div className="flex flex-wrap lg:flex-nowrap items-center justify-between gap-2 p-4 border-b border-[var(--color-border)] bg-surface shadow-sm z-20 flex-shrink-0">
         <div className="flex items-center gap-4">
           <button onClick={() => setSidebarOpen(true)} className="p-2 rounded-xl text-[var(--color-ink-muted)] hover:bg-[var(--color-primary-soft)] transition-colors">
             <Menu className="w-5 h-5" />
           </button>
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap lg:flex-nowrap items-center gap-x-3 gap-y-2">
             <div>
               <h1 className="font-black text-lg text-[var(--color-ink)] tracking-tight">行事曆規畫模式 (Beta)</h1>
               <p className="text-xs font-bold text-[var(--color-primary-strong)] tracking-normal">{tripInfo?.name}</p>
             </div>
-            <div className="h-6 w-px bg-[var(--color-border)] mx-2"></div>
+            <div className="hidden lg:block h-6 w-px bg-[var(--color-border)] mx-2"></div>
             <label className="flex items-center gap-2 cursor-pointer text-xs font-bold text-[var(--color-ink-muted)] bg-[var(--color-bg-page)] px-3 py-1.5 rounded-lg border border-[var(--color-border)] hover:bg-[var(--color-primary-soft)] transition-colors">
               <input type="checkbox" disabled={planError || (DESTINATIONS && (!destinations.query.data || destinations.mutation.isPending || ['completed','archived'].includes(tripInfo?.manual_lifecycle??tripInfo?.lifecycle??'')))} checked={showDayZero} onChange={e => handleToggleDayZero(e.target.checked)} className="accent-[var(--color-primary)]" />
               從 Day 0 開始計算
