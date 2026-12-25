@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { assertSafeDirectory, cli, entry, instance, layerPlan, options, prepareWorkdir, root, run, sql, status } from './common.mjs';
 import { preflight } from './local-preflight.mjs';
 import { excluded } from './common.mjs';
+import { isStrictPrefix, upgrade } from './local-upgrade.mjs';
 export function assertBindings(containers) {
   if (!containers.length || containers.some(c => !c.NetworkSettings?.Ports)) throw new Error('LOCAL_BINDING_MISSING');
   for (const container of containers) for (const bindings of Object.values(container.NetworkSettings?.Ports ?? {})) {
@@ -16,11 +17,16 @@ export async function start(o) {
   const ready = join(info.directory, 'ready.json');
   if (existsSync(ready)) {
     const previous = JSON.parse(readFileSync(ready, 'utf8'));
-    if (previous.port !== o.port || JSON.stringify(previous.files) !== JSON.stringify(plan)) throw new Error('LOCAL_PLAN_DRIFT_RESET_REQUIRED');
+    const appended = o.layer === 'c' && isStrictPrefix(previous.files, plan);
+    if (previous.port !== o.port || (!appended && JSON.stringify(previous.files) !== JSON.stringify(plan))) throw new Error('LOCAL_PLAN_DRIFT_RESET_REQUIRED');
     if (!await preflight(o.layer, o.port, console.log, { resume:true })) throw new Error('LOCAL_PREFLIGHT_BLOCKED');
     prepareWorkdir(o.layer, o.port);
     run(cli, ['start', '--workdir', info.directory, '-x', excluded, '--network-id', info.id], { timeout: 900000 });
     verifyBindings(info);
+    if (appended) {
+      await upgrade(o);
+      return;
+    }
     const current = status(o.layer);
     const stored = sql(current.DB_URL, "select value from app_local.installation where key='plan';", { readonly:true }).trim();
     if (stored !== JSON.stringify(plan)) throw new Error('LOCAL_VOLUME_STATE_MISMATCH');
