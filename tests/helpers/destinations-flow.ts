@@ -44,5 +44,5 @@ export async function destinationsFlow(page:Page,trip:string,relogin:()=>Promise
  await expect(page.getByRole('region',{name:'時間未定行程',exact:true})).toContainText('B06 未定散步');
  await page.goto(`/trip/${trip}`);
  await expect(page.getByRole('button',{name:/Day 0/})).toBeVisible();
- await expect(page.getByText('時間未定',{exact:true}).first()).toBeVisible();
+ await expect(page.locator('.detail-stop').filter({hasText:'B06 未定散步'}).locator('.detail-time')).toContainText('時間未定');
 }

@@ -76,7 +76,7 @@ export function TravelForm({kind,tripId,initial,memberIds,onSaved,onClose}:{kind
    onSaved(row);return row;
  });
  const field=(name:string,label:string,type='text',required=false,defaultValue='')=><label key={name} className="block text-sm">{label}<Input name={name} type={type} required={required} defaultValue={initialValue(name)||defaultValue}/></label>;
- const select=(name:string,label:string,values:Record<string,string>)=><label className="block text-sm">{label}<select className="travel-select" name={name} defaultValue={initialValue(name)||Object.keys(values)[0]}>{Object.entries(values).map(([value,text])=><option key={value} value={value}>{text}</option>)}</select></label>;
+ const select=(name:string,label:string,values:Record<string,string>)=><label className="block text-sm">{label}<select aria-label={label} className="travel-select" name={name} defaultValue={initialValue(name)||Object.keys(values)[0]}>{Object.entries(values).map(([value,text])=><option key={value} value={value}>{text}</option>)}</select></label>;
  if(kind==='transport'&&DETAILED_TRANSPORT) return <TransportForm tripId={tripId} initial={initial as Transport|undefined} onSaved={onSaved} onClose={onClose}/>;
  return <form className="space-y-3" onSubmit={async e=>{e.preventDefault();await save.mutateAsync(new FormData(e.currentTarget)).catch(()=>{});}}>
    <h3 className="font-bold">{initial?'編輯':'新增'}{kindLabels[kind]}</h3>
@@ -96,7 +96,7 @@ export function TravelForm({kind,tripId,initial,memberIds,onSaved,onClose}:{kind
      {select('status','時間可信度',{estimate:'估計',timetable:'時刻表',verified:'已查證'})}{field('verified_on','查證日期','date')}
    </>:<>
      {field('title','票券名稱','text',true)}{select('category','票券類別',categories)}{field('use_local','使用當地時間','datetime-local')}
-     <label className="block text-sm">連結既有預訂<select className="travel-select" name="reference" defaultValue={(initial as Wallet)?.ref_id?`${(initial as Wallet).ref_type}:${(initial as Wallet).ref_id}`:''}>
+     <label className="block text-sm">連結既有預訂<select aria-label="連結既有預訂" className="travel-select" name="reference" defaultValue={(initial as Wallet)?.ref_id?`${(initial as Wallet).ref_type}:${(initial as Wallet).ref_id}`:''}>
        <option value="">不連結</option>
        {travel.data?.flights.map(f=><option key={f.id} value={`flight_segment:${f.id}`}>航班 · {f.flight_no??f.dep_airport}</option>)}
        {travel.data?.stays.map(s=><option key={s.id} value={`lodging_stay:${s.id}`}>住宿 · {s.name}</option>)}
