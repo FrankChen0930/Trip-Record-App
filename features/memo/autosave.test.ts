@@ -89,3 +89,18 @@ test('disposing account queue drops pending writes, including already scheduled 
   await Promise.all([pending, immediate, queue.flush(), queue.enqueue('c', { content: 'stale component' }, true)]);
   assert.deepEqual(writes, []);
 });
+
+test('hasUnsaved 涵蓋等待中與傳送中的內容，完成後才解除', async () => {
+  let finish!: () => void;
+  const queue = createAutosaveQueue<{ content: string }>(() => new Promise<void>((resolve) => { finish = resolve; }));
+  assert.equal(queue.hasUnsaved(), false);
+  const waiting = queue.enqueue('a', { content: '內容' });
+  assert.equal(queue.hasUnsaved(), true);
+  const flushed = queue.flush();
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.equal(queue.hasUnsaved(), true);
+  finish();
+  await Promise.all([waiting, flushed]);
+  assert.equal(queue.hasUnsaved(), false);
+});

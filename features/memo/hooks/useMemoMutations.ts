@@ -37,11 +37,18 @@ export function useUpdateMemo(tripId: string | undefined) {
     mounted.current = true;
     const flush = () => { void queue.flush(); };
     const onVisibility = () => { if (document.visibilityState === 'hidden') flush(); };
+    const onBeforeUnload = (event: BeforeUnloadEvent) => {
+      if (!queue.hasUnsaved()) return;
+      flush();
+      event.preventDefault();
+    };
     document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('beforeunload', onBeforeUnload);
     window.addEventListener('pagehide', flush);
     return () => {
       mounted.current = false;
       document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('beforeunload', onBeforeUnload);
       window.removeEventListener('pagehide', flush);
       flush();
     };
@@ -70,19 +77,19 @@ export function useUpdateMemo(tripId: string | undefined) {
     },
   });
 
-  const prepare = (vars: { id: string; updates: Partial<TripMemo> }) => {
+  const prepare = (vars: { id: string; updates: Partial<TripMemo>; immediate?: boolean }) => {
     const context = setMemoDraft(queryClient, memosKey(tripId), queue.revisions, vars.id, vars.updates);
     // 佇列也同步入列，讓緊接著的卸載或 refetch 一定能 flush 這次輸入。
     const saved = queue.enqueue(vars.id, vars.updates,
-      vars.updates.is_checked !== undefined || !mounted.current || document.visibilityState === 'hidden');
+      vars.immediate || vars.updates.is_checked !== undefined || !mounted.current || document.visibilityState === 'hidden');
     // mutation 開始前即可能失敗，先掛處理器避免尚未接手的拒絕；原 Promise 仍交給 onError。
     void saved.catch(() => {});
     return { id: vars.id, context, saved };
   };
   return {
     ...mutation,
-    mutate: (vars: { id: string; updates: Partial<TripMemo> }) => mutation.mutate(prepare(vars)),
-    mutateAsync: (vars: { id: string; updates: Partial<TripMemo> }) => mutation.mutateAsync(prepare(vars)),
+    mutate: (vars: { id: string; updates: Partial<TripMemo>; immediate?: boolean }) => mutation.mutate(prepare(vars)),
+    mutateAsync: (vars: { id: string; updates: Partial<TripMemo>; immediate?: boolean }) => mutation.mutateAsync(prepare(vars)),
   };
 }
 

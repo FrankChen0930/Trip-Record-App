@@ -55,13 +55,13 @@ function Linkifier({ text }: { text: string }) {
 }
 
 // --- Text Memo Component ---
-function TextMemoCard({ memo, onUpdate, onDelete }: { memo: TripMemo; onUpdate: (id: string, updates: Partial<TripMemo>) => void; onDelete: (id: string) => void }) {
+function TextMemoCard({ memo, onUpdate, onDelete }: { memo: TripMemo; onUpdate: (id: string, updates: Partial<TripMemo>, immediate?: boolean) => void; onDelete: (id: string) => void }) {
   const [isEditing, setIsEditing] = useState(memo.content === '' && memo.title === '');
   const title = memo.title || '';
   const content = memo.content;
 
   const handleSave = () => {
-    onUpdate(memo.id, { title, content });
+    onUpdate(memo.id, { title, content }, true);
     setIsEditing(false);
   };
 
@@ -145,8 +145,8 @@ export default function MemoPage() {
   const textMemos = activeMemos.filter(m => m.type !== 'todo');
   const todoMemos = activeMemos.filter(m => m.type === 'todo');
 
-  const handleUpdateMemo = (id: string, updates: Partial<TripMemo>) => {
-    updateMemo.mutate({ id, updates });
+  const handleUpdateMemo = (id: string, updates: Partial<TripMemo>, immediate = false) => {
+    updateMemo.mutate({ id, updates, immediate });
   };
 
   const handleAddMemo = async (type: 'text' | 'todo') => {

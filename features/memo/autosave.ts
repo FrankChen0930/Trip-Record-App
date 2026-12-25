@@ -50,6 +50,7 @@ export function createAutosaveQueue<T extends object>(
   }
 
   return {
+    hasUnsaved: () => entries.size > 0,
     dispose() {
       disposed = true;
       for (const entry of entries.values()) {
