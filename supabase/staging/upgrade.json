@@ -1,7 +1,7 @@
 {
   "warning": "STAGING-ONLY, reproduces insecure legacy ACL; apply only to an isolated staging project with synthetic data; never to production",
   "layer": "upgrade",
-  "sourceHead": "e7cb891eb52dff1e20159309fc4198841d1911a2",
+  "sourceHead": "340e84127bd135eb2a3729f3b4abbe7eabd312f0",
   "sourceDirty": true,
   "generated": true,
   "blocked": [],
@@ -152,12 +152,37 @@
       "transaction": false
     },
     {
+      "path": "supabase/phase4/20261226000600_storage_sizes.sql",
+      "sha256": "11052cc8e77f2e3088e6b70fbb0129c14f12a5c05b05d0e11c312740773f4eae",
+      "transaction": false
+    },
+    {
+      "path": "supabase/phase4/20261226000700_import_source_claims.sql",
+      "sha256": "fb7c280e98b4734363c634e91aa895e49f7acbff92ddc319586da341dd0d925e",
+      "transaction": false
+    },
+    {
       "path": "supabase/phase4/20261226000800_review_fixes.sql",
       "sha256": "5dd566e23b22a99c245f3f94eca5060af2fa96effc689b3fb61354d000cb85fa",
       "transaction": false
     }
   ],
   "rollback": [
+    {
+      "path": "supabase/phase4/20261226000800_review_fixes.rollback.sql",
+      "sha256": "7f4861af9dca0723f2f6d0f1e3e967b91659bb736adaee57190d89fda3dc8f8d",
+      "transaction": false
+    },
+    {
+      "path": "supabase/phase4/20261226000700_import_source_claims.rollback.sql",
+      "sha256": "954faa9b266f79f429e47130a749708792e13976033f8d1346a7abbf6167cfe1",
+      "transaction": false
+    },
+    {
+      "path": "supabase/phase4/20261226000600_storage_sizes.rollback.sql",
+      "sha256": "5667d84376d013ec5a8d431b0dfb67ed4f7c39f811127c911475f1704c9c297d",
+      "transaction": false
+    },
     {
       "path": "supabase/phase4/20261226000500_lodging_allocation.rollback.sql",
       "sha256": "2042da479f0a2fb29ab8c1fecf996708d51adbe80b0639bbba80cb46677e8517",

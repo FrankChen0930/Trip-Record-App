@@ -45,5 +45,5 @@ export function computeStorageUsage(rows: readonly UsagePhoto[], config = DEFAUL
 export async function loadStorageUsage(client: SupabaseClient, config = DEFAULT_USAGE_CONFIG) {
   const { data, error } = await client.rpc('app_storage_usage_rows');
   if (error) throw new ServerDataError('USAGE_UNAVAILABLE', 503);
-  return computeStorageUsage(data as UsagePhoto[], config);
+  return { ...computeStorageUsage(data as UsagePhoto[], config), rows: data as UsagePhoto[] };
 }

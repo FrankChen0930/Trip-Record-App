@@ -51,6 +51,8 @@ export async function generate(sourceTree) {
   // exclude maintenance unlock and rollback scripts from the forward chain.
   const drafts = await phaseFiles();
   const c = [...b, ...drafts];
+  // Every appended phase 4 file must ship its rollback, newest first.
+  const phase4Rollbacks = (await readdir(join(root, 'supabase/phase4'))).filter(name => /^\d+_\w+\.sql$/.test(name)).sort().reverse().map(name => `supabase/phase4/${name.replace('.sql', '.rollback.sql')}`);
   const rollbackNames = ['storage_media_relock', '20261225000500_legacy_anon_policy_cleanup.rollback', '20261225000600_ticket_status_unique.rollback', '20261225000200_storage_media_policies.rollback', '20261225000100_hotfix_rls.rollback'];
   for (const [layer, paths] of [['legacy_baseline', a], ['hotfix_baseline', b], ['upgrade', c]]) {
     await writeFile(join(root, `supabase/staging/${layer}.json`), JSON.stringify({
@@ -58,7 +60,7 @@ export async function generate(sourceTree) {
       layer, sourceHead, sourceDirty, generated: true,
       blocked: [],
       files: await files(paths),
-      rollback: layer === 'hotfix_baseline' ? await files(rollbackNames.map(name => `supabase/staging/snapshots/hotfix/${name}.sql`)) : layer === 'upgrade' ? await files(['supabase/phase4/20261226000500_lodging_allocation.rollback.sql', 'supabase/phase4/20261226000400_detailed_transport.rollback.sql', 'supabase/phase4/20261226000300_preferences.rollback.sql', 'supabase/phase4/20261226000200_destinations.rollback.sql', 'supabase/phase4/20261226000100_recycle_bin.rollback.sql', 'supabase/phase4/20261226000010_shared_memos.rollback.sql', 'supabase/phase3/20261226000500_import_adapter.rollback.sql','supabase/phase2/20261226000600_records_archive.rollback.sql','supabase/phase2/20261226000500_travel_money.rollback.sql','supabase/phase2/20261226000400_pretrip.rollback.sql']) : [],
+      rollback: layer === 'hotfix_baseline' ? await files(rollbackNames.map(name => `supabase/staging/snapshots/hotfix/${name}.sql`)) : layer === 'upgrade' ? await files([...phase4Rollbacks, 'supabase/phase3/20261226000500_import_adapter.rollback.sql','supabase/phase2/20261226000600_records_archive.rollback.sql','supabase/phase2/20261226000500_travel_money.rollback.sql','supabase/phase2/20261226000400_pretrip.rollback.sql']) : [],
       optional: layer === 'legacy_baseline' ? [] : [{
         description: '00400 optional publication sweep; owner review required, after 00600 and before 00200',
         after: hotfix.find(path => path.includes('00600')),
