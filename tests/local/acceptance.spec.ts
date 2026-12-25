@@ -96,7 +96,7 @@ test('invitations: create, preview without consuming, apply, approve, join; wron
 test('B09 deposit: accept from the booking, one expense only, 70,000 pending, survives reload',async({page})=>{
   const f=await start(page),s=localStatus(),members=`array[${q(f.owner.member)},${q(f.member.member)}]::uuid[]`;
   sql(s.DB_URL,`update trips set base_currency='KRW' where id=${q(f.trip)};`);
-  const stay=JSON.parse(asActor(s,f.owner,`select app_save_travel_booking('stay',null,null,${q(JSON.stringify({trip_id:f.trip,name:'合成旅店',check_in_local:'2026-12-26T15:00',check_out_local:'2026-12-28T11:00',tz:'Asia/Seoul',total_price_minor:100000,currency:'KRW'}))}::jsonb,${members})`)).id;
+  const stay=JSON.parse(asActor(s,f.owner,`select app_save_travel_booking('stay',null,null,${q(JSON.stringify({trip_id:f.trip,name:'合成旅店',check_in_local:'2026-12-26T15:00',check_out_local:'2026-12-28T11:00',tz:'Asia/Seoul',total_price_minor:100000,currency:'KRW'}))}::jsonb,${members})`) ?? "null").id;
   asActor(s,f.owner,`select app_record_booking_payment(gen_random_uuid(),${q(f.trip)},'lodging_stay',${q(stay)},'deposit',30000,'KRW',100000,${q(f.owner.member)},${members})`);
   const open=async()=>{await page.goto(`/trip/${f.trip}/wallet`);await page.getByText('私人資料',{exact:true}).last().click();await expect(page.getByRole('region',{name:'訂單付款'})).toBeVisible();};
   const expenses=()=>read(`select count(*)||'/'||coalesce(sum(amount_minor),0) from trip_expenses where trip_id=${q(f.trip)};`);

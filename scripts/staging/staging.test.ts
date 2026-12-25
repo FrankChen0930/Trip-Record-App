@@ -39,7 +39,11 @@ test('manifest plan verifies digests, enforces phase dependency order including 
   assert.equal(b.length, 5);
   await assert.rejects(plan({ layer: 'legacy_baseline', from: 'hotfix_baseline' }), /LAYER_ORDER/);
   const c = await plan({ layer: 'upgrade', from: 'hotfix_baseline' });
-  assert.equal(c.length, 14);
+  // Phase 4 is append-only, so its count grows; it must stay last and in name order.
+  const phase4 = c.slice(14).map(entry => entry.path);
+  assert.equal(phase4[0], 'supabase/phase4/20261226000010_shared_memos.sql');
+  assert.ok(phase4.every(path => path.startsWith('supabase/phase4/')));
+  assert.deepEqual(phase4, [...phase4].sort());
   assert.equal(c[6].path, 'supabase/phase1/20261226001000_trip_lifecycle.sql');
   assert.ok(c.slice(0, 7).every(entry => entry.path.startsWith('supabase/phase1/')));
   assert.ok(c.slice(7, 12).every(entry => entry.path.startsWith('supabase/phase2/')));
@@ -49,10 +53,12 @@ test('manifest plan verifies digests, enforces phase dependency order including 
   assert.equal(c[12].path, 'supabase/phase3/20261226000400_import_batches.sql');
   assert.equal(c[13].path, 'supabase/phase3/20261226000500_import_adapter.sql');
   const upgrade = await loadLayer('upgrade');
-  assert.equal(upgrade.rollback[0].path, 'supabase/phase3/20261226000500_import_adapter.rollback.sql');
-  assert.equal(upgrade.rollback[1].path, 'supabase/phase2/20261226000600_records_archive.rollback.sql');
-  assert.equal(upgrade.rollback[2].path, 'supabase/phase2/20261226000500_travel_money.rollback.sql');
-  assert.equal(upgrade.rollback[3].path, 'supabase/phase2/20261226000400_pretrip.rollback.sql');
+  const rollback = upgrade.rollback.filter((entry: { path: string }) => !entry.path.startsWith('supabase/phase4/'));
+  assert.deepEqual(upgrade.rollback.slice(0, phase4.length).map((entry: { path: string }) => entry.path), [...phase4].reverse().map(path => path.replace('.sql', '.rollback.sql')));
+  assert.equal(rollback[0].path, 'supabase/phase3/20261226000500_import_adapter.rollback.sql');
+  assert.equal(rollback[1].path, 'supabase/phase2/20261226000600_records_archive.rollback.sql');
+  assert.equal(rollback[2].path, 'supabase/phase2/20261226000500_travel_money.rollback.sql');
+  assert.equal(rollback[3].path, 'supabase/phase2/20261226000400_pretrip.rollback.sql');
   const manifest = await loadLayer('hotfix_baseline');
   assert.ok(manifest.optional[0].after.includes('00600'));
   assert.ok(manifest.optional[0].before.includes('00200'));
