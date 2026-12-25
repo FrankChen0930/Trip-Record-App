@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { makeFixture, signIn, logout, shot, localStatus, preventExternalTraffic, type LocalFixture } from './support';
 import { sql } from '../../scripts/local/common.mjs';
-import { literal as q } from '../../scripts/local/verify-support.mjs';
+import { asActor, literal as q } from '../../scripts/local/verify-support.mjs';
 
 const read=(query:string)=>sql(localStatus().DB_URL,query,{readonly:true}).trim();
 const clean:LocalFixture[]=[];
@@ -91,4 +91,18 @@ test('invitations: create, preview without consuming, apply, approve, join; wron
   for(const table of ['trip_expenses','wallet_items','trip_memos','trip_itinerary','flight_segments','trips'])
     expect(await (await page.request.get(`${s.API_URL}/rest/v1/${table}?select=*&${table==='trips'?'id':'trip_id'}=eq.${f.trip}`,{headers:{apikey:s.ANON_KEY,Authorization:`Bearer ${token}`}})).json(),table).toEqual([]);
   const write=await page.request.post(`${s.API_URL}/rest/v1/trip_memos`,{headers:{apikey:s.ANON_KEY,Authorization:`Bearer ${token}`},data:{trip_id:f.trip,content:'x',type:'text'}});expect(write.status()).toBe(403);
+});
+
+test('B09 deposit: accept from the booking, one expense only, 70,000 pending, survives reload',async({page})=>{
+  const f=await start(page),s=localStatus(),members=`array[${q(f.owner.member)},${q(f.member.member)}]::uuid[]`;
+  sql(s.DB_URL,`update trips set base_currency='KRW' where id=${q(f.trip)};`);
+  const stay=JSON.parse(asActor(s,f.owner,`select app_save_travel_booking('stay',null,null,${q(JSON.stringify({trip_id:f.trip,name:'合成旅店',check_in_local:'2026-12-26T15:00',check_out_local:'2026-12-28T11:00',tz:'Asia/Seoul',total_price_minor:100000,currency:'KRW'}))}::jsonb,${members})`)).id;
+  asActor(s,f.owner,`select app_record_booking_payment(gen_random_uuid(),${q(f.trip)},'lodging_stay',${q(stay)},'deposit',30000,'KRW',100000,${q(f.owner.member)},${members})`);
+  const open=async()=>{await page.goto(`/trip/${f.trip}/wallet`);await page.getByText('私人資料',{exact:true}).last().click();await expect(page.getByRole('region',{name:'訂單付款'})).toBeVisible();};
+  const expenses=()=>read(`select count(*)||'/'||coalesce(sum(amount_minor),0) from trip_expenses where trip_id=${q(f.trip)};`);
+  await open();expect(expenses()).toBe('0/0');
+  await page.getByRole('region',{name:'訂單付款'}).getByRole('button',{name:'接受',exact:true}).click();
+  await expect.poll(expenses).toBe('1/30000');await expect(page.getByRole('region',{name:'訂單付款'})).toContainText(/待付 70,?000/);await shot(page,'accept-deposit');
+  await page.reload();await open();await expect(page.getByRole('region',{name:'訂單付款'})).toContainText('已入帳');expect(expenses()).toBe('1/30000');
+  await page.goto(`/trip/${f.trip}/expense`);await expect(page.getByText(/30,000/).first()).toBeVisible();
 });
