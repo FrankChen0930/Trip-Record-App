@@ -1,5 +1,7 @@
 # 給 ChatGPT 的獨立交接摘要
 
+> **2026-12-25 更新（Plan B）：** 雲端 Trip Record Staging（原方案 A）已取消。整合驗收改用 WSL Docker + Supabase CLI 本機環境，見 [LOCAL_SUPABASE_RUNBOOK](../ops/LOCAL_SUPABASE_RUNBOOK.md)。本文其餘雲端 staging 內容保留作為歷史參考，不再是待辦。
+
 日期：2026-12-25，下午最終 facts。本文件可單獨交給沒有 repo 存取權的 ChatGPT；數字由 coordinator 已驗證事實轉錄。本次文件整理沒有操作雲端、讀取憑證、提交、推送、合併或部署。
 
 Trip Record 是私人邀請制旅行規劃／紀錄 app，使用 Next.js App Router、React、TypeScript、Supabase Auth/PostgreSQL、R2、Vercel；已有行程看板、分帳、相簿、筆記等。繁中 UI 保持 sky／postcard／aurora 三主題、components/ui／CSS tokens、手機 BottomTabs。首次目標情境是 2027 年 1 月中旬韓國行，真實旅程細節不能猜。

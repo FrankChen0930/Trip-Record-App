@@ -17,7 +17,7 @@ export function travelRpc(tables:Record<string,Row[]>, me:Row|undefined, canTrip
   if(!canTrip(input.trip_id)||(a.p_id&&(!previous||(kind!=='stay'&&previous.created_by!==me.id))))return fail('TRAVEL_FORBIDDEN');
   if(previous&&previous.version!==a.p_version)return fail('資料已被他人更新，請重新整理','40001');
   const defaults=kind==='wallet'?{reservation_status:'draft',payment_status:'unpaid',ticket_status:'not_received',use_local:null,tz:null}:{};
-  const row={...defaults,...previous,...input,id:previous?.id??next(),created_by:previous?.created_by??me.id,version:Number(previous?.version??0)+1};
+  const row:Row={...defaults,...previous,...input,id:previous?.id??next(),created_by:previous?.created_by??me.id,version:Number(previous?.version??0)+1};
   if(previous)Object.assign(previous,row);else tables[table].push(row);
   tables[link]=tables[link].filter(r=>r[key]!==row.id);
   for(const member_id of a.p_members as string[])tables[link].push({[key]:row.id,member_id});

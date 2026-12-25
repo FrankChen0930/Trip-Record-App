@@ -1,5 +1,7 @@
 # Staging 建置與驗收操作手冊
 
+> **2026-12-25 更新（Plan B）：** 雲端 Trip Record Staging（原方案 A）已取消。整合驗收改用 WSL Docker + Supabase CLI 本機環境，見 [LOCAL_SUPABASE_RUNBOOK](LOCAL_SUPABASE_RUNBOOK.md)。本文其餘雲端 staging 內容保留作為歷史參考，不再是待辦。
+
 查核日期：**2026-12-25（Asia/Taipei）**。狀態：**規劃＋本機工具準備完成；雲端資源、部署及真服務驗收均未執行**。本文雲端步驟供 owner 後續另行授權操作，並非本次 agent 的執行授權。只使用合成業務資料，不匯入 production dump、Auth users、媒體或憑證。例示 ref、UUID、網域、名稱均為虛構，不能直接用來建立真實連線。
 
 Production 結構證據僅以 [SCHEMA](../database/SCHEMA.md) 的 owner fingerprints 為準；八表 reconciliation 是本機 RC8 形狀校正。所有表的 defaults／constraints／indexes、Phase 1/2/3 新表與欄位、extension ACL 超出 fingerprint 的細節均為 **production UNVERIFIED**。

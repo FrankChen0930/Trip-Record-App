@@ -56,26 +56,30 @@ export const test = base.extend<{ mock: { writes: Write[]; blocked: string[]; ta
     const switchActor = async (actor: number) => {
       await changeSession(actor);
     };
-    const canTrip = (tripId: unknown) => !!me && tables.trips.some(t => t.id === tripId && (phase1
-      ? me.status === 'active' && (t.organizer_member_id === me.id || tables.trip_participants.some(p => p.trip_id === tripId && p.member_id === me.id))
-      : me.role === 'admin' || myGroups.includes(t.group_id)));
+    const canTrip = (tripId: unknown) => {
+      const actor = me;
+      return !!actor && tables.trips.some(t => t.id === tripId && (phase1
+      ? actor.status === 'active' && (t.organizer_member_id === actor.id || tables.trip_participants.some(p => p.trip_id === tripId && p.member_id === actor.id))
+      : actor.role === 'admin' || myGroups.includes(t.group_id)));
+    };
     const canRead = (table: string, row: Row): boolean => {
-      if (!me) return false;
+      const actor = me;
+      if (!actor) return false;
       const refTrip = (kind: unknown, ref: unknown) => tables[kind === 'flight_segment' ? 'flight_segments' : kind === 'lodging_stay' ? 'lodging_stays' : kind === 'transport_segment' ? 'transport_segments' : 'wallet_items'].find(r => r.id === ref)?.trip_id;
-      if (table === 'actual_visits')return canTrip(row.trip_id)&&row.member_id===me.id;
-      if (table === 'candidate_private_notes') return canTrip(row.trip_id) && row.member_id === me.id;
-      if (table === 'booking_private_details') return canTrip(refTrip(row.ref_type,row.ref_id)) && (row.owner_member_id === me.id || (row.shared_with as string[] | undefined)?.includes(String(me.id)) === true);
-      if (table === 'wallet_items') return canTrip(row.trip_id) && (row.created_by === me.id || tables.wallet_item_holders.some(h => h.wallet_item_id === row.id && h.member_id === me.id));
+      if (table === 'actual_visits')return canTrip(row.trip_id)&&row.member_id===actor.id;
+      if (table === 'candidate_private_notes') return canTrip(row.trip_id) && row.member_id === actor.id;
+      if (table === 'booking_private_details') return canTrip(refTrip(row.ref_type,row.ref_id)) && (row.owner_member_id === actor.id || (row.shared_with as string[] | undefined)?.includes(String(actor.id)) === true);
+      if (table === 'wallet_items') return canTrip(row.trip_id) && (row.created_by === actor.id || tables.wallet_item_holders.some(h => h.wallet_item_id === row.id && h.member_id === actor.id));
       if (table === 'wallet_item_holders') { const parent=tables.wallet_items.find(w=>w.id===row.wallet_item_id); return !!parent && canRead('wallet_items',parent); }
-      if (table === 'flight_segments') return canTrip(row.trip_id)&&tables.flight_segment_passengers.some(p=>p.segment_id===row.id&&p.member_id===me.id);
-      if (table === 'flight_segment_passengers') return canTrip(refTrip('flight_segment',row.segment_id))&&row.member_id===me.id;
+      if (table === 'flight_segments') return canTrip(row.trip_id)&&tables.flight_segment_passengers.some(p=>p.segment_id===row.id&&p.member_id===actor.id);
+      if (table === 'flight_segment_passengers') return canTrip(refTrip('flight_segment',row.segment_id))&&row.member_id===actor.id;
       if (table === 'lodging_stay_members') return canTrip(refTrip('lodging_stay',row.stay_id));
       if (table === 'travel_preparation_status') return false; // baseline has no organizer field
       if (table === 'trips') return canTrip(row.id);
       if (table === 'trip_members' && phase1 && tables.trip_participants.some(p => p.member_id === row.id && canTrip(p.trip_id))) return true;
-      if (table === 'trip_members') return me.role === 'admin' || row.id === me.id || tables.group_members.some(g => g.member_id === row.id && myGroups.includes(g.group_id));
-      if (table === 'groups' || table === 'group_members') return me.role === 'admin' || myGroups.includes(table === 'groups' ? row.id : row.group_id);
-      if (table === 'wish_places') return me.role === 'admin' || row.found_by === me.id;
+      if (table === 'trip_members') return actor.role === 'admin' || row.id === actor.id || tables.group_members.some(g => g.member_id === row.id && myGroups.includes(g.group_id));
+      if (table === 'groups' || table === 'group_members') return actor.role === 'admin' || myGroups.includes(table === 'groups' ? row.id : row.group_id);
+      if (table === 'wish_places') return actor.role === 'admin' || row.found_by === actor.id;
       if (table === 'trip_member_ticket_status') return canTrip(tables.trip_itinerary.find(i => i.id === row.itinerary_id)?.trip_id);
       return canTrip(row.trip_id);
     };
@@ -168,9 +172,9 @@ export const test = base.extend<{ mock: { writes: Write[]; blocked: string[]; ta
         const rpcName = url.pathname.split('/').at(-1)!;
         const travelArgs=req.postDataJSON()??{};
         const recordResponse=recordsRpc(tables,me,canTrip,()=>id(next++),rpcName,travelArgs);
-        if(recordResponse){writes.push({table:rpcName,method:req.method(),body:travelArgs,query:''});await json(recordResponse.error??recordResponse.data,recordResponse.error?400:200);return;}
+        if(recordResponse){writes.push({table:rpcName,method:req.method(),body:travelArgs,query:''});if ('error' in recordResponse) await json(recordResponse.error, 400); else await json(recordResponse.data);return;}
         const travelResponse=travelRpc(tables,me,canTrip,()=>id(next++),rpcName,travelArgs);
-        if(travelResponse){writes.push({table:rpcName,method:req.method(),body:travelArgs,query:''});await json(travelResponse.error??travelResponse.data,travelResponse.error?400:200);return;}
+        if(travelResponse){writes.push({table:rpcName,method:req.method(),body:travelArgs,query:''});if ('error' in travelResponse) await json(travelResponse.error, 400); else await json(travelResponse.data);return;}
         if (phase1) {
           const args = req.postDataJSON() ?? {};
           writes.push({ table: rpcName, method: req.method(), body: args, query: '' });

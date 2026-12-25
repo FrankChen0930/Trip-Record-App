@@ -1,5 +1,7 @@
 # Owner 下一步：單一優先清單
 
+> **2026-12-25 更新（Plan B）：** 雲端 Trip Record Staging（原方案 A）已取消。整合驗收改用 WSL Docker + Supabase CLI 本機環境，見 [LOCAL_SUPABASE_RUNBOOK](../ops/LOCAL_SUPABASE_RUNBOOK.md)。本文其餘雲端 staging 內容保留作為歷史參考，不再是待辦。
+
 日期：2026-12-25。此清單取代 `OWNER_ACTIONS_20261225.md` 作為未結項目入口；舊檔保留歷史，不再以其「尚未完成」覆蓋下列已完成事實。依 coordinator FACTS3 彙整；本文件不是雲端操作授權，本輪僅寫文件。**BLOCKED／NO-GO：Data API 保持 OFF，Storage emergency lockdown 保留，R2 public delivery OFF。**
 
 狀態：IMPLEMENTED／LOCALLY TESTED 只代表本機交付；真服務 INTEGRATION TESTED、正式產品 PRODUCTION VERIFIED 尚未完成。下列已完成的正式唯讀事實為 PRODUCTION VERIFIED（Owner 回報），不是本文件 worker 連線重查。
