@@ -343,7 +343,7 @@ test('R12: Phase 1 lifecycle fence works before optional Phase 2 travel is insta
  try {
   const layer=await loadLayer('upgrade');
   for(const file of layer.files) {
-   if(file.path.startsWith('supabase/phase2/')||file.path.startsWith('supabase/phase3/')) continue;
+   if(file.path.startsWith('supabase/phase2/')||file.path.startsWith('supabase/phase3/')||file.path.startsWith('supabase/phase4/')) continue;
    await standalone.exec(await fileSql(file));
   }
   await standalone.exec(`insert into auth.users(id,email) values('${id(501)}','standalone@example.test');

@@ -20,13 +20,14 @@ async function prepare(requestId,items,chosen=items.map(i=>i.client_ref)) {
 }
 const apply=input=>rpc('app_import_apply',[trip,JSON.stringify(input)]);
 before(async()=>{
- db=await stagingDatabase();for(const f of (await loadLayer('upgrade')).files) if(!f.path.endsWith('00500_import_adapter.sql')) await db.exec(await fileSql(f));
+ db=await stagingDatabase();const files=(await loadLayer('upgrade')).files,adapterAt=files.findIndex(f=>f.path.endsWith('phase3/20261226000500_import_adapter.sql'));for(const f of files.slice(0,adapterAt)) await db.exec(await fileSql(f));
  for(let n=1;n<=3;n++) {await q('insert into auth.users(id,email) values($1,$2)',[id(n),`import-${n}@example.test`]);await q("insert into trip_members(id,nickname,user_id,status) values($1,$2,$3,'active')",[id(n+10),'合成旅伴',id(n)]);}
  await db.exec(`insert into groups(id,name) values('${id(70)}','合成群組');insert into group_members(group_id,member_id) values('${id(70)}','${id(11)}');`);
  await as(1,()=>q("insert into trips(id,name,group_id,start_date,end_date) values($1,'合成匯入旅程',$2,'2027-01-16','2027-01-20')",[trip,id(70)]));
  await q("insert into trip_participants(trip_id,member_id,kind) values($1,$2,'cross_group')",[trip,id(12)]);
  await q("insert into trip_bucket_list(id,trip_id,title,category,place_id) values($1,$2,'合成舊候選','attraction','legacy-google')",[id(90),trip]);
  await db.exec(await readFile('supabase/phase3/20261226000500_import_adapter.sql','utf8'));
+ for(const f of files.slice(adapterAt+1)) await db.exec(await fileSql(f));
 });
 after(async()=>db?.close());
 test('installation defaults disabled; every RPC denies; anon cannot execute',async()=>{

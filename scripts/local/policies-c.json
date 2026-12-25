@@ -2012,7 +2012,7 @@
       "authenticated"
     ],
     "DELETE",
-    "(app_can_edit_trip(trip_id) AND (member_id = app_current_member_id()))",
+    "(app_can_edit_trip(trip_id) AND ((member_id IS NULL) OR (member_id = app_current_member_id())))",
     null
   ],
   [
@@ -2025,7 +2025,7 @@
     ],
     "INSERT",
     null,
-    "(app_can_edit_trip(trip_id) AND (member_id = app_current_member_id()))"
+    "(app_can_edit_trip(trip_id) AND ((member_id IS NULL) OR (member_id = app_current_member_id())))"
   ],
   [
     "public",
@@ -2036,7 +2036,7 @@
       "authenticated"
     ],
     "SELECT",
-    "(app_can_edit_trip(trip_id) AND (member_id = app_current_member_id()))",
+    "(app_can_edit_trip(trip_id) AND ((member_id IS NULL) OR (member_id = app_current_member_id())))",
     null
   ],
   [
@@ -2048,8 +2048,8 @@
       "authenticated"
     ],
     "UPDATE",
-    "(app_can_edit_trip(trip_id) AND (member_id = app_current_member_id()))",
-    "(app_can_edit_trip(trip_id) AND (member_id = app_current_member_id()))"
+    "(app_can_edit_trip(trip_id) AND ((member_id IS NULL) OR (member_id = app_current_member_id())))",
+    "(app_can_edit_trip(trip_id) AND ((member_id IS NULL) OR (member_id = app_current_member_id())))"
   ],
   [
     "public",
@@ -2060,7 +2060,7 @@
       "authenticated"
     ],
     "DELETE",
-    "(app_can_edit_trip(trip_id) AND (member_id = app_current_member_id()))",
+    "(app_can_edit_trip(trip_id) AND ((member_id IS NULL) OR (member_id = app_current_member_id())))",
     null
   ],
   [
@@ -2073,7 +2073,7 @@
     ],
     "INSERT",
     null,
-    "(app_can_edit_trip(trip_id) AND (member_id = app_current_member_id()))"
+    "(app_can_edit_trip(trip_id) AND ((member_id IS NULL) OR (member_id = app_current_member_id())))"
   ],
   [
     "public",
@@ -2084,7 +2084,7 @@
       "authenticated"
     ],
     "SELECT",
-    "(app_can_edit_trip(trip_id) AND (member_id = app_current_member_id()))",
+    "(app_can_edit_trip(trip_id) AND ((member_id IS NULL) OR (member_id = app_current_member_id())))",
     null
   ],
   [
@@ -2096,8 +2096,8 @@
       "authenticated"
     ],
     "UPDATE",
-    "(app_can_edit_trip(trip_id) AND (member_id = app_current_member_id()))",
-    "(app_can_edit_trip(trip_id) AND (member_id = app_current_member_id()))"
+    "(app_can_edit_trip(trip_id) AND ((member_id IS NULL) OR (member_id = app_current_member_id())))",
+    "(app_can_edit_trip(trip_id) AND ((member_id IS NULL) OR (member_id = app_current_member_id())))"
   ],
   [
     "public",
