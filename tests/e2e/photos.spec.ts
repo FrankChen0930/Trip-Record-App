@@ -22,7 +22,7 @@ test.describe('MOCK BACKEND — photo index and isolated object storage', () => 
     await expect(page.getByText(/^Day 0 ·/).first()).toBeVisible();
   });
   });
-  test('Known Issue P2-4 — upload bar must not overlap BottomTabs (mobile emulation)', async ({ page }, info) => {
+  test('P2-4 — upload bar must not overlap BottomTabs (mobile emulation)', async ({ page }, info) => {
     test.skip(info.project.name === 'desktop-chromium', 'Mobile-only geometry expectation; desktop has no BottomTabs');
     await page.goto(`/trip/${id(41)}/photos`);
     const input = page.getByPlaceholder('貼上外部相簿連結...');

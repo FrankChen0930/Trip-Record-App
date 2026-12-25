@@ -43,3 +43,17 @@ test('identity events clear A data/media on sign-out and switch, while same-user
   assert.equal(data.size, 0);
   assert.deepEqual(await b.load(['photo']), {});
 });
+
+test('delayed autosave cancels on A to B to A; same-user refresh remains valid; disposal cancels', async () => {
+  const { createIdentityBoundary, scheduleSessionTask } = await import('./sessionBoundary.ts');
+  const event = createIdentityBoundary(() => resetSessionState());
+  const writes: string[] = [];
+  event('SIGNED_IN', 'demo-a');
+  scheduleSessionTask(() => writes.push('stale-a'), 10);
+  event('SIGNED_IN', 'demo-b'); event('SIGNED_IN', 'demo-a');
+  scheduleSessionTask(() => writes.push('current-a'), 10);
+  event('TOKEN_REFRESHED', 'demo-a');
+  const dispose = scheduleSessionTask(() => writes.push('unmounted'), 10); dispose();
+  await new Promise(resolve => setTimeout(resolve, 30));
+  assert.deepEqual(writes, ['current-a']);
+});

@@ -150,3 +150,155 @@ mobile-iphone 55 pass／1 skip；phase1-management 16 pass；currency-mobile 1 p
 - 正式環境仍受 Data API 停用與 hotfix SQL baseline 上線次序限制；未執行任何遠端遷移或啟用旗標。
 - 正式 Phase 1 schema／RPC／幣別欄位仍須逐項核對；本次合成驗證不取代正式 fingerprints。
 - 實際 OAuth、真機及正式 Storage／R2／Realtime 行為未驗證。
+
+
+## 2026-12-25 — RC8 未提交工作移植至 Phase 1
+
+本節為本次移植的驗證紀錄，取代上方歷史整合紀錄對目前工作樹的判讀。來源是 hotfix 工作樹相對
+`0925902` 的未提交差異及所列 untracked 產品檔；整合樹起點為 `fb1af82` 加既有未提交工作。
+原有 ImportService、server layer、R10、backup／staging tooling 保留。沒有 stage、commit、push、
+merge、部署、讀取真實環境檔／憑證或操作 production；未使用 npm registry。
+
+### 決策與規格
+
+- 依正式規格 §0.1、§7.2、A11，使用 RC8 的 production-shaped 本機 baseline：
+  六個 legacy anon policies、住宿 UNIQUE(trip_id,day)、票券沒有 pair UNIQUE、
+  帳務 payer／participants 為文字。NOT NULL/default 不再由測試臆測。
+- `supabase/hotfix/` 已逐檔與來源比對，內容及檔案集合一致。包含 00500 精準政策清理、
+  00100 預設鎖定 rollback／獨立 legacy ACL restore、00600 唯一索引、
+  Realtime standalone drop／rollback 與 read-only preflight/postcheck。只移植檔案，沒有套用正式 SQL。
+- 依 §1.6、§8、A07/A12，票券以查詢／insert／按 ID update 相容 0／1／多筆舊資料，
+  不送 on_conflict；保留 Phase 1 較完整 session guards。
+- 日記 timer 在排程時捕捉 session generation；記憶體草稿按 session／trip／day 隔離，
+  reset 清空，成功只清原 snapshot；同日儲存序列化並合併等待稿。
+  保留 Phase 1 的 Day 0 preference、keyed trip editor 與不靠 effect 回填文字的狀態管理。
+- 保留 `resolvePlanBundle`；初次沒有資料才顯示整頁錯誤，背景重抓失敗保留編輯器並停用寫入。
+  住宿保留 Phase 1 開啟編輯時載入資料的方式，增加 revision guard；空住宿草稿也保持編輯中，
+  避免其他人新增住宿後的 refetch 隱藏草稿。保留原三主題、CSS tokens 與 mobile BottomTabs。
+- 現有 mobile photo upload bar 已依 BottomTabs height token 加 safe-area 偏移，保留原實作。
+  E2E 的 role=alert 限定錯誤文字，避開 Next route announcer。
+
+### Schema／SQL draft 相容性核對
+
+| 範圍 | 發現與處理 |
+|---|---|
+| tests/db bootstrap | 合併呼叫者 extensions 與 uuid_ossp，在 extensions schema 安裝真實 contrib；不以假 UUID 函式代替 |
+| Phase 1 membership fixtures | 補行程 day、照片 day/url、支出 item_name/amount/payer/participants；權限、歷史資料與 trigger 斷言保留 |
+| 舊 supabase/drafts/phase1/001_permission_model.sql | 會依既有 fail-closed gate 拒絕六個 anon policies；新增對此拒絕的斷言，再核對六個合成 policy 完整 fingerprint 並明確處理後，執行既有授權測試。此為舊獨立設計實驗，不是正式 hotfix 後 Phase 1 遷移鏈；未放寬 SQL gate |
+| 舊 SQL draft fixtures | 補 uuid_ossp、行程 day、照片 day、支出名稱與 participants，保留原本隔離／拒絕斷言 |
+| supabase/phase1/*.sql | 在 production-shaped baseline＋hotfix core 上重跑全部 membership／operations／rollback 測試；未發現需修改 SQL 的形狀錯誤 |
+| supabase/phase2/20261226000200_multi_currency.sql 及 rollback | 在新形狀上重跑金額保存、約束、授權與 rollback；無 SQL 修改 |
+| supabase/phase2/20261226000300_travel_bookings.sql 及 rollback | 在新形狀上重跑票券、私人資料、旁觀者與住宿保存；無 SQL 修改 |
+| supabase/phase3/20261226000400_import_batches.sql 及 rollback | 在新形狀上重跑原子性、idempotency、撤銷及 ledger 防護；無 SQL 修改 |
+| schema comparator／drill fixtures | 安裝 uuid_ossp、建立 baseline 所需 anon role；比較器對 trips.name 的預期改為真實 NOT NULL，保留差異斷言；focused drill 13/13 通過 |
+
+來源 SCHEMA 摘要為既有 RC8 報告的轉錄，本 worker 未讀私人 metadata；正式環境仍只依 owner fingerprint 證據。
+所有表超出 fingerprint 的 default／constraints／indexes、UUID 函式正式 schema／ACL、Auth／Storage／Realtime 真服務仍為
+UNVERIFIED。Phase 1／2／3 新欄位與 RPC 全為本機 draft，不因本次測試宣稱正式環境已具備。
+
+### 本次變更檔案（不含先前未提交工作）
+
+- `app/trip/[id]/journal/page.tsx`
+- `app/trip/[id]/plan/page.tsx`
+- `docs/database/SCHEMA.md`
+- `docs/hotfix/HOTFIX_1_0_ACCEPTANCE.md`
+- `docs/hotfix/HOTFIX_1_0_DEPLOYMENT.md`
+- `docs/hotfix/HOTFIX_1_0_DESIGN.md`
+- `docs/hotfix/HOTFIX_1_0_RUNBOOK.md`
+- `docs/hotfix/HOTFIX_RC8_READINESS.md`
+- `docs/hotfix/PHASE_1_INTEGRATION.md`
+- `features/auth/sessionBoundary.test.ts`
+- `features/auth/sessionBoundary.ts`
+- `features/auth/useSessionMutation.ts`
+- `features/itinerary/api.ts`
+- `features/itinerary/ticketStatus.test.ts`
+- `features/itinerary/ticketStatus.ts`
+- `features/journal/autosave.test.ts`
+- `features/journal/drafts.ts`
+- `features/journal/hooks/useSaveJournal.ts`
+- `features/journal/r11.test.ts`
+- `features/journal/saveQueue.ts`
+- `lib/authz/sql-draft.test.ts`
+- `scripts/drill/compare-schema.mjs`
+- `scripts/drill/drill.test.ts`
+- `supabase/hotfix/20261225000100_hotfix_rls.rollback.sql`
+- `supabase/hotfix/20261225000100_hotfix_rls.rollback_legacy_acl.sql`
+- `supabase/hotfix/20261225000100_hotfix_rls.sql`
+- `supabase/hotfix/20261225000400_realtime_publication.sql`
+- `supabase/hotfix/20261225000500_legacy_anon_policy_cleanup.rollback.sql`
+- `supabase/hotfix/20261225000500_legacy_anon_policy_cleanup.sql`
+- `supabase/hotfix/20261225000600_ticket_status_unique.rollback.sql`
+- `supabase/hotfix/20261225000600_ticket_status_unique.sql`
+- `supabase/hotfix/postcheck_readonly.sql`
+- `supabase/hotfix/preflight_readonly.sql`
+- `supabase/hotfix/realtime_drop_trip_itinerary_only.rollback.sql`
+- `supabase/hotfix/realtime_drop_trip_itinerary_only.sql`
+- `supabase/migrations/20261224000000_baseline_inferred.sql`
+- `tests/db/baseline.test.mjs`
+- `tests/db/bootstrap.mjs`
+- `tests/db/hotfix-rls.test.mjs`
+- `tests/db/phase1-membership.test.mjs`
+- `tests/db/rc8-security.test.mjs`
+- `tests/db/realtime-publication.test.mjs`
+- `tests/db/storage-media.test.mjs`
+- `tests/e2e/mock.ts`
+- `tests/e2e/photos.spec.ts`
+- `tests/e2e/r5-session.spec.ts`
+- `tests/e2e/rc8-regressions.spec.ts`
+
+### RC8 本次驗證結果
+
+所有命令均使用現有依賴；沒有 npm install、registry 存取或真服務測試。上方舊驗證表不是本次結果。
+
+| 精確指令 | Exit | 本次結果 |
+|---|---:|---|
+| `npm run typecheck` | 0 | 無 TypeScript 診斷 |
+| `npx eslint .` | 0 | 0 errors、5 個既有 no-img-element warnings |
+| `npm test` | 0 | 66 test files pass、0 fail／skip；Node 預設 file isolation 只回報檔數，不將其當個別案例數 |
+| `npm run test:db` | 0 | 107 cases pass、0 fail／skip，合成 PGlite |
+| `npm run test:scripts` | 1 | 114 cases：104 pass、10 fail、0 skip；sandbox EPERM／子程序輸出受限，詳下 |
+| `node --experimental-strip-types --test --test-isolation=none features/journal/*.test.ts` | 0 | focused 8 cases pass、0 fail／skip；含草稿、序列化、背景失敗及空住宿草稿 |
+| `node --experimental-strip-types --test --test-isolation=none scripts/drill/drill.test.ts` | 0 | focused 13 cases pass、0 fail／skip |
+| `LD_LIBRARY_PATH=/home/frank/.local/share/trip-record-pwlibs/root/usr/lib/x86_64-linux-gnu npm run test:e2e` | 1 | 唯一一次完整 suite 嘗試；config allocate port 時 listen EPERM 127.0.0.1，0 browser cases 執行 |
+| `npm run test:e2e:clean` | 0 | snapshots／Playwright artifacts 清理成功 |
+| `git diff --check` | 0 | 無 whitespace 診斷 |
+| `diff -rq supabase/hotfix ../my-trip-app-hotfix/supabase/hotfix` | 0 | 內容及檔案集合完全一致 |
+
+E2E 前 `pgrep -f '[n]ode_modules/.bin/playwright'` exit 1、無 PID（與要求的程序名稱比對等價，
+避免命令比對自身）；沒有其他 Playwright writer。未指定 projects、未增加 retries、未重跑 E2E。
+初次錯誤 selector 保留完整錯誤文字檢查，對 Phase 1 QueryError 的 p 元素做 exact text，
+因 alert 容器還含重試按鈕；背景錯誤的 alert 也依錯誤文字過濾，排除 route announcer。
+
+腳本最終 10 個失敗名稱：
+
+- shell wrapper non-TTY reports missing archive before any secret prompt
+- private report refuses overwrite, open permissions and escapes; console CLI errors are JSON
+- schema inspection recognizes public CREATE without emitting SQL or object identifiers
+- Playwright worker config reevaluation preserves both server ports
+- actual Playwright config keeps worker project URL equal to controller server URL
+- controller and reloaded worker configs preserve every project/server URL and test boundary
+- bounded import plus desktop run starts exactly two isolated servers
+- snapshot excludes every env file and Next loads none in development/production/test
+- wrapper child has only allowlisted parent values and synthetic loopback settings
+- CLI exit codes: valid 0, validation failure 1 with pointer and no secret echo, usage/read 2
+
+其中四個 config tests 直接回報 spawnSync／listen EPERM；其餘子程序測試 stdout／stderr 為空。
+另用純合成、只輸出 synthetic-stdout／synthetic-stderr 的 spawnSync probe，確認回傳
+error.code=EPERM、stdout=''、stderr=''（即使 status=0），因此不能將其解讀為通過。
+未跳過、刪除或放寬測試；需協調者在允許子程序／loopback 的環境重跑。
+
+前序失敗已修正：Phase 1 NOT NULL fixture、獨立 SQL draft 的 UUID／policy prerequisite／照片 day、
+drill／schema comparator 的 UUID／anon prerequisite；最終 typecheck、unit、DB 與 focused drill 均通過。
+先前針對 NOT NULL 的批次補值也被約束／sequence regression 抓出不適用情境，已還原 RC8
+baseline／hotfix 測試原稿並重跑 107/107；保留刻意省略欄位與 sequence-default 的斷言。
+
+### 待辦與 rollback
+
+- **本機整合可審查；browser 驗收 BLOCKED，正式仍 NO-GO。** 協調者補跑完整 E2E 及 scripts；
+  本 worker 不宣稱新增 browser cases 已通過。
+- Data API 維持 OFF；正式 SQL 的套用順序、fresh preflight、備份、OAuth／JWT、Storage／R2、
+  Realtime subscriber 與 owner release gates 仍由 owner／協調者處理。
+- 不因合成測試通過宣稱正式 Phase 1／2／3 新欄位、UUID schema／ACL 或五表 defaults 已驗證。
+- 日記草稿只在同頁籤記憶體保留；完整 reload／關閉分頁不保留；save queue 不處理跨裝置競爭。
+- 回復本機移植時僅反向撤回本節列出的 RC8 diff，保留整合樹原有未提交工作；不得 reset／clean 全樹。
+  正式 hotfix rollback 保留鎖定，legacy ACL restore 另檔且有明確 confirmation gate；本次未執行。

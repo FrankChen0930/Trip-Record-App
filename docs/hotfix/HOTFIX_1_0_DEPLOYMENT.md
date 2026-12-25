@@ -6,6 +6,8 @@
 
 **本文件是待 owner 執行的計畫；本工作未連線正式服務、未跑正式 SQL、未部署。未取得 schema dump、可還原備份前，不可宣稱可直接上線。** SQL 在 `supabase/hotfix/`，刻意不進 migrations，正常 reset 套 inferred baseline + owner-confirmed Storage state addendum（private／lockdown）；不套 hotfix replacement policies。PGlite 額外套 hotfix。production 不重跑 owner 已套用的 state addendum。
 
+RC8 更新：以 [RC8 操作手冊](HOTFIX_1_0_RUNBOOK.md) 的順序為準：urgent itinerary Realtime drop → backups → preflight → 00100 → 00500 → 00600 → optional 00400 → Storage 00200／validation → Data API gate。八表本地 schema 已核對，正式 UUID ACL／OAuth／caller／媒體 gates 尚未驗收。預設 core rollback 已改 fail-closed；需要舊 ACL 的高風險還原改用獨立 `rollback_legacy_acl.sql`，必須設定 `app.hotfix_confirm_legacy_restore = 'I_UNDERSTAND_ANON_REOPEN'`，詳細步驟見 runbook §7.0。
+
 ## 0 — 備份、schema dump、假設核對（必要阻擋點）
 
 使用 PG 17 相容 pg_dump、owner 授權的安全連線與 private PGSERVICE／互動密碼，輸出到 repo 外的加密備份目錄。不得把密碼放命令列、公開文件、Git 或測試紀錄。操作方自行選定私有 BACKUP_DIR；以下僅示範操作形式，不會由 agent 執行：
@@ -22,14 +24,19 @@ pg_restore --list "$BACKUP_DIR/pre-hotfix.dump"
 
 使用既有成功且已 checksum 驗證的 DB dump 與同一備份批次的 R2 inventory，**不重新連線／抓取 production**。本 hotfix checkout 尚未包含 `scripts/backup/reconcile.sh`；現有工具位於 sibling `../my-trip-app/scripts/backup/`。Owner 在該 backup-tool checkout 執行以下操作形式（私有路徑由 owner 指定，不由本輪 worker 執行，也不讀真實 `.env*`）：
 
+先依 [Media runbook](../ops/MEDIA_BACKUP_RUNBOOK.md) 驗證 700/600 與 dry-run。DB snapshot time 必須由 owner 依該 dump 記錄填入；舊 inventory 若無時間，另加 `--inventory-snapshot-time '<OWNER_RECORDED_ISO_TIME>'`，不可猜測。
+
 ```sh
 cd ../my-trip-app
-bash scripts/backup/reconcile.sh --config "$CONFIG" --dump-dir "$DB_SET" \
+bash scripts/backup/reconcile.sh --backup-root "$BACKUP_ROOT" --dump-dir "$DB_SET" \
   --kind r2 --manifest "$RUN/r2-inventory.json" --target "$RUN" \
-  --report reconcile-r2.json
+  --db-snapshot-time '<OWNER_RECORDED_DB_ISO_TIME>' \
+  --report reconcile-photos.json
 ```
 
-`CONFIG` 指向 repo 外既有 private backup config；`DB_SET` 是既有成功的加密 DB dump 目錄，`RUN` 是既有 R2 inventory 目錄。工具需要互動 TTY，提示 dump passphrase；checksum → decrypt → pg_restore selected-table COPY stream → parser，無 DB／cloud connection，也不把明文 SQL 落盤。report 不覆寫既有檔；重跑可省略 `--report`。只保留／分享 aggregate report，勿輸出 row IDs、keys、URLs 或 inventory 明細。
+Storage covers 的離線 reconcile report 名稱統一為 `reconcile-covers.json`（依既有工具 covers 操作方式執行，勿套錯 R2 manifest）。
+
+`BACKUP_ROOT` 指向 repo 外既有 mode-700 備份根目錄；`DB_SET` 是既有成功的加密 DB dump 目錄，`RUN` 是既有 R2 inventory 目錄。工具需要互動 TTY，提示 dump passphrase；checksum → decrypt → pg_restore selected-table COPY stream → parser，無 DB／cloud connection，也不把明文 SQL 落盤。report 不覆寫既有檔；重跑可省略 `--report`。只保留／分享 aggregate report，勿輸出 row IDs、keys、URLs 或 inventory 明細。
 
 判讀目前工具的 counts：
 
@@ -119,9 +126,9 @@ B4 supersedes舊Realtime accepted residual：詳見 [Realtime風險與草稿](RE
 政策／權限錯誤先在 staging 重現並修復最小範圍。若主要操作中斷且短時間無法修復，由 owner 決定回滾或維護停機。Rollback 會恢復舊 unrestricted grants；API 不得在這些 grants 下開放。
 
 1. **先由 owner 停用 Data API，確認已停用，再進行任何恢復 unrestricted grants 的操作。** 暫停寫入／共編，確認備份與第一次 forward 的私有 ACL snapshot 尚在，保留事故時間／aggregate 證據。
-2. 若已套 optional00400，API OFF下先審查其 `.rollback.sql`，在core rollback前恢復首次snapshot的publication membership；此操作重新引入DELETE風險，PENDING OWNER RISK ACCEPTANCE。再執行 media rollback `20261225000200_storage_media_policies.rollback.sql` 恢復原 lockdown 並移除媒體 helper 依賴，再以 postgres 執行 `20261225000100_hotfix_rls.rollback.sql` 完整交易。rollback 在同一交易中**先明確 DROP 本次命名的 Storage policies**，再移除本次 public policies／關閉 RLS，之後才能移除依賴 helpers 並依 snapshot 還原 ACL。不得先 DROP helper，也不得用 `DROP FUNCTION ... CASCADE` 解依賴。未知依賴應使交易失敗，維持 API 停用並人工審查。保持 Storage private／R2 public 關閉；需要立即鎖回可先執行 storage_media_relock.sql。其他 bucket 設定依原 dump 另行處理。
+2. 若已套 optional00400，API OFF下先審查其 `.rollback.sql`，在core rollback前恢復首次snapshot的publication membership；此操作重新引入DELETE風險，PENDING OWNER RISK ACCEPTANCE。再執行 media rollback `20261225000200_storage_media_policies.rollback.sql` 恢復原 lockdown 並移除媒體 helper 依賴，再以 postgres 執行 `20261225000100_hotfix_rls.rollback.sql` 完整交易。rollback 在同一交易中**先明確 DROP 本次命名的 Storage policies**，再移除本次 public policies／helpers，保留 RLS enabled、anon revoked 與應用鎖定；預設不還原 ACL，私有 snapshot 保留。不得先 DROP helper，也不得用 `DROP FUNCTION ... CASCADE` 解依賴。未知依賴應使交易失敗，維持 API 停用並人工審查。保持 Storage private／R2 public 關閉；需要立即鎖回可先執行 storage_media_relock.sql。其他 bucket 設定依原 dump 另行處理。
 3. App 可留新版；API 停用時仍為維護狀態，不承諾正常 app 功能。若回退 build，只使用 owner 審查版本。沒有 snapshot 不猜 grants，依受控備份／dump 還原。
-4. Aggregate 核對歷史資料。回滾不撤銷已完成的 claim，固定 member id／歷史引用保留。snapshot 清理後不可重跑 rollback；先修正、重跑測試、產生新備份，再重新套 forward。
+4. Aggregate 核對歷史資料。回滾不撤銷已完成的 claim，固定 member id／歷史引用保留。只有明確 legacy ACL restore 會清理 snapshot，清理後不可重跑該還原檔；先修正、重跑測試、產生新備份，再重新套 forward。
 5. **完成新一輪 SQL caller-role gate 後才能重新啟用 API**，再跑真實 smoke；不能因 rollback SQL 成功便重開服務。
 
 ## Supabase Auth 設定 checklist（重新啟用 API 前的必要 gate）
@@ -193,5 +200,3 @@ SheetJS 使用固定官方 tarball `https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.2
 ## B1 API security gate
 
 [API_SECURITY_MATRIX.md](API_SECURITY_MATRIX.md) 是本批完整8-route／8-handler inventory與56 caller-cell unit證據；7僅POST數量。Owner真實smoke須涵蓋invalid／expired token（401）、unbound（403）、cross-group三照片路由（403）、同組與admin成功；Places無群組resource、cross-group bound member可200。全部token經getUser驗證、只用caller-scoped DB；無Supabase service-role。Rate limiter／通用HTTP body cap尚未實作，owner審查配額與用量；不能將欄位上限誤當總流量上限。逐欄production schema仍須按fingerprints差異核對；未假設新uploader欄位。
-
-Phase 1 整合紀錄與驗證見 [PHASE_1_INTEGRATION.md](PHASE_1_INTEGRATION.md)。

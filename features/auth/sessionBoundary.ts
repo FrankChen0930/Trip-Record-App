@@ -74,3 +74,16 @@ export async function confirmInSession(confirm: () => Promise<boolean>): Promise
     throw error;
   }
 }
+
+// Deferred actions capture the original identity before entering the timer queue.
+export function scheduleSessionTask(task: () => void, delay: number) {
+  const operation = captureSessionOperation();
+  const cancel = () => { clearTimeout(timer); operation.signal.removeEventListener('abort', cancel); };
+  const timer = setTimeout(() => {
+    cancel();
+    try { operation.assert(); } catch { return; }
+    task();
+  }, delay);
+  operation.signal.addEventListener('abort', cancel, { once: true });
+  return cancel;
+}

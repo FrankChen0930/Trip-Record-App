@@ -4,7 +4,7 @@ import { captureSessionOperation, confirmInSession, isSessionChangedError } from
 import { authFetch } from '@/lib/authFetch';
 
 
-import { useState, useSyncExternalStore, useMemo } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore, useMemo } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import Sidebar from '@/components/Sidebar';
 import { useToast } from '@/components/Toast';
@@ -160,9 +160,10 @@ const subscribePreference = (callback: () => void) => {
 };
 
 // --- Daily Accommodation Block ---
-function AccommodationCell({ day, data, tripId }: { day: number, data?: TripAccommodation, tripId: string }) {
+function AccommodationCell({ day, data, tripId, disabled }: { day: number, data?: TripAccommodation, tripId: string, disabled: boolean }) {
   const { toast } = useToast();
   const saveAccommodation = useSaveAccommodation(tripId);
+  const revision = useRef(0);
   const [isEditing, setIsEditing] = useState(false);
   const [name, setName] = useState(data?.name || '');
   const [mapUrl, setMapUrl] = useState(data?.map_url || '');
@@ -182,9 +183,11 @@ function AccommodationCell({ day, data, tripId }: { day: number, data?: TripAcco
   };
 
   const handleSave = async () => {
-    if (!name) return;
+    if (disabled || !name) return;
+    const savedRevision = revision.current;
     try {
       await saveAccommodation.mutateAsync({ id: data?.id ?? null, day, name, mapUrl, bookingUrl, checkIn, checkOut, note });
+      if (revision.current !== savedRevision) return;
       toast('住宿已更新', 'success');
       setIsEditing(false);
     } catch (error) {
@@ -201,19 +204,19 @@ function AccommodationCell({ day, data, tripId }: { day: number, data?: TripAcco
        </div>
        {isEditing || !data?.id ? (
          <div className="flex flex-col gap-1.5 focus-within:z-10 mt-1">
-           <input value={name} onChange={e => setName(e.target.value)} placeholder="住宿名稱" className="text-xs p-2 rounded-lg border border-indigo-100 w-full outline-none focus:ring-1 focus:ring-indigo-400" />
-           <input value={mapUrl} onChange={e => setMapUrl(e.target.value)} placeholder="網址 (地圖)" className="text-xs p-2 rounded-lg border border-indigo-100 w-full outline-none focus:ring-1 focus:ring-indigo-400" />
-           <input value={bookingUrl} onChange={e => setBookingUrl(e.target.value)} placeholder="網址 (訂房網)" className="text-xs p-2 rounded-lg border border-indigo-100 w-full outline-none focus:ring-1 focus:ring-indigo-400" />
+           <input value={name} onChange={e => { setIsEditing(true); revision.current++; setName(e.target.value); }} placeholder="住宿名稱" className="text-xs p-2 rounded-lg border border-indigo-100 w-full outline-none focus:ring-1 focus:ring-indigo-400" />
+           <input value={mapUrl} onChange={e => { setIsEditing(true); revision.current++; setMapUrl(e.target.value); }} placeholder="網址 (地圖)" className="text-xs p-2 rounded-lg border border-indigo-100 w-full outline-none focus:ring-1 focus:ring-indigo-400" />
+           <input value={bookingUrl} onChange={e => { setIsEditing(true); revision.current++; setBookingUrl(e.target.value); }} placeholder="網址 (訂房網)" className="text-xs p-2 rounded-lg border border-indigo-100 w-full outline-none focus:ring-1 focus:ring-indigo-400" />
            <div className="flex items-center gap-1">
              <label className="text-[11px] font-bold text-indigo-700 w-7 flex-shrink-0">入住</label>
-             <input type="time" value={checkIn} onChange={e => setCheckIn(e.target.value)} className="flex-1 min-w-0 text-xs p-1.5 rounded-lg border border-indigo-100 outline-none focus:ring-1 focus:ring-indigo-400" />
+             <input type="time" value={checkIn} onChange={e => { setIsEditing(true); revision.current++; setCheckIn(e.target.value); }} className="flex-1 min-w-0 text-xs p-1.5 rounded-lg border border-indigo-100 outline-none focus:ring-1 focus:ring-indigo-400" />
              <label className="text-[11px] font-bold text-indigo-700 w-7 flex-shrink-0 text-right">退房</label>
-             <input type="time" value={checkOut} onChange={e => setCheckOut(e.target.value)} className="flex-1 min-w-0 text-xs p-1.5 rounded-lg border border-indigo-100 outline-none focus:ring-1 focus:ring-indigo-400" />
+             <input type="time" value={checkOut} onChange={e => { setIsEditing(true); revision.current++; setCheckOut(e.target.value); }} className="flex-1 min-w-0 text-xs p-1.5 rounded-lg border border-indigo-100 outline-none focus:ring-1 focus:ring-indigo-400" />
            </div>
-           <textarea value={note} onChange={e => setNote(e.target.value)} placeholder="備註 / 注意事項（門禁、停車、早餐…）" rows={2} className="text-xs p-2 rounded-lg border border-indigo-100 w-full outline-none focus:ring-1 focus:ring-indigo-400 resize-none" />
+           <textarea value={note} onChange={e => { setIsEditing(true); revision.current++; setNote(e.target.value); }} placeholder="備註 / 注意事項（門禁、停車、早餐…）" rows={2} className="text-xs p-2 rounded-lg border border-indigo-100 w-full outline-none focus:ring-1 focus:ring-indigo-400 resize-none" />
            <div className="flex gap-1 mt-1">
              <button onClick={handleSave} className="flex-1 py-1.5 bg-indigo-600 text-white font-bold text-xs rounded-lg hover:bg-indigo-700 shadow-sm transition">儲存</button>
-             {(isEditing && data?.id) && <button onClick={() => setIsEditing(false)} className="flex-1 py-1.5 bg-[var(--color-surface-muted)] text-[var(--color-ink-muted)] font-bold text-xs rounded-lg hover:bg-[var(--color-surface-hover)] transition">取消</button>}
+             {(isEditing && data?.id) && <button onClick={() => { setIsEditing(false); }} className="flex-1 py-1.5 bg-[var(--color-surface-muted)] text-[var(--color-ink-muted)] font-bold text-xs rounded-lg hover:bg-[var(--color-surface-hover)] transition">取消</button>}
            </div>
          </div>
        ) : (
@@ -261,6 +264,10 @@ export default function PlanPage() {
   const { data: tripInfo } = tripQuery;
   const planQuery = usePlanData(tripId);
   const { data: planData } = planQuery;
+  const planError = tripQuery.isError || planQuery.isError;
+  const retryPlan = () => { void tripQuery.refetch(); void planQuery.refetch(); };
+  const writesAllowed = useRef(!planError);
+  useEffect(() => { writesAllowed.current = !planError; }, [planError]);
   const itinerary = planData?.itinerary ?? [];
   const accommodations = planData?.accommodations ?? [];
   // 下游有 useMemo 依賴（bucketPlaceIds/bucketTitles），需要穩定的參考
@@ -306,6 +313,7 @@ export default function PlanPage() {
   const bucketPlaceIds = useMemo(() => new Set(bucketList.map(b => b.place_id).filter(Boolean) as string[]), [bucketList]);
 
   const importWish = async (p: WishPlace) => {
+    if (!writesAllowed.current) return;
     try {
       await addBucket.mutateAsync({
         trip_id: tripId, category: 'attraction', title: p.title,
@@ -326,6 +334,7 @@ export default function PlanPage() {
   const transportEmoji: Record<string, string> = { '機車': '🛵', '汽車': '🚗', '火車': '🚆', '高鐵': '🚄', '步行': '🚶' };
 
   const pickTransport = async (transport: string) => {
+    if (!writesAllowed.current) return;
     try {
       await setDefaultTransport.mutateAsync({ transport, applyToExisting: applyTransportToExisting });
       toast(applyTransportToExisting ? `主要交通已設為${transport}，並套用到現有行程卡` : `主要交通已設為${transport}，之後的新行程卡都會預設${transport}`, 'success');
@@ -370,12 +379,14 @@ export default function PlanPage() {
   };
 
   const importGList = async () => {
+    if (!writesAllowed.current) return;
     const operation = captureSessionOperation();
     if (!glistResult) return;
     const picked = glistResult.places.filter((_, i) => glistChecked[i]);
     if (picked.length === 0) { toast('沒有勾選任何地點', 'warning'); return; }
     try {
       for (const p of picked) {
+        if (!writesAllowed.current) return;
         // 名稱像住宿的自動歸類（與行程卡語意色一致）
         const isAcc = /民宿|飯店|旅店|酒店|營地|露營|B&B|HOTEL|HOSTEL/i.test(p.name);
         await operation.run(() => addBucket.mutateAsync({
@@ -425,6 +436,7 @@ export default function PlanPage() {
 
   const submitEditItin = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!writesAllowed.current) return;
     if (!editingItin || !itinTitle) return;
     try {
       await updateItineraryItem.mutateAsync({
@@ -461,6 +473,7 @@ export default function PlanPage() {
 
   const submitEditBucket = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!writesAllowed.current) return;
     if (!editingBucket || !bEditTitle) return;
     try {
       await updateBucketItem.mutateAsync({
@@ -479,8 +492,9 @@ export default function PlanPage() {
   };
 
   const handleDeleteBucket = async (item: BucketItem) => {
+    if (!writesAllowed.current) return;
     const ok = await confirmInSession(() => confirm({ message: `確定刪除備選項目「${item.title}」嗎？`, confirmText: '刪除', danger: true }));
-    if (!ok) return;
+    if (!ok || !writesAllowed.current) return;
     removeBucketItem.mutate(item.id, {
       onSuccess: () => toast('已刪除', 'info'),
       onError: (err) => toast('刪除失敗：' + (err instanceof Error ? err.message : '未知錯誤'), 'error'),
@@ -531,6 +545,7 @@ export default function PlanPage() {
   };
 
   const handleDragStart = (event: { active: { data: { current?: { type?: string; item?: unknown } } } }) => {
+    if (!writesAllowed.current) return;
     const data = event.active.data.current;
     if (data?.type === 'BucketItem') setActiveDrag({ kind: 'bucket', item: data.item as BucketItem });
     else if (data?.type === 'ItineraryCard') setActiveDrag({ kind: 'itin', item: data.item as ItineraryItem });
@@ -545,6 +560,7 @@ export default function PlanPage() {
 
   const handleDragEnd = (event: DragEndEvent) => {
     setActiveDrag(null);
+    if (!writesAllowed.current) return;
     const { active, over } = event;
     if (!over) return;
     const activeType = active.data.current?.type;
@@ -586,6 +602,7 @@ export default function PlanPage() {
   };
 
   const handleRemoveItinerary = (id: string) => {
+    if (!writesAllowed.current) return;
     removeItinerary.mutate(id, {
       onError: (error) => toast('刪除失敗：' + (error instanceof Error ? error.message : '未知錯誤'), 'error'),
     });
@@ -593,6 +610,7 @@ export default function PlanPage() {
 
   const handleAddBucketItem = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!writesAllowed.current) return;
     if (!bucketTitle) return;
     try {
       await addBucket.mutateAsync({ trip_id: tripId, category: bucketCategory, title: bucketTitle });
@@ -614,6 +632,7 @@ export default function PlanPage() {
 
   const submitInsertModal = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!writesAllowed.current) return;
     if(!insertTitle) return;
     try {
       await insertItinerary.mutateAsync({ day: insertDay, time: insertTime, title: insertTitle });
@@ -626,14 +645,20 @@ export default function PlanPage() {
     }
   };
 
-  if (tripQuery.error || planQuery.error) return <QueryError error={tripQuery.error || planQuery.error} message="規劃資料載入失敗，請重試" onRetry={() => { void tripQuery.refetch(); void planQuery.refetch(); }} />;
+  if ((tripQuery.error && !tripInfo) || (planQuery.error && !planData)) return <QueryError error={tripQuery.error || planQuery.error} message="規劃資料載入失敗，請重試" onRetry={() => { void tripQuery.refetch(); void planQuery.refetch(); }} />;
   if (tripQuery.isLoading || planQuery.isLoading) return <p role="status" className="p-6">載入規劃資料中…</p>;
 
   return (
     // h-dvh：鎖定視窗高度，行程表/備選池只在自己面板內捲動，地圖不跟著跑
-    <div className="bg-surface h-dvh flex flex-col font-sans overflow-hidden" style={{ color: 'var(--color-ink)' }}>
+    <div className="plan-page bg-surface h-dvh flex flex-col font-sans overflow-hidden" style={{ color: 'var(--color-ink)' }}>
       <Sidebar isOpen={isSidebarOpen} onClose={() => setSidebarOpen(false)} currentPage="plan" />
 
+      {planError && (
+        <div role="alert" className="p-3 border-b border-[var(--color-border)] bg-[var(--color-primary-soft)] text-sm flex-shrink-0">
+          規劃資料更新失敗，已保留草稿；重試成功前暫停編輯與儲存。
+          <button className="ml-3 font-bold text-[var(--color-primary-strong)]" onClick={() => retryPlan()}>重試</button>
+        </div>
+      )}
       {/* Header */}
       <div className="flex items-center justify-between p-4 border-b border-[var(--color-border)] bg-surface shadow-sm z-20 flex-shrink-0">
         <div className="flex items-center gap-4">
@@ -647,11 +672,12 @@ export default function PlanPage() {
             </div>
             <div className="h-6 w-px bg-[var(--color-border)] mx-2"></div>
             <label className="flex items-center gap-2 cursor-pointer text-xs font-bold text-[var(--color-ink-muted)] bg-[var(--color-bg-page)] px-3 py-1.5 rounded-lg border border-[var(--color-border)] hover:bg-[var(--color-primary-soft)] transition-colors">
-              <input type="checkbox" checked={showDayZero} onChange={e => handleToggleDayZero(e.target.checked)} className="accent-[var(--color-primary)]" />
+              <input type="checkbox" disabled={planError} checked={showDayZero} onChange={e => handleToggleDayZero(e.target.checked)} className="accent-[var(--color-primary)]" />
               從 Day 0 開始計算
             </label>
             {/* p10：主要交通工具（新行程卡的預設） */}
             <button
+              disabled={planError}
               onClick={() => setTransportOpen(true)}
               className="flex items-center gap-1.5 text-xs font-bold text-[var(--color-ink-muted)] bg-[var(--color-bg-page)] px-3 py-1.5 rounded-lg border border-[var(--color-border)] hover:bg-[var(--color-primary-soft)] transition-colors"
               title="設定這趟旅程的主要交通工具（新行程卡預設值）"
@@ -665,6 +691,7 @@ export default function PlanPage() {
         </button>
       </div>
 
+      <fieldset disabled={planError} className="border-0 p-0 m-0 min-w-0 flex-1 min-h-0 flex flex-col">
       <DndContext sensors={sensors} onDragStart={handleDragStart} onDragEnd={handleDragEnd}>
         <div ref={panels.containerRef} className="flex-1 min-h-0 overflow-x-auto flex">
         <div style={panels.style} className="plan-panels flex-1 min-w-0 flex flex-col lg:flex-row overflow-x-hidden overflow-y-auto lg:overflow-hidden">
@@ -738,7 +765,7 @@ export default function PlanPage() {
                          onEditItem={openEditItin}
                        />
                      ))}
-                     <AccommodationCell day={d} data={accommodations.find(a => a.day === d)} tripId={tripId as string} />
+                     <AccommodationCell day={d} data={accommodations.find(a => a.day === d)} tripId={tripId as string} disabled={planError} />
                      <div className="h-8 bg-[var(--color-bg-page)] border-r border-[var(--color-border)] border-b"></div>
                    </div>
                  ))}
@@ -1018,7 +1045,7 @@ export default function PlanPage() {
           </div>
         </form>
       </Modal>
-
+      </fieldset>
     </div>
   );
 }

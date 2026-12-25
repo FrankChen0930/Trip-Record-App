@@ -35,9 +35,9 @@ before(async()=>{
     update trips set cover_url='${coverA}' where id='${id(40)}';
     update trips set cover_url='https://synthetic.supabase.test/storage/v1/object/public/trip-covers/${coverB}' where id='${id(41)}';
     update trips set cover_url='https://synthetic.supabase.test/storage/v1/object/sign/trip-covers/covers/legacy.jpg?token=synthetic' where id='${id(42)}';
-    insert into trip_photos(trip_id,url,is_storage) values
-     ('${id(40)}','https://synthetic.supabase.test/storage/v1/object/public/trip-photos/legacy/a.jpg',false),
-     ('${id(41)}','https://synthetic.supabase.test/storage/v1/object/sign/trip-photos/legacy/b.jpg?token=synthetic',false);`);
+    insert into trip_photos(day,trip_id,url,is_storage) values
+     (1,'${id(40)}','https://synthetic.supabase.test/storage/v1/object/public/trip-photos/legacy/a.jpg',false),
+     (1,'${id(41)}','https://synthetic.supabase.test/storage/v1/object/sign/trip-photos/legacy/b.jpg?token=synthetic',false);`);
   await db.exec(await sql(`migrations/${productionStorageName}`));
   forward=await sql('hotfix/20261225000200_storage_media_policies.sql');
   rollback=await sql('hotfix/20261225000200_storage_media_policies.rollback.sql');
@@ -113,9 +113,9 @@ test('R5-1 references cannot grant known cross-group Storage objects',async()=>{
   await as('authenticated',2,async()=>{
     assert.equal((await rows('select name from storage.objects where name=$1',[coverB])).length,0);
     await denied('update trips set cover_url=$1 where id=$2',[`https://synthetic.supabase.co/storage/v1/object/public/trip-covers/${coverB}`,id(40)]);
-    await denied('insert into trip_photos(trip_id,url,is_storage) values($1,$2,false)',[id(40),'https://synthetic.supabase.co/storage/v1/object/public/trip-photos/legacy/b.jpg']);
+    await denied('insert into trip_photos(day,trip_id,url,is_storage) values(1,$1,$2,false)',[id(40),'https://synthetic.supabase.co/storage/v1/object/public/trip-photos/legacy/b.jpg']);
     assert.equal((await rows('select name from storage.objects where name=$1',[coverB])).length,0);
-    await denied('insert into trip_photos(trip_id,url,is_storage) values($1,$2,false)',[id(40),'legacy/b.jpg']);
+    await denied('insert into trip_photos(day,trip_id,url,is_storage) values(1,$1,$2,false)',[id(40),'legacy/b.jpg']);
     assert.equal((await rows("select name from storage.objects where name='legacy/b.jpg'")).length,0);
   });
 });
@@ -213,7 +213,7 @@ test('candidate transaction failure preserves lockdown; media rollback restores 
   await db.exec(await sql('hotfix/20261225000100_hotfix_rls.sql'));
   // Core reapplication cannot downgrade the media reference-injection guard.
   await as('authenticated',2,async()=>{
-    await denied('insert into trip_photos(trip_id,url,is_storage) values($1,$2,false)',[id(40),'trip-photos/legacy/b.jpg']);
+    await denied('insert into trip_photos(day,trip_id,url,is_storage) values(1,$1,$2,false)',[id(40),'trip-photos/legacy/b.jpg']);
   });
   const reports=await db.exec(await sql('hotfix/postcheck_readonly.sql'));
   assert.ok(reports.some(report=>report.rows.some(row=>row.unexpected_executable_definers===0)));
@@ -224,7 +224,7 @@ test('candidate transaction failure preserves lockdown; media rollback restores 
   assert.deepEqual(await rows("select tgname from pg_trigger where tgname in ('hotfix_cover_reference','hotfix_photo_reference')"),[{tgname:'hotfix_photo_reference'}]);
   assert.deepEqual(await rows("select proname from pg_proc where proname in ('app_check_cover_reference','app_check_photo_reference')"),[{proname:'app_check_photo_reference'}]);
   await as('authenticated',2,async()=>{
-    await denied('insert into trip_photos(trip_id,is_storage,storage_path) values($1,true,$2)',[id(40),`trips/${id(41)}/day1/blocked.jpg`]);
+    await denied('insert into trip_photos(day,url,trip_id,is_storage,storage_path) values(1,$$$$,$1,true,$2)',[id(40),`trips/${id(41)}/day1/blocked.jpg`]);
   });
   for(const user of [2,1]) await as('authenticated',user,async()=>assert.equal((await rows('select * from storage.objects')).length,0));
   // Explicit dependency order: media rollback then core rollback, never CASCADE.

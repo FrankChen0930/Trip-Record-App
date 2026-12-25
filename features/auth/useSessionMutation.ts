@@ -5,6 +5,7 @@ import { captureSessionOperation, isSessionChangedError, type SessionOperation }
 
 type Action<T> = { value: T; operation: SessionOperation };
 
+// Deferred callers must use scheduleSessionTask to capture identity before queueing.
 // The envelope belongs to a single mutate call, including any async onMutate.
 // Stale callbacks cannot restore optimistic snapshots or show errors in the next session.
 export function useSessionMutation<TData = unknown, TError = Error, TVariables = void, TContext = unknown>(

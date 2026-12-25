@@ -184,6 +184,10 @@ export const test = base.extend<{ mock: { writes: Write[]; blocked: string[]; ta
         // Match inferred schema: memo's legacy trip_members.trip_id query is invalid.
         if (table === 'trip_members' && url.searchParams.has('trip_id')) { await json({ code: '42703', message: 'column trip_members.trip_id does not exist' }, 400); return; }
         const method = req.method();
+        // Production legacy shape: no ticket pair UNIQUE exists until owner applies 00600.
+        if (table === 'trip_member_ticket_status' && method === 'POST' && url.searchParams.has('on_conflict')) {
+          await json({ code: '42P10', message: 'Synthetic legacy schema has no matching unique constraint' }, 400); return;
+        }
         if (['POST', 'PATCH', 'DELETE'].includes(method)) {
           const body = req.postData() ? req.postDataJSON() : null;
           writes.push({ table, method, body, query: url.search });

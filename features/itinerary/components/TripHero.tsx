@@ -1,3 +1,4 @@
+import { AI_IMPORT } from '@/lib/featureFlags';
 import { useCoverUrl } from '@/features/trips/hooks/useCoverUrl';
 import type { Group, Trip } from '@/lib/types';
 import { TransitionLink } from '@/features/transitions/TransitionLink';
@@ -15,7 +16,7 @@ export default function TripHero({ trip, group }: {
     <div className="detail-hero-inner">
       <div><h1>{trip?.name || '行程細節'}</h1><p>{trip?.start_date} — {trip?.end_date || trip?.start_date}・{progress?.total ?? 1} 天{group && `・${group.icon} ${group.name}`}</p></div>
       <div className="detail-progress">{progress && <><span>{progress.label}</span><div className="detail-progress-track" role="progressbar" aria-label="旅程進度" aria-valuenow={Math.round(progress.percent)} aria-valuemin={0} aria-valuemax={100}><i style={{ width: `${progress.percent}%` }}/></div></>}
-        <nav aria-label="旅程快速連結">{[['plan', '規劃'], ['expense', '支出'], ['photos', '照片'], ['memo', '注意事項'], ['journal', '日記']].map(([route, label]) => <TransitionLink key={route} href={`/trip/${trip?.id}/${route}`}>{label}</TransitionLink>)}</nav>
+        <nav aria-label="旅程快速連結">{[['plan', '規劃'], ['expense', '支出'], ['photos', '照片'], ['memo', '注意事項'], ['journal', '日記']].map(([route, label]) => <TransitionLink key={route} href={`/trip/${trip?.id}/${route}`}>{label}</TransitionLink>)}{AI_IMPORT && <TransitionLink href={`/trip/${trip?.id}/import`}>AI 匯入</TransitionLink>}</nav>
       </div>
     </div>
   </header>;

@@ -1,18 +1,20 @@
 'use client';
 
-import { useState, useMemo, useCallback, useRef, useSyncExternalStore } from 'react';
+import { useEffect, useState, useMemo, useCallback, useRef, useSyncExternalStore } from 'react';
 import { useParams } from 'next/navigation';
 import Sidebar from '@/components/Sidebar';
 import BottomTabs from '@/components/BottomTabs';
 import { useToast } from '@/components/Toast';
 import { useTrip } from '@/features/trips/hooks/useTrip';
 import { useJournals } from '@/features/journal/hooks/useJournals';
+import { captureSessionOperation, scheduleSessionTask } from '@/features/auth/sessionBoundary';
 import { useSaveJournal } from '@/features/journal/hooks/useSaveJournal';
+
+import { getJournalDraft, setJournalDraft, clearJournalDraft } from '@/features/journal/drafts';
 
 export default function JournalPage() {
   const params = useParams();
   const tripId = Array.isArray(params.id) ? params.id[0] : params.id;
-
   return <TripJournal key={tripId} tripId={tripId} />;
 }
 
@@ -22,23 +24,26 @@ const subscribePreference = (callback: () => void) => {
 };
 
 function TripJournal({ tripId }: { tripId: string | undefined }) {
-  // 伺服器資料改由 feature hooks（TanStack Query）提供
   const { data: tripInfo } = useTrip(tripId);
   const { data: journals = [] } = useJournals(tripId);
   const saveJournal = useSaveJournal(tripId);
-
   const [isSidebarOpen, setSidebarOpen] = useState(false);
   const showDayZero = useSyncExternalStore(subscribePreference, () => {
-    try { return localStorage.getItem(`trip_${tripId}_dayZero`) === 'true'; } catch { return false; }
+    try { return localStorage.getItem('trip_' + tripId + '_dayZero') === 'true'; } catch { return false; }
   }, () => false);
   const [selectedDay, setActiveDay] = useState<number | null>(null);
   const activeDay = selectedDay ?? (showDayZero ? 0 : 1);
-  const [draft, setDraft] = useState<{ day: number; text: string } | null>(null);
+  const operation = useMemo(() => captureSessionOperation(), []);
+  // The session store owns drafts; a local revision refreshes this editor.
+  const [revision, setRevision] = useState(0);
   const [saved, setSaved] = useState<{ day: number; time: string } | null>(null);
+  const recovered = tripId ? getJournalDraft(tripId, activeDay, operation) : undefined;
+  const hasDraft = !!recovered;
   const journal = journals.find(j => j.day === activeDay);
-  const content = draft?.day === activeDay ? draft.text : journal?.content || '';
-  const lastSaved = saved?.day === activeDay ? saved.time : journal?.updated_at ? new Date(journal.updated_at).toLocaleTimeString() : null;
-  const debounceTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const content = recovered?.content ?? journal?.content ?? '';
+  const lastSaved = hasDraft ? null : saved?.day === activeDay ? saved.time
+    : journal?.updated_at ? new Date(journal.updated_at).toLocaleTimeString() : null;
+  const cancelSave = useRef<(() => void) | undefined>(undefined);
   const { toast } = useToast();
   const saving = saveJournal.isPending;
 
@@ -58,22 +63,45 @@ function TripJournal({ tripId }: { tripId: string | undefined }) {
     return `${date.getMonth() + 1}/${date.getDate()} ${weekdays[date.getDay()]}`;
   };
 
+  useEffect(() => () => cancelSave.current?.(), [tripId]);
+
   // 自動儲存 (debounce 1.5 秒)。寫入與快取更新交給 useSaveJournal mutation。
   const autoSave = useCallback((text: string) => {
     if (!tripId) return;
+    operation.assert();
+    const savedDraft = getJournalDraft(tripId, activeDay, operation);
     saveJournal.mutate(
       { day: activeDay, content: text },
       {
-        onSuccess: () => setSaved({ day: activeDay, time: new Date().toLocaleTimeString() }),
-        onError: () => toast('自動儲存失敗', 'error'),
+        onSuccess: () => {
+          operation.assert();
+          clearJournalDraft(tripId, activeDay, savedDraft, operation);
+          setRevision(value => value + 1);
+          setSaved({ day: activeDay, time: new Date().toLocaleTimeString() });
+        },
+        onError: () => {
+          // A stale callback must never recreate content after logout/reset.
+          try { operation.assert(); } catch { return; }
+          toast('自動儲存失敗，草稿已保留，請返回原日重試。', 'error');
+        },
       }
     );
-  }, [tripId, activeDay, saveJournal, toast]);
+  }, [tripId, activeDay, saveJournal, toast, operation]);
 
   const handleContentChange = (text: string) => {
-    setDraft({ day: activeDay, text });
-    clearTimeout(debounceTimer.current);
-    debounceTimer.current = setTimeout(() => autoSave(text), 1500);
+    operation.assert();
+    if (tripId) setJournalDraft(tripId, activeDay, text, operation);
+    setRevision(revision + 1);
+    setSaved(null);
+    cancelSave.current?.();
+    cancelSave.current = scheduleSessionTask(() => autoSave(text), 1500);
+  };
+
+  const selectDay = (day: number) => {
+    if (day === activeDay) return;
+    cancelSave.current?.();
+    if (hasDraft) autoSave(content);
+    setActiveDay(day);
   };
 
   // 計算日記已填天數
@@ -111,7 +139,7 @@ function TripJournal({ tripId }: { tripId: string | undefined }) {
             return (
               <button
                 key={d}
-                onClick={() => setActiveDay(d)}
+                onClick={() => selectDay(d)}
                 className={`flex-none flex flex-col items-center px-4 py-2.5 rounded-2xl text-xs font-bold transition-all border-2 ${
                   activeDay === d
                     ? 'bg-[var(--color-ink)] text-on-ink border-[var(--color-ink)] shadow-lg'
@@ -127,6 +155,13 @@ function TripJournal({ tripId }: { tripId: string | undefined }) {
             );
           })}
         </div>
+
+        {hasDraft && (
+          <div role="status" className="mb-4 p-3 rounded-xl border border-[var(--color-border)] bg-[var(--color-primary-soft)] text-xs">
+            尚有未儲存的草稿。
+            <button disabled={saving} className="ml-3 font-bold text-[var(--color-primary-strong)]" onClick={() => { cancelSave.current?.(); autoSave(content); }}>重試儲存</button>
+          </div>
+        )}
 
         {/* 編輯器卡片 */}
         <div className="bg-surface rounded-xl shadow-sm border border-[var(--color-border)] overflow-hidden min-h-[400px]">
@@ -157,7 +192,7 @@ function TripJournal({ tripId }: { tripId: string | undefined }) {
             {days.map(d => (
               <div
                 key={d}
-                onClick={() => setActiveDay(d)}
+                onClick={() => selectDay(d)}
                 className={`w-8 h-8 rounded-lg flex items-center justify-center text-xs font-bold cursor-pointer transition-all ${
                   filledDays.includes(d)
                     ? 'bg-[var(--color-primary)] text-on-primary shadow-sm'

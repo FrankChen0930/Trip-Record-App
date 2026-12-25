@@ -637,6 +637,7 @@ body {
 
 @media (max-width: 768px) {
   .btm-tabs { display: block; }
+  .plan-page { padding-bottom: calc(var(--bottom-tabs-height) + 0.5rem + env(safe-area-inset-bottom, 0px)); }
   .sidebar-hamburger { display: none !important; }
   .fab-button { bottom: 5.5rem !important; }
   .back-to-top { bottom: 5.5rem !important; }

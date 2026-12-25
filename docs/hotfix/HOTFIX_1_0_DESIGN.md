@@ -59,7 +59,7 @@ SDK 自動更新 token；同一 user id 的 `TOKEN_REFRESHED` 只更新 session�
 
 保留既有 policies，用每個操作的 restrictive guard 限制它們，再加最小 permissive policy，沒有全域刪除 policies，也沒有執行 p2b。未知 public view/materialized view 或仍可被 authenticated 執行的未知 SECURITY DEFINER function 會讓整個交易失敗，要求人工核對 dump，不能默默留下 owner bypass。新 function 名稱碰撞亦拒絕。現有 restrictive policies 若比新規則更嚴，可能阻止正常使用，需 dump 與 smoke 核對。
 
-為精確 rollback，forward 在非 public、無 anon/authenticated schema usage 的 `app_hotfix_1_0.acl_restore` 保存本次影響的原始 ACL 還原語句（含欄位、sequence、function、global/schema defaults、grant option）。只存結構權限 metadata，沒有應用資料或個資。重套 forward 不覆蓋快照；rollback 還原後刪除私有 schema。有效權限可還原，原 grantor 記錄不保證保持相同（由 postgres 還原）。不需 FORCE RLS。
+為精確 rollback，forward 在非 public、無 anon/authenticated schema usage 的 `app_hotfix_1_0.acl_restore` 保存本次影響的原始 ACL 還原語句（含欄位、sequence、function、global/schema defaults、grant option）。只存結構權限 metadata，沒有應用資料或個資。重套 forward 不覆蓋快照；預設 rollback 保留 RLS／撤權及私有 snapshot；只有獨立、需 session confirmation 的 rollback_legacy_acl 才還原 ACL 並刪除私有 schema。有效權限可還原，原 grantor 記錄不保證保持相同（由 postgres 還原）。不需 FORCE RLS。
 
 Data API 全程停用完成 app → SQL，避免舊 build 的 bearer／欄位查詢與新 ACL 不相容。RPC 不存在的 **PGRST202** 才走安全欄位 fallback，Data API 停用／404／503／網路錯誤顯示「服務維護中，請稍後再試」，其他授權錯誤另顯示授權確認失敗。SQL owner 必須以 `set local role authenticated` 與 `set local request.jwt.claims` 的 JSON 在交易中模擬各 caller；postgres 直接查詢不足以驗證 RLS。通過後 owner 才重新啟用 Data API，重新載入授權錯誤畫面並跑真實 smoke；詳細順序與 SYNTHETIC placeholders 見部署計畫。rollback 在同一交易先明確移除本次 Storage policies，再 drop helpers；不以 CASCADE 移除未知依賴。
 

@@ -1,63 +1,43 @@
-# Schema：證據與本機推論
+# Schema：owner 核對與本機重建
 
-更新：2026-12-24。**2026-12-25 已有 owner-confirmed restored dump aggregates／指紋；逐欄 catalog 尚待核對。** [Baseline](../../supabase/migrations/20261224000000_baseline_inferred.sql) 的 13 張 app tables 是 INFERRED、LOCAL ONLY，不能當成正式備份或直接推送。
+更新：2026-12-25（RC8 candidate，未部署）。RC8 來源回報八表的 81 個欄位、18 個 constraints、10 個 indexes 已完成本機形狀校正；本次依該來源移植，未讀私人 metadata、未連線 production。正式環境證據仍以 owner fingerprint 為準；下表 defaults、constraints、indexes 等超出 fingerprint 的細節均為 **production UNVERIFIED**，不能將來源報告或合成測試視為本 worker 的正式核實。
 
-## VERIFIED 與 INFERRED
+[本機 baseline](../../supabase/migrations/20261224000000_baseline_inferred.sql) 只供隔離重建，不可套用既有正式 DB。八表的本機定義已依 RC8 校正；所有表的 default／constraint 細節仍不能由 fingerprint 證明；本地沒有重建已刪欄位的 ordinal gaps，因此不宣稱 catalog byte-for-byte 相同。
 
-| 標示 | 本文件的意思 | 不代表什麼 |
-|---|---|---|
-| VERIFIED — repository | 已讀取的 DDL／source 與本機測試可查證；PGlite 8/8 PASS 依 Phase 0 facts | 不等於 production 已套用或真實 PostgreSQL／Supabase 相容驗證 |
-| 歷史記錄 | STATUS 的 dated migration 紀錄 | 不等於本次查詢 production catalog |
-| INFERRED | 依型別、查詢、舊 SQL／文件重建的本機選擇 | 不等於已驗證的 FK／default／nullable／policy |
-| UNKNOWN — production | 尚未取得 dump／後台盤點 | 不應以 TypeScript required 欄位猜成 NOT NULL |
+| 表 | RC8 本機重建與相容性（超出 fingerprint 者 production UNVERIFIED） |
+|---|---|
+| `trips` | name NOT NULL；group_id nullable；is_multi_day default true；default_transport nullable、default 機車；group FK NO ACTION |
+| `trip_members` | user_id → auth.users、無 UNIQUE；email 只有 lower(email) partial UNIQUE，未 trim；role NOT NULL、限 admin/member；沒有 trip_id |
+| `trip_itinerary` | trip_id/day/location NOT NULL；created_at/link/phone_number 已補；item_type default activity；trip FK CASCADE；time 無時區 |
+| `trip_accommodations` | day/name NOT NULL；UNIQUE(trip_id,day)；trip FK CASCADE；UUID default 為 uuid_generate_v4 |
+| `trip_photos` | day/url NOT NULL；caption 已補；is_storage default false、可 NULL；trip FK CASCADE；沒有 uploader／owner 欄位 |
+| `trip_member_ticket_status` | member_name NOT NULL；is_ready default false、updated_at default now()；itinerary FK CASCADE；正式舊表沒有 pair UNIQUE |
+| `trip_expenses` | item_name/amount/payer/participants NOT NULL；is_transfer default false、可 NULL；trip FK CASCADE；payer/participants 仍是文字，不能當成已驗證身分 FK |
+| `trip_bucket_list` | category/title NOT NULL；沒有 category CHECK；created_at 可 NULL、default now()；trip FK CASCADE |
+| `groups`、`group_members`、`trip_journals`、`trip_memos`、`wish_places` | 五表 fingerprint 相符；僅涵蓋欄名／型別／NOT NULL／順序，不證明 default、ACL、所有 constraints |
 
-Repository 證據：legacy p2a 的 auth 欄位／email index、p5 座標欄位、p7 wish_places、p8 住宿時間、p9 role、p10 default_transport。groups／group_members／bucket／memos／journals 的部分 DDL 來自舊文件。migration 是否套用僅依歷史紀錄；p2b 明確未套用且不能原樣執行。完整 confidence ledger 見 [Audit §8](/home/frank/projects/travel-record-project/audit-2026-12-24/TRIP_RECORD_PROJECT_AUDIT.md) 及 baseline header。
+now()／boolean default 不禁止 explicit NULL；票券 updated_at 沒有已驗證 UPDATE trigger。住宿唯一鍵可能回 23505，app 必須呈現儲存失敗而不能靜默覆蓋。歷史照片 unknown uploader 維持未知，不推測作者。未加入 phase-1 欄位或重寫歷史帳務。
 
-## 表與欄位摘要（本機 INFERRED baseline）
+## 權限與 Realtime 基線
 
-所有表含 `id uuid`；下列為主要欄位，不列資料值。型別與約束的完整本機定義以 baseline 為準。
+Owner 確認六個 public legacy policies：trip_expenses、trip_itinerary、trip_member_ticket_status、trip_members、trip_photos、trips；各 policy 與表同名，PERMISSIVE、TO anon、ALL、USING true、WITH CHECK true。13 表 RLS disabled。這六個 policies 已放入 baseline，因此所有 DB tests 都會帶著它們啟動。
 
-| 表 | 主要欄位 | 關聯／語意與限制 |
-|---|---|---|
-| `groups` | name、color、icon、created_at | 全站身分組 |
-| `group_members` | group_id、member_id | group／member FK cascade；pair unique，來自文件 DDL |
-| `trip_members` | real_name、nickname、pin、email、user_id、role、created_at | 全站名冊；user_id → auth.users；lower(email) partial unique；role admin/member；pin 明碼；不含 trip_id |
-| `trips` | name、start_date、end_date、cover_url、group_id、default_transport、created_at | group_id → groups；沒有 country／timezone／currency |
-| `trip_itinerary` | trip_id、day、start_time、end_time、location、transport_type、item_type、note、map_url、lat、lng、place_id、opening_hours | day 是整數、time 無時區；trip FK 為本機推論 |
-| `trip_accommodations` | trip_id、day、name、map_url、booking_url、check_in、check_out、note、created_at | 每日住宿語意；未假設 trip/day unique；沒有座標／幣別 |
-| `trip_photos` | trip_id、day、url、storage_path、is_storage、created_at | R2 object 索引或外部連結；thumb key 由命名推導 |
-| `trip_member_ticket_status` | itinerary_id、member_name、ticket_link、is_ready | member_name 為文字；pair unique 依 onConflict 需求推論 |
-| `trip_expenses` | trip_id、item_name、amount、payer、participants、split_type、split_details、is_transfer、created_at | amount numeric 無幣別；payer／participants 文字而非 member FK；is_transfer nullable、無 default |
-| `trip_bucket_list` | trip_id、category、title、note、link、price、created_at、lat、lng、place_id、address、rating | trip cascade；category accommodation/attraction/note；price 無幣別 |
-| `trip_memos` | trip_id、member_id、title、content、is_checked、type、sort_order、created_at | trip cascade；member set null；title 為推論的 nullable text |
-| `trip_journals` | trip_id、day、content、created_at、updated_at | trip cascade；trip/day unique；同日共用一篇，沒有作者 |
-| `wish_places` | title、place_id、lat、lng、address、rating、found_by、source_type、source_url、note、expires_at、business_status、status_checked_at、created_at | found_by → member set null；無 group_id／trip_id，全站共用 |
+Owner 確認 supabase_realtime：puballtables=false、無 schema publication、只發布 public.trip_itinerary；13 表 replica identity default。Data API OFF 不會停止既有 Realtime 暴露。Storage 仍依獨立 verified fixture／fingerprint gate。
 
-關聯主鏈為 `auth.users → trip_members → group_members → groups ← trips`。它描述資料關係，沒有形成可強制執行的隔離。`auth.users` 由 Supabase 管理；PGlite 只有 test-only stub。[seed](../dev/SEED_DATA.md) 全為合成資料；local Storage bucket fixture 不等於正式 policies。
+## UUID default 與未驗證邊界
 
-## 已知未知
+PGlite bootstrap 使用已安裝 uuid_ossp contrib，將 uuid-ossp 安裝到 extensions schema，UUID default 不以 public 假函式替代。正式 UUID 函式所屬 schema／有效 EXECUTE **仍需 owner 執行 preflight/postcheck**；不能由 default expression 字串推論位置。00100 保留全面 public EXECUTE 撤權，只對確實被 public table default 引用、零參數回傳 UUID、非 SECURITY DEFINER 的 uuid_generate_v4/gen_random_uuid 給 authenticated EXECUTE，並在原 ACL snapshot 納入 authenticated，以供明確 legacy restore 精確還原。
 
-- 七張原始核心表缺建表 DDL；UUID PK／gen_random_uuid()、部分 timestamptz／now() 是本機方便重建的選擇。
-- 行程／住宿／照片／支出 trip FK 與 ticket FK 的 NO ACTION 是推論，沒有假設 cascade。
-- 原始 NOT NULL、defaults、types、額外 indexes／triggers／functions／grants／policies、extensions 與 production Postgres major 均未核對。
-- `trip_members.trip_id` 只有舊 memo query 使用，信心不足而未重建；因此本機個人分頁可能出錯（P2-5）。不能為了讓測試通過而虛構該欄位。
-- 未添加 user_id／nickname／place_id／storage_path 唯一約束，也未猜測 day/time/amount CHECK。memo UUID default 改用 gen_random_uuid()，並非宣稱與歷史 SQL 相同。
-- baseline 不含 p9 真實資料 rewrites、p2b、任何新的 RLS／grants／policies。CREATE TABLE 預設 RLS disabled；正式狀態只依歷史文件，未遠端證實。
+Auth／Storage services、extension 版本與 schema、函式／trigger／view／ACL 漂移、caller JWT 及正式 OAuth 尚未由本地測試證明；所有依賴這些狀態的正式操作仍受 runbook gate 約束。五表未核實的 default／約束維持 UNVERIFIED。不得執行舊 p2b 或把 baseline 當正式 migration。
 
-## 以 verified pg_dump 取代
+## RC8 獨立草稿
 
-1. 由使用者另行授權唯讀盤點，人工取得專用 private backup 設定；不讀應用 `.env.local`。安裝與 server major 相容的 pg_dump／psql；先通過磁碟與容量檢查。
-2. 依 [Backup and recovery](../ops/BACKUP_AND_RECOVERY.md) 匯出 schema-only、data 與 manifest。保留含 grants／policies 的私人原始 dump；Auth／Storage／provider 設定另行盤點。此步尚未執行。
-3. 比較 production catalog 與 inferred baseline，逐項記錄 types、defaults、FK/delete action、unique、index、function、trigger、grants、RLS／policy、extension 差異。
-4. 從 public-schema/no-owner dump 產生經人工審查的可版本化 baseline。工具所謂 sanitized **不會清除所有 SQL comments、defaults、ACL role names 或個資**；公開前逐項移除秘密與真實識別值。
-5. 在空白、隔離的本機 Supabase 還原並檢查 schema diff、合成 seed、feature API、Auth／Storage 相容性；PGlite 通過不足以結案。
-6. 以新 ADR supersede ADR-0003，更新本文件與 phase report。已有 migration history 的環境須先決定 reconciliation，不能把新的 CREATE TABLE baseline 直接套用到既有 DB。
+- 00500 只清除六個 exact-name＋fingerprint policies，任何缺失／漂移 abort；未知 policies 保留。
+- 00600 在 transaction 鎖表後計數 duplicate pairs；非零 abort，零才建唯一索引，不修資料。rollback 只移除新增 index。
+- user_id 與 lower(btrim(email)) partial UNIQUE hardening（可選 00700）本輪未新增；維持 RPC table lock 與 ambiguity fail-closed，另列 Owner／coordinator 後續決策。
+- default core rollback 維持 anon revoked、13 表 RLS enabled、應用鎖定及私有 ACL snapshot；只有獨立 rollback_legacy_acl 檔接受明確 session setting 才還原舊 ACL。
 
-## 往後 migration 慣例
-
-新 SQL 使用 `supabase/migrations/YYYYMMDDHHMMSS_description.sql`，說明目的、來源、風險、測試與 rollback。舊 [legacy-migrations](../../supabase/legacy-migrations/README.md) 唯讀，保留歷史，不自動 replay；不得修改 p9 成員資料來當 seed。**p2b 永遠不能原樣執行**。
-
-先以 guarded local reset／seed 與合成資料驗證，再審查升級現有 schema 的路徑；本機 Postgres 17 不能代表正式版本。未經使用者明確核准，不得 remote link／db push、production migration、啟用 RLS 或部署。
+參照 [操作手冊](../hotfix/HOTFIX_1_0_RUNBOOK.md)、[RC8 readiness](../hotfix/HOTFIX_RC8_READINESS.md)。正式 schema reconciliation 應使用 owner 受控備份與去識別化差異，不讀應用 .env、不把私人原文貼入 Git。
 
 ## 2026-12-25 addendum — owner-confirmed DB backup / restore PASS
 
@@ -69,7 +49,7 @@ Repository 證據：legacy p2a 的 auth 欄位／email index、p5 座標欄位�
 - 13 表 RLS 全 disabled；anon、authenticated、service_role 各自對每表持有全部 8 種 table privileges。這是 dump 還原事實，不是安全上線狀態。Data API 維持 disabled、Storage lockdown 保留，待 owner release gates。
 - R2 inventory 為 2026-12-24T17:18Z，新 DB dump 為 2026-12-24T18:38Z，約 **80 分鐘 snapshot skew**。Reconcile 必須記錄此時間差，小幅差異須依快照時間解讀，不能直接推定物件遺失。
 
-DB PASS 不涵蓋 Auth users／identities、完整 Supabase services、外部依賴或應用可用性。Phase 0 整體仍 **PARTIAL**：Auth export scope、Storage service restore、完整 local Supabase integration、正式／實機功能驗收、其餘雲端盤點與治理項目依原清單追蹤；完整本機媒體還原屬可選。R2 sample restore 已 PASS。真實欄位 catalog 與 inferred baseline 的校正仍待完成。
+DB PASS 不涵蓋 Auth users／identities、完整 Supabase services、外部依賴或應用可用性。Phase 0 整體仍 **PARTIAL**：Auth export scope、Storage service restore、完整 local Supabase integration、正式／實機功能驗收、其餘雲端盤點與治理項目依原清單追蹤；完整本機媒體還原屬可選。R2 sample restore 已 PASS。RC8 已依八表 owner metadata 校正本機結構；五表仍僅有 fingerprint 證據。
 
 ### Owner-confirmed restored row counts
 
@@ -91,24 +71,12 @@ DB PASS 不涵蓋 Auth users／identities、完整 Supabase services、外部依
 
 既有六項 baseline counts（trips、trip_members、groups、trip_itinerary、trip_expenses、trip_photos）全部相符。
 
-### Verified dump fingerprints vs inferred baseline
 
-比對 `supabase/migrations/20261224000000_baseline_inferred.sql`；相同演算法：按 `attnum` 排序的 `md5(attname:format_type:attnotnull)`（欄位串接分隔方式相同）。MATCH 僅證明欄名／型別／NOT NULL／順序指紋相符，不涵蓋 defaults、constraints、ACL 或應用行為。以下欄數為 inferred → restored。
+## 2026-12-25 — Phase 1 整合範圍
 
-| Public table | Fingerprint | 欄位數／已知差異 |
-|---|---|---|
-| group_members | MATCH | 相同 |
-| groups | MATCH | 相同 |
-| trip_journals | MATCH | 相同 |
-| trip_memos | MATCH | 相同 |
-| wish_places | MATCH | 相同 |
-| trip_accommodations | DIFF | 欄數相同；型別／nullable／順序差異待逐欄確認 |
-| trip_bucket_list | DIFF | 欄數相同；型別／nullable／順序差異待逐欄確認 |
-| trip_expenses | DIFF | 欄數相同；型別／nullable／順序差異待逐欄確認 |
-| trip_members | DIFF | 欄數相同；型別／nullable／順序差異待逐欄確認 |
-| trip_itinerary | DIFF | 14 → 17 |
-| trip_member_ticket_status | DIFF | 5 → 6 |
-| trip_photos | DIFF | 7 → 8 |
-| trips | DIFF | 8 → 9 |
-
-逐欄差異尚待 owner 的唯讀 information_schema listing；不能根據額外欄位數推測欄名或用途，也不能將 inferred migration 升格為 VERIFIED production baseline。
+RC8 production-shaped baseline、六個 legacy anon policies 與完整 hotfix SQL 副本已同步至
+Phase 1 整合樹；只變更本機檔案，沒有套用 SQL、啟用 RLS 或連線正式服務。
+Phase 1／2／3 測試以合成資料檢查真實 NOT NULL、住宿唯一鍵、無票券唯一鍵及文字帳務欄位。
+Phase 1／2／3 的新增欄位、函式及資料關係仍是 **DRAFT／production UNVERIFIED**，
+不得由測試通過推論正式環境已有這些欄位。完整檔案清單、舊獨立 SQL draft 的政策 gate、
+測試結果與待辦見 [RC8 Phase 1 整合紀錄](../hotfix/PHASE_1_INTEGRATION.md#2026-12-25--rc8-未提交工作移植至-phase-1)。

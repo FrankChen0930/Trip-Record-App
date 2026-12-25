@@ -41,10 +41,14 @@ test('expected unique constraints and check constraints are enforced', async () 
   await rejected('update trip_members set email=$1 where id=$2', ['ADMIN@EXAMPLE.TEST', id(21)], '23505');
   await rejected('insert into group_members(group_id,member_id) values($1,$2)', [id(10),id(21)], '23505');
   await rejected("insert into trip_journals(trip_id,day,content) values($1,1,'duplicate')", [id(40)], '23505');
-  await rejected('insert into trip_member_ticket_status(itinerary_id,member_name) values($1,$2)', [id(51),'FixtureBeta'], '23505');
+  await rejected("insert into trip_accommodations(trip_id,day,name) values($1,1,'demo duplicate')", [id(40)], '23505');
+  await db.exec('begin');
+  await rows('insert into trip_member_ticket_status(itinerary_id,member_name) values($1,$2)', [id(51),'FixtureBeta']);
+  assert.equal((await rows('select id from trip_member_ticket_status where itinerary_id=$1 and member_name=$2',[id(51),'FixtureBeta'])).length,2);
+  await rows("update trip_bucket_list set category='restaurant'");
+  await db.exec('rollback');
   await rejected("update trip_members set role='owner'", [], '23514');
   await rejected("update wish_places set source_type='unknown'", [], '23514');
-  await rejected("update trip_bucket_list set category='restaurant'", [], '23514');
   await rejected("insert into trip_journals(day) values(1)", [], '23502');
 });
 test('fixtures cover ticket/restaurant/stay, custom split/transfer, all buckets and memo types', async () => {
@@ -59,7 +63,7 @@ test('fixtures cover ticket/restaurant/stay, custom split/transfer, all buckets 
 test('inferred app baseline plus verified Storage addendum; no p2b or public RLS/auth function', async () => {
   assert.deepEqual(await readdir(new URL('../../supabase/migrations/', import.meta.url)), [baselineName, productionStorageName]);
   assert.equal((await rows("select * from pg_tables where schemaname='public' and rowsecurity")).length,0);
-  assert.equal((await rows("select * from pg_policies where schemaname='public'")).length,0);
+  assert.equal((await rows("select * from pg_policies where schemaname='public'")).length,6);
   assert.equal((await rows("select to_regprocedure('public.can_access_trip(uuid)') as fn"))[0].fn,null);
   assert.equal((await rows("select * from information_schema.columns where table_schema='public' and table_name='trip_members' and column_name='trip_id'")).length,0);
 });
@@ -73,20 +77,36 @@ test('documented SET NULL / CASCADE behavior and 13 UUID primary keys', async ()
     assert.equal((await rows('select found_by from wish_places where id=$1',[id(100)]))[0].found_by,null);
     await db.query("insert into trips(id,name) values($1,'synthetic cascade fixture')",[id(200)]);
     await db.query("insert into trip_journals(trip_id,day,content) values($1,1,'fixture')",[id(200)]);
-    await db.query("insert into trip_bucket_list(trip_id,title) values($1,'fixture')",[id(200)]);
+    await db.query("insert into trip_bucket_list(trip_id,category,title) values($1,'note','fixture')",[id(200)]);
     await db.query("insert into trip_memos(trip_id,content) values($1,'fixture')",[id(200)]);
+    const [activity]=await rows("insert into trip_itinerary(trip_id,day,location) values($1,1,'Demo activity') returning id",[id(200)]);
+    await rows("insert into trip_member_ticket_status(itinerary_id,member_name) values($1,'Demo member')",[activity.id]);
+    await rows("insert into trip_accommodations(trip_id,day,name) values($1,1,'Demo stay')",[id(200)]);
+    await rows("insert into trip_photos(trip_id,day,url) values($1,1,'')",[id(200)]);
+    await rows("insert into trip_expenses(trip_id,item_name,amount,payer,participants) values($1,'Demo expense',0,'Demo',array['Demo'])",[id(200)]);
     await db.query('delete from trips where id=$1',[id(200)]);
-    for (const table of ['trip_journals','trip_bucket_list','trip_memos']) assert.equal((await rows(`select * from ${table} where trip_id=$1`,[id(200)])).length,0);
+    for (const table of ['trip_journals','trip_bucket_list','trip_memos','trip_itinerary','trip_accommodations','trip_photos','trip_expenses']) assert.equal((await rows(`select * from ${table} where trip_id=$1`,[id(200)])).length,0);
+    assert.equal((await rows('select id from trip_member_ticket_status where itinerary_id=$1',[activity.id])).length,0);
   } finally { await db.exec('rollback'); }
 });
-test('known defaults work; uncertain transfer remains nullable with no invented default or future columns', async () => {
+test('reconciled defaults work; explicit NULL remains distinct from omitted defaults', async () => {
   await db.exec('begin');
   try {
     const member=(await rows('insert into trip_members default values returning role'))[0];
     assert.equal(member.role,'member');
-    assert.equal((await rows('insert into trips default values returning default_transport'))[0].default_transport,'機車');
-    assert.equal((await rows('insert into trip_expenses default values returning is_transfer'))[0].is_transfer,null);
+    assert.equal((await rows("insert into trips(name) values('demo trip') returning default_transport"))[0].default_transport,'機車');
+    assert.equal((await rows("insert into trip_expenses(item_name,amount,payer,participants) values('demo item',0,'Demo',array['Demo']) returning is_transfer"))[0].is_transfer,false);
     const future=await rows("select column_name from information_schema.columns where table_schema='public' and column_name in ('currency','timezone','flight_number','base_currency','exchange_rate','external_id')");
     assert.equal(future.length,0);
+    assert.deepEqual((await rows("insert into trips(name,is_multi_day,default_transport,created_at) values('Demo nullable',null,null,null) returning is_multi_day,default_transport,created_at"))[0],{is_multi_day:null,default_transport:null,created_at:null});
+    assert.deepEqual((await rows("insert into trip_photos(day,url,is_storage,created_at) values(1,'',null,null) returning is_storage,created_at"))[0],{is_storage:null,created_at:null});
   } finally { await db.exec('rollback'); }
+});
+
+test('eight reconciled tables expose 81 columns, 18 constraints, 10 indexes; six exact legacy anon policies',async()=>{
+  const tables=['trips','trip_members','trip_itinerary','trip_accommodations','trip_photos','trip_member_ticket_status','trip_expenses','trip_bucket_list'];
+  assert.equal((await rows("select count(*)::int n from information_schema.columns where table_schema='public' and table_name=any($1)",[tables]))[0].n,81);
+  assert.equal((await rows("select count(*)::int n from pg_constraint c join pg_class t on t.oid=c.conrelid where t.relnamespace='public'::regnamespace and t.relname=any($1) and c.contype in ('p','u','f','c')",[tables]))[0].n,18);
+  assert.equal((await rows("select count(*)::int n from pg_indexes where schemaname='public' and tablename=any($1)",[tables]))[0].n,10);
+  assert.equal((await rows("select count(*)::int n from pg_policies where schemaname='public' and tablename=policyname and permissive='PERMISSIVE' and roles=array['anon']::name[] and cmd='ALL' and qual='true' and with_check='true'"))[0].n,6);
 });

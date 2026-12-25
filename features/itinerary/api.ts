@@ -1,3 +1,5 @@
+import { saveTicketStatus, type TicketStatusInput } from './ticketStatus';
+import { captureSessionOperation } from '@/features/auth/sessionBoundary';
 import { supabase } from '@/lib/supabase/client';
 
 export interface ItineraryPayload {
@@ -15,12 +17,7 @@ export interface ItineraryPayload {
   place_id?: string | null;
 }
 
-export interface TicketStatusInput {
-  itinerary_id: string;
-  member_name: string;
-  ticket_link: string | null;
-  is_ready: boolean;
-}
+export type { TicketStatusInput } from './ticketStatus';
 
 export const itineraryApi = {
   list: (tripId: string) =>
@@ -39,6 +36,13 @@ export const itineraryApi = {
   // 營業時間快取寫回（見 useOpeningHours；空陣列＝查過但該地點沒資訊）
   updateOpeningHours: (id: string, opening_hours: { weekdayDescriptions: string[] }) =>
     supabase.from('trip_itinerary').update({ opening_hours }).eq('id', id).select('id'),
-  upsertTicketStatus: (status: TicketStatusInput) =>
-    supabase.from('trip_member_ticket_status').upsert(status, { onConflict: 'itinerary_id,member_name' }).select('id'),
+  upsertTicketStatus: (status: TicketStatusInput) => {
+    const operation = captureSessionOperation();
+    return saveTicketStatus({
+      list: () => operation.run(() => supabase.from('trip_member_ticket_status').select('id')
+        .eq('itinerary_id', status.itinerary_id).eq('member_name', status.member_name)),
+      update: ids => operation.run(() => supabase.from('trip_member_ticket_status').update(status).in('id', ids).select('id')),
+      insert: () => operation.run(() => supabase.from('trip_member_ticket_status').insert(status).select('id')),
+    });
+  },
 };

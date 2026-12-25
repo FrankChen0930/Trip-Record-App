@@ -50,6 +50,6 @@ test('realtime rollback composes with core rollback without CASCADE or losing th
   await db.exec(forward); await db.exec(rollback);
   await db.exec(await sql('20261225000100_hotfix_rls.rollback.sql'));
   assert.deepEqual(await tables(db), ['trip_expenses']);
-  assert.equal((await db.query("select to_regnamespace('app_hotfix_1_0') as core")).rows[0].core, null);
+  assert.equal((await db.query("select to_regnamespace('app_hotfix_1_0') as core")).rows[0].core, 'app_hotfix_1_0');
   assert.equal((await db.query('select count(*)::int as n from app_hotfix_realtime_1_0.publication_restore')).rows[0].n, 1);
 }));

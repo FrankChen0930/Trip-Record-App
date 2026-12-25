@@ -1,6 +1,7 @@
 -- OPTIONAL OWNER-RUN DRAFT. NOT APPLIED. Data API OFF; review preflight first.
 -- Hotfix C: remove all 13 application tables; leave unrelated publication entries intact.
--- No row/column assumptions; production publication membership/replica identity UNKNOWN.
+-- Owner confirmed 2026-12-25: only public.trip_itinerary published; no all-table/schema scope.
+-- Snapshot actual membership (possibly already removed by urgent script); never infer restoration.
 -- Refuses FOR ALL TABLES/schema publications; do not broaden this script to force success.
 begin;
 do $$ begin

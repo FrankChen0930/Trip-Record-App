@@ -56,8 +56,8 @@ begin
  end loop;
  for o in select p.oid,p.proname,p.proowner,p.proacl from pg_catalog.pg_proc p join pg_catalog.pg_namespace n on n.oid=p.pronamespace where n.nspname='public' loop
    target:=format('public.%I(%s)',o.proname,pg_catalog.pg_get_function_identity_arguments(o.oid));
-   insert into app_hotfix_1_0.acl_restore(statement) values(format('revoke all on function %s from public,anon',target));
-   for a in select * from pg_catalog.aclexplode(coalesce(o.proacl,pg_catalog.acldefault('f',o.proowner))) where grantee in (0,(select oid from pg_catalog.pg_roles where rolname='anon')) loop
+   insert into app_hotfix_1_0.acl_restore(statement) values(format('revoke all on function %s from public,anon,authenticated',target));
+   for a in select * from pg_catalog.aclexplode(coalesce(o.proacl,pg_catalog.acldefault('f',o.proowner))) where grantee in (0,(select oid from pg_catalog.pg_roles where rolname='anon'),(select oid from pg_catalog.pg_roles where rolname='authenticated')) loop
      insert into app_hotfix_1_0.acl_restore(statement) values(format('grant execute on function %s to %s%s',target,case when a.grantee=0 then 'public' else quote_ident(pg_catalog.pg_get_userbyid(a.grantee)) end,case when a.is_grantable then ' with grant option' else '' end));
    end loop;
  end loop;
@@ -103,6 +103,18 @@ do $$ declare s record; begin
  end loop;
 end $$;
 revoke execute on all functions in schema public from anon, public;
+-- Minimal allowlist for UUID defaults located in public; ACL snapshot above includes authenticated.
+do $$ declare f record; begin
+ for f in select distinct p.oid::regprocedure as signature from pg_proc p
+ join pg_depend d on d.refclassid='pg_proc'::regclass and d.refobjid=p.oid
+ join pg_attrdef ad on d.classid='pg_attrdef'::regclass and d.objid=ad.oid
+ join pg_class c on c.oid=ad.adrelid
+ where p.pronamespace='public'::regnamespace and p.proname in ('uuid_generate_v4','gen_random_uuid')
+ and p.pronargs=0 and p.prorettype='uuid'::regtype and not p.prosecdef
+ and c.relnamespace='public'::regnamespace
+ loop execute format('grant execute on function %s to authenticated',f.signature); end loop;
+end $$;
+
 -- Schema-scoped REVOKE alone cannot override global PUBLIC EXECUTE defaults.
 alter default privileges for role postgres revoke all on tables from anon, public;
 alter default privileges for role postgres revoke all on sequences from anon, authenticated, public;
@@ -214,6 +226,9 @@ create or replace function public.app_admin_update_member(member uuid, new_email
 returns void language plpgsql security definer set search_path = '' as $$
 begin
  if not public.app_is_admin() then raise exception 'ADMIN_REQUIRED' using errcode='42501'; end if;
+ if new_role is null or new_role not in ('admin','member') then raise exception 'INVALID_MEMBER_ROLE' using errcode='22023'; end if;
+ new_email := lower(btrim(new_email));
+ if new_email is not null and new_email='' then raise exception 'BLANK_MEMBER_EMAIL' using errcode='22023'; end if;
  lock table public.trip_members in share row exclusive mode;
  if new_user_id is not null and exists(select 1 from public.trip_members m where m.user_id=new_user_id and m.id<>member)
  then raise exception 'USER_ALREADY_BOUND' using errcode='23505'; end if;
@@ -413,4 +428,11 @@ grant execute on function public.app_admin_update_member(uuid,text,text,uuid) to
 alter function public.app_photo_object_shared(uuid) owner to postgres;
 revoke all on function public.app_photo_object_shared(uuid) from public,anon;
 grant execute on function public.app_photo_object_shared(uuid) to authenticated;
+-- Explicit anonymous restrictive fence also survives accidental table re-grants.
+do $$ declare t record; begin
+ for t in select tablename from pg_tables where schemaname='public' loop
+  execute format('drop policy if exists hotfix_guard_anon on public.%I',t.tablename);
+  execute format('create policy hotfix_guard_anon on public.%I as restrictive for all to anon using(false) with check(false)',t.tablename);
+ end loop;
+end $$;
 commit;

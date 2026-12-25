@@ -360,4 +360,26 @@ ESLint 28 個既有 errors 已以 HEAD 原文確認；不弱化檢查。`compone
 npx eslint app/groups/page.tsx app/members/page.tsx app/page.tsx app/places/page.tsx 'app/trip/[id]/expense/page.tsx' 'app/trip/[id]/memo/page.tsx' 'app/trip/[id]/page.tsx' 'app/trip/[id]/photos/page.tsx' 'app/trip/[id]/plan/page.tsx' components/SpreadsheetImport.tsx features/auth/errors.test.ts features/auth/errors.ts features/auth/sessionBoundary.ts features/expenses/hooks/useExpenseMutations.ts features/groups/hooks/useGroupMutations.ts features/itinerary/hooks/useItineraryMutations.ts features/itinerary/hooks/useOpeningHours.ts features/journal/hooks/useSaveJournal.ts features/members/api.ts features/members/hooks/useMemberMutations.ts features/memo/autosaveState.ts features/memo/hooks/useMemoMutations.ts features/photos/api.ts features/photos/hooks/usePhotoMutations.ts features/plan/hooks/usePlanMutations.ts features/plan/mutations.test.ts features/suggestions/api.ts features/trips/api.ts features/trips/hooks/useTripMutations.ts features/wishlist/api.ts features/wishlist/hooks/useWishMutations.ts lib/authFetch.test.ts lib/authFetch.ts features/auth/sessionMutations.test.ts features/auth/useSessionMutation.ts tests/e2e/r5-session.spec.ts
 ```
 
-Phase 1 整合紀錄與驗證見 [PHASE_1_INTEGRATION.md](PHASE_1_INTEGRATION.md)。
+
+## RC8 candidate — 2026-12-25（未提交／未標記）
+
+本節取代先前 RC7 對 schema、journal timer、rollback 與 lint 基線的目前狀態；歷史證據保留。完整 changed files、規格對應、精確指令與 Owner／coordinator gates 見 [HOTFIX_RC8_READINESS.md](HOTFIX_RC8_READINESS.md)。**NO-GO：browser 因 sandbox BLOCKED，production／OAuth／Storage／Realtime gates 尚未完成。**
+
+- 八表 fixture 對齊 owner metadata、五表僅 fingerprint；加入六個 exact legacy anon policies；13 表匿名 CRUD、outsider 拒絕與 member 正例保持，另加 anon restrictive false guards。
+- 新 00500 exact fingerprint cleanup／guarded rollback、00600 locked duplicate precheck＋ticket pair unique index／rollback、獨立 urgent itinerary Realtime drop／rollback。00400 在 only-itinerary fixture 精確還原。
+- 預設 core rollback fail-closed；舊 ACL restore 移至需 session confirmation 的獨立檔。UUID public-default minimal authenticated grant 有 snapshot restore；pre/postcheck 補 normalized email/ticket/policy/UUID catalog。
+- 票券 API 改 pair select→all matching IDs update／insert，處理 index 後 23505；index 前首次並行 race 明列。admin bind 拒 unknown role／blank email、canonical lower(btrim)。沒有加入 phase-1 功能或自動改歷史資料。
+- 日記 timer 在排程時捕捉 session，session change／unmount 清理、換日 flush；dirty/revision guards 保護日記與住宿。實際 handler 記憶體測試涵蓋跨帳號／A-B-A／unmount／same-user refresh。Plan 三表錯誤不再偽裝空看板；mobile photo upload bar 位置修正、對應 expected-fail 轉正常斷言。
+- `npm run typecheck` exit 0；`npm test` 32 files PASS，展開 240 tests PASS；`npm run test:db` 54 PASS；`npm run test:scripts` 18 PASS。
+- `npm run lint` exit 1：31 errors／6 warnings；R8 全庫 33／6，減少 2 errors、未新增診斷。舊 28／5 是指定檔案範圍，不能混當全庫基準。changed-file eslint：2 errors／1 warning，既有 Day 0 effects／dependency。
+- 指定 e2e 命令唯一一次 exit 1：設定階段 loopback `listen EPERM`／spawnSync EPERM，0 cases 執行；不是測試 PASS，也沒有以 skip 代替。`npm run test:e2e:clean` exit 0。新增 browser regressions 全部 NOT VERIFIED，交 coordinator 安排可綁本機 port 的環境。
+- report docs 統一 R2 `reconcile-photos.json`／Storage covers `reconcile-covers.json`；此 tree 不含 reconcile.mjs，沒有變更 tool pattern。未執行 build、正式操作、commit/tag/push/merge。
+
+
+## R11 follow-up — 2026-12-25（未提交）
+
+- 修復 R11 三項 Medium：Plan cached background error 保留住宿編輯器與草稿，inline error／retry 並暫停寫入；journal 以 session user／generation＋trip＋day 的記憶體 store 恢復離頁／換日失敗稿，成功清同一 snapshot、logout/reset 清空；journal saves 同日序列化、等待稿合併最新，舊請求不能晚於新版套用。沿用原 session-generation／abort／unmount timer guards。規格 §2.1(6)、§8、A07/A12；不新增 schema 依賴或改動正式權限。
+- 先重現三項失敗再修正。新增 7 項實際 page/hook／queue/store 記憶體回歸，保留原安全斷言；另新增 4 browser cases（3 projects 共 12 cases），涵蓋 dirty→background error→retry、同帳號導航／logout、換日失敗重試及對抗式逆序 backend。
+- `npm run typecheck` exit 0；`npm test` exit 0（33 files），展開 **247 PASS／0 fail/skip**；`npm run test:db` exit 0（**54 PASS／0 fail/skip**）；`npm run test:scripts` exit 0（**18 PASS／0 fail/skip**）。9 changed files ESLint exit 1：**2 個既有 errors／1 個既有 warning，零新增診斷**。`git diff --check` exit 0。
+- 只對 `rc8-regressions.spec.ts`、`r5-session.spec.ts` 嘗試一次 Playwright，exit 1：設定階段 **loopback listen EPERM 127.0.0.1，0 cases 執行**；未重跑，`npm run test:e2e:clean` exit 0。維持 **NO-GO**，coordinator 需補 browser 驗證，Owner production gates 保留。記憶體草稿只支援同頁籤 client navigation，reload／關閉分頁不保留；queue 不宣稱處理跨裝置 DB 衝突。
+- 完整 finding→fix→test／規格對應、11 個本輪變更檔與精確指令見 [HOTFIX_RC8_READINESS.md](HOTFIX_RC8_READINESS.md#r11-三項-medium-修正--2026-12-25)。未讀真實 .env／憑證、未連線正式服務、未用 registry、未 commit/tag/push/merge。

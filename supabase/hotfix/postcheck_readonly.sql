@@ -83,4 +83,27 @@ from pg_catalog.pg_class seq
  where seq.relkind='S' and tn.nspname='public'
  and t.relname=any(array['groups','trips','trip_members','group_members','trip_itinerary','trip_accommodations','trip_photos','trip_member_ticket_status','trip_expenses','trip_bucket_list','trip_memos','trip_journals','wish_places'])
 order by sequence_schema,sequence_name,table_name,column_name,dependency_kind;
+
+-- RC8: normalized identities, ticket pairs, exact six-policy inventory, UUID default ACL.
+select 'duplicate_normalized_email_groups' as check_name,count(*) as n from
+ (select lower(btrim(email)) from public.trip_members where email is not null group by lower(btrim(email)) having count(*)>1) d
+union all select 'emails_with_outer_spaces',count(*) from public.trip_members where email<>btrim(email)
+union all select 'emails_with_outer_whitespace',count(*) from public.trip_members where email ~ '^[[:space:]]|[[:space:]]$'
+union all select 'blank_emails',count(*) from public.trip_members where email is not null and btrim(email)=''
+union all select 'duplicate_ticket_pair_groups',count(*) from
+ (select itinerary_id,member_name from public.trip_member_ticket_status where itinerary_id is not null group by itinerary_id,member_name having count(*)>1) d;
+with expected(tablename) as (values ('trip_expenses'),('trip_itinerary'),('trip_member_ticket_status'),('trip_members'),('trip_photos'),('trips'))
+select e.tablename as legacy_table, p.policyname is not null as policy_present,
+ coalesce(p.permissive='PERMISSIVE' and p.roles=array['anon']::name[] and p.cmd='ALL' and p.qual='true' and p.with_check='true',false) as fingerprint_matches
+from expected e left join pg_policies p on p.schemaname='public' and p.tablename=e.tablename and p.policyname=e.tablename
+order by e.tablename;
+-- Function schema is NOT inferred from the printed default expression.
+select n.nspname as function_schema,p.proname as uuid_function,
+ has_schema_privilege('authenticated',n.oid,'USAGE') as authenticated_schema_usage,
+ has_function_privilege('authenticated',p.oid,'EXECUTE') as authenticated_execute,
+ exists(select 1 from pg_depend d join pg_attrdef ad on d.classid='pg_attrdef'::regclass and d.objid=ad.oid
+   join pg_class c on c.oid=ad.adrelid where d.refclassid='pg_proc'::regclass and d.refobjid=p.oid and c.relnamespace='public'::regnamespace) as used_by_public_default
+from pg_proc p join pg_namespace n on n.oid=p.pronamespace
+where p.proname in ('uuid_generate_v4','gen_random_uuid') and p.pronargs=0 and p.prorettype='uuid'::regtype
+order by n.nspname,p.proname;
 commit;
