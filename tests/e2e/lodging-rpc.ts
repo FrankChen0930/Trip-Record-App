@@ -1,6 +1,6 @@
 import type {Row} from './seed';
-import {validateRooms,type RoomAllocation} from '../../features/travel/lodging';
-import {travelRpc} from './travel-rpc';
+import {validateRooms,type RoomAllocation} from '../../features/travel/lodging.ts';
+import {travelRpc} from './travel-rpc.ts';
 export function lodgingRpc(name:string,args:Row,tables:Record<string,Row[]>,me:Row|undefined,canTrip:(id:unknown)=>boolean,newId:()=>string):{data?:unknown;error?:string;code?:string}|undefined {
  if(name!=='app_save_lodging')return;
  const input=args.p_input as Row,trip=tables.trips.find(t=>t.id===input?.trip_id);

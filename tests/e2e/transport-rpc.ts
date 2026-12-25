@@ -1,5 +1,5 @@
 import type {Row} from './seed';
-import { transportLabels } from '../../features/travel/transport';
+import { transportLabels } from '../../features/travel/transport.ts';
 export function transportRpc(name:string,args:Row,tables:Record<string,Row[]>,me:Row|undefined,canTrip:(id:unknown)=>boolean,newId:()=>string):{data?:unknown;error?:string;code?:string}|undefined {
  if(name!=='app_save_transport')return;
  const trip=tables.trips.find(t=>t.id===args.p_trip);
