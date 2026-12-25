@@ -1,3 +1,4 @@
+import {recordsRpc} from './records-rpc';
 import { travelRpc } from './travel-rpc';
 import { readFileSync } from 'node:fs';
 import { test as base, expect } from '@playwright/test';
@@ -21,7 +22,7 @@ export const test = base.extend<{ mock: { writes: Write[]; blocked: string[]; ta
       tables.trip_fx_rates = [];
       tables.trip_category_budgets = [];
     }
-    for (const table of ['trip_plans','candidate_votes','candidate_private_notes','candidate_lists','candidate_list_items','trip_plan_snapshots','flight_segments','flight_segment_passengers','lodging_stays','lodging_stay_members','transport_segments','wallet_items','wallet_item_holders','booking_private_details','travel_preparation_status','booking_payment_events','travel_timeline_refs']) tables[table] = [];
+    for (const table of ['actual_visits','activity_participation','trip_lifecycle_events','trip_plans','candidate_votes','candidate_private_notes','candidate_lists','candidate_list_items','trip_plan_snapshots','flight_segments','flight_segment_passengers','lodging_stays','lodging_stay_members','transport_segments','wallet_items','wallet_item_holders','booking_private_details','travel_preparation_status','booking_payment_events','travel_timeline_refs']) tables[table] = [];
     // Private media fixtures: exercise actual client signed-URL paths, never r2.dev.
     for (const photo of tables.trip_photos) {
       photo.is_storage = true;
@@ -61,6 +62,7 @@ export const test = base.extend<{ mock: { writes: Write[]; blocked: string[]; ta
     const canRead = (table: string, row: Row): boolean => {
       if (!me) return false;
       const refTrip = (kind: unknown, ref: unknown) => tables[kind === 'flight_segment' ? 'flight_segments' : kind === 'lodging_stay' ? 'lodging_stays' : kind === 'transport_segment' ? 'transport_segments' : 'wallet_items'].find(r => r.id === ref)?.trip_id;
+      if (table === 'actual_visits')return canTrip(row.trip_id)&&row.member_id===me.id;
       if (table === 'candidate_private_notes') return canTrip(row.trip_id) && row.member_id === me.id;
       if (table === 'booking_private_details') return canTrip(refTrip(row.ref_type,row.ref_id)) && (row.owner_member_id === me.id || (row.shared_with as string[] | undefined)?.includes(String(me.id)) === true);
       if (table === 'wallet_items') return canTrip(row.trip_id) && (row.created_by === me.id || tables.wallet_item_holders.some(h => h.wallet_item_id === row.id && h.member_id === me.id));
@@ -165,6 +167,8 @@ export const test = base.extend<{ mock: { writes: Write[]; blocked: string[]; ta
       if (url.pathname.startsWith('/rest/v1/rpc/')) {
         const rpcName = url.pathname.split('/').at(-1)!;
         const travelArgs=req.postDataJSON()??{};
+        const recordResponse=recordsRpc(tables,me,canTrip,()=>id(next++),rpcName,travelArgs);
+        if(recordResponse){writes.push({table:rpcName,method:req.method(),body:travelArgs,query:''});await json(recordResponse.error??recordResponse.data,recordResponse.error?400:200);return;}
         const travelResponse=travelRpc(tables,me,canTrip,()=>id(next++),rpcName,travelArgs);
         if(travelResponse){writes.push({table:rpcName,method:req.method(),body:travelArgs,query:''});await json(travelResponse.error??travelResponse.data,travelResponse.error?400:200);return;}
         if (phase1) {

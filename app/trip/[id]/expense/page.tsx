@@ -1,4 +1,5 @@
 'use client';
+import {useRecordState} from '@/features/records/hooks';
 
 import { confirmInSession, isSessionChangedError } from '@/features/auth/sessionBoundary';
 import { useCoverUrl } from '@/features/trips/hooks/useCoverUrl';
@@ -82,7 +83,8 @@ export default function TripExpensePage() {
   const [splitType, setSplitType] = useState<'equal' | 'custom'>('equal');
   const [splitDetails, setSplitDetails] = useState<Record<string, string>>({});
   const { myId, isAdmin } = useCurrentMember();
-  const canEditCurrency = isAdmin || members.some(m => m.id === myId);
+  const {expenseLocked}=useRecordState(tripId);
+  const canEditCurrency = !expenseLocked && (isAdmin || members.some(m => m.id === myId));
   const [ledgerDraft, setSelectedLedgerMember] = useState<string | null>(null);
   const selectedLedgerMember = ledgerDraft ?? members.find(m => m.id === myId)?.nickname ?? '';
 
@@ -241,6 +243,7 @@ export default function TripExpensePage() {
     <div className="min-h-screen relative motion-reduce:[&_*]:transition-none" style={{ background: 'transparent', color: 'var(--color-ink)' }}>
       <Sidebar isOpen={isSidebarOpen} onClose={() => setSidebarOpen(false)} currentPage="expense" />
 
+      {expenseLocked&&<p role="status" className="relative z-10 p-4">旅程帳務已鎖定或狀態尚未確認，僅供回顧。</p>}
       {/* 沉浸式封面背景 */}
       <div className="fixed top-0 left-0 w-full z-0 h-[280px] overflow-hidden bg-[var(--color-photo-base)]">
         <img
@@ -333,7 +336,7 @@ export default function TripExpensePage() {
                         <span className="text-[11px] lg:text-[13px] text-[var(--color-ink-muted)] font-bold uppercase text-right">Creditor</span>
                         <span className="font-bold text-[var(--color-primary-strong)]">{t.to}</span>
                       </div>
-                      <button onClick={() => handleSettleDebt(t.from, t.to, t.amt)} className="px-3 py-2 bg-[var(--color-primary-soft)] text-[var(--color-primary-strong)] hover:bg-[var(--color-primary-soft-hover)] font-bold text-xs lg:text-[15px] rounded-xl transition-colors whitespace-nowrap">清帳</button>
+                      <button disabled={expenseLocked} onClick={() => handleSettleDebt(t.from, t.to, t.amt)} className="px-3 py-2 bg-[var(--color-primary-soft)] text-[var(--color-primary-strong)] hover:bg-[var(--color-primary-soft-hover)] font-bold text-xs lg:text-[15px] rounded-xl transition-colors whitespace-nowrap">清帳</button>
                     </div>
                   ))}
                 </div>
@@ -448,13 +451,13 @@ export default function TripExpensePage() {
                     <span className={`font-mono font-bold text-[var(--color-ink)] mr-2 ${MULTI_CURRENCY ? 'text-sm lg:text-xl max-w-[48vw] break-words' : 'text-xl lg:text-2xl'}`}>{MULTI_CURRENCY ? <ConvertedAmount amount={exp} base={currencyCode(baseCurrency)} rates={currencySettings.rates.data ?? []} /> : `$${Number(exp.amount).toFixed(0)}`}</span>
                     {/* 操作鈕常駐（行動裝置沒有 hover） */}
                     <div className="flex flex-col gap-1">
-                      {(!membershipEnabled||exp.created_by===myId)&&<button onClick={() => handleEditClick(exp)} className="p-1.5 lg:p-2.5 bg-[var(--color-bg-page)] rounded-lg text-[var(--color-ink-muted)] hover:text-[var(--color-primary-strong)] hover:bg-[var(--color-primary-soft)] transition-all" title="編輯">
+                      {(!membershipEnabled||exp.created_by===myId)&&<button disabled={expenseLocked} onClick={() => handleEditClick(exp)} className="p-1.5 lg:p-2.5 bg-[var(--color-bg-page)] rounded-lg text-[var(--color-ink-muted)] hover:text-[var(--color-primary-strong)] hover:bg-[var(--color-primary-soft)] transition-all" title="編輯">
                         <Edit2 className="w-4 h-4" />
                       </button>}
-                      <button onClick={() => handleCopyClick(exp)} className="p-1.5 lg:p-2.5 bg-[var(--color-bg-page)] rounded-lg text-[var(--color-ink-muted)] hover:text-[var(--color-primary-strong)] hover:bg-[var(--color-primary-soft)] transition-all" title="複製">
+                      <button disabled={expenseLocked} onClick={() => handleCopyClick(exp)} className="p-1.5 lg:p-2.5 bg-[var(--color-bg-page)] rounded-lg text-[var(--color-ink-muted)] hover:text-[var(--color-primary-strong)] hover:bg-[var(--color-primary-soft)] transition-all" title="複製">
                         <Copy className="w-4 h-4" />
                       </button>
-                      {(!membershipEnabled||exp.created_by===myId)&&<button onClick={() => handleDelete(exp.id)} className="p-1.5 lg:p-2.5 bg-[var(--color-bg-page)] rounded-lg text-[var(--color-ink-muted)] hover:text-red-500 hover:bg-red-50 transition-all" title="刪除">
+                      {(!membershipEnabled||exp.created_by===myId)&&<button disabled={expenseLocked} onClick={() => handleDelete(exp.id)} className="p-1.5 lg:p-2.5 bg-[var(--color-bg-page)] rounded-lg text-[var(--color-ink-muted)] hover:text-red-500 hover:bg-red-50 transition-all" title="刪除">
                         <Trash2 className="w-4 h-4" />
                       </button>}
                     </div>
@@ -469,6 +472,8 @@ export default function TripExpensePage() {
 
       {/* FAB 按鈕 */}
       <button
+        disabled={expenseLocked}
+        aria-label="新增支出"
         onClick={() => {
           setEditingId(null); setItem(''); setAmount(''); setSplitDetails({});
           setSplitType('equal');

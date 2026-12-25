@@ -45,7 +45,7 @@ export class SupabaseRepository implements Repository {
   async trip(actor: Actor, tripId: string): Promise<TripFacts | null> {
     const t = checked(await this.client.rpc('app_trip_authorization_facts', { p_trip: tripId })) as {
       id: string; groupId: string; organizerMemberId: string | null; visibility: Trip['visibility']; participants: TripParticipant[];
-      lifecycle?: 'planning' | 'ongoing' | 'completed' | 'archived'; manualLifecycle?: 'planning' | 'ongoing' | 'completed' | 'archived' | null; version?: number; startLocalDate?: string; endLocalDate?: string;
+      lifecycle?: 'planning' | 'ongoing' | 'wrap_up' | 'completed' | 'archived'; manualLifecycle?: 'planning' | 'ongoing' | 'wrap_up' | 'completed' | 'archived' | null; version?: number; startLocalDate?: string; endLocalDate?: string; startTimezone?: string; endTimezone?: string;
     } | null;
     if (!t || !t.groupId) return null;
     return { trip: {
@@ -54,7 +54,7 @@ export class SupabaseRepository implements Repository {
       lifecycle: persistedLifecycle(t.manualLifecycle ?? t.lifecycle),
       lifecyclePersisted: true,
       startLocalDate: t.startLocalDate ?? '', endLocalDate: t.endLocalDate ?? '',
-      startTimezone: 'UTC', endTimezone: 'UTC', version: t.version ?? 0, reopenRecords: [],
+      startTimezone: t.startTimezone??'UTC', endTimezone: t.endTimezone??'UTC', version: t.version ?? 0, reopenRecords: [],
     }, participants: t.participants.filter(p => p.memberId === actor.member.id && p.tripId === tripId) };
 
   }
@@ -72,5 +72,5 @@ export class MemoryRepository implements Repository {
 export type TrustedFacts = Pick<AuthzContext, 'account' | 'member' | 'memberships' | 'participants' | 'trip'>;
 
 function persistedLifecycle(value: unknown): Trip['lifecycle'] {
-  return value === 'planning' ? 'planning' : value === 'ongoing' ? 'traveling' : value === 'completed' ? 'completed' : 'archived';
+  return value === 'planning' ? 'planning' : value === 'ongoing' ? 'traveling' : value === 'wrap_up' ? 'wrap_up' : value === 'completed' ? 'completed' : 'archived';
 }

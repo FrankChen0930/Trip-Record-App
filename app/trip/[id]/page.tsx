@@ -1,4 +1,7 @@
 'use client';
+import {useRecordState} from '@/features/records/hooks';
+import DailyRecord from '@/features/records/DailyRecord';
+import {membershipEnabled} from '@/features/management/hooks';
 
 import { confirmInSession, isSessionChangedError } from '@/features/auth/sessionBoundary';
 import QueryError from '@/components/QueryError';
@@ -37,6 +40,7 @@ import PlaceLocateField, { type PlaceCoord } from '@/features/suggestions/compon
 export default function TripMasterPage() {
   const params = useParams();
   const tripId = Array.isArray(params.id) ? params.id[0] : params.id;
+  const {expenseLocked}=useRecordState(tripId);
 
   // 伺服器資料改由 feature hooks 提供（useItinerary 內含 Realtime 訂閱）
   const { data: tripInfo } = useTrip(tripId);
@@ -207,9 +211,10 @@ export default function TripMasterPage() {
       <DayStrip days={days} activeDay={activeDay} startDate={tripInfo?.start_date} dayZero={showDayZero} items={data} stays={accommodations} onSelect={value => { setActiveDay(value); setDay(value); setHighlightedId(null); }} />
       <main className="detail-body">
         <section className="trip-detail-tiles detail-main">
+          {membershipEnabled && tripId && <DailyRecord tripId={tripId} day={activeDay} date={tripInfo?.start_date?new Date(Date.parse(tripInfo.start_date+'T00:00:00Z')+(activeDay-(showDayZero?0:1))*86400000).toISOString().slice(0,10):''} items={currentItems.filter(i=>i.item_type==='activity')}/>}
           <DaySummary day={activeDay} date={dayDate(tripInfo?.start_date, activeDay, showDayZero)} items={currentItems} legs={travelLegs} stay={todayStay} />
           {travelEnabled && tripId && <FixedTimeline tripId={tripId} date={tripInfo?.start_date?new Date(Date.parse(tripInfo.start_date+'T00:00:00Z')+(activeDay-1)*86400000).toISOString().slice(0,10):''} items={currentItems}/>}
-          {loading ? <ItinerarySkeleton /> : <DayTimeline key={activeDay} items={currentItems} legs={travelLegs} highlightedId={highlightedId} onHighlight={setHighlightedId} onEdit={handleEdit} onDelete={handleDelete} onTicket={updateMemberTicket} members={memberNicknames} itemRefs={itemRefs} />}
+          {loading ? <ItinerarySkeleton /> : <DayTimeline readOnly={expenseLocked} key={activeDay} items={currentItems} legs={travelLegs} highlightedId={highlightedId} onHighlight={setHighlightedId} onEdit={handleEdit} onDelete={handleDelete} onTicket={updateMemberTicket} members={memberNicknames} itemRefs={itemRefs} />}
           {!loading && todayStay && <div className="detail-mobile-stay"><StayCard stay={todayStay} /></div>}
         </section>
         {!loading && <aside className="detail-side">
@@ -222,7 +227,7 @@ export default function TripMasterPage() {
       </main>
       <div className="detail-fab fixed right-6 z-[400] flex flex-col gap-2 items-end">
         <button onClick={() => setImportOpen(true)} className="w-12 h-12 bg-surface text-[var(--color-primary-strong)] rounded-2xl shadow-lg flex items-center justify-center border border-[var(--color-border-hairline)]" aria-label="匯入試算表"><DownloadCloud className="w-5 h-5"/></button>
-        <button onClick={() => { resetForm(); setDay(activeDay); setFormOpen(true); }} className="w-14 h-14 bg-[var(--color-primary)] text-on-primary rounded-2xl shadow-lg flex items-center justify-center" aria-label="新增行程"><Plus className="w-8 h-8" /></button>
+        <button disabled={expenseLocked} onClick={() => { resetForm(); setDay(activeDay); setFormOpen(true); }} className="w-14 h-14 bg-[var(--color-primary)] text-on-primary rounded-2xl shadow-lg flex items-center justify-center" aria-label="新增行程"><Plus className="w-8 h-8" /></button>
       </div>
 
       {/* 新增/編輯行程 Modal */}

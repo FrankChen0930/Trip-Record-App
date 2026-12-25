@@ -23,7 +23,7 @@ function columnCount() {
 }
 
 type Media = ReturnType<typeof useMediaUrls>;
-type Props = { thumbnails: Media; originals: Media; photos: Photo[]; album: boolean; onOpen: (index: number) => void; onDelete: (photo: Photo) => void };
+type Props = { thumbnails: Media; originals: Media; photos: Photo[]; album: boolean; onOpen: (index: number) => void; onDelete?: (photo: Photo) => void };
 
 export default function StableMasonry(props: Props) {
   const count = useSyncExternalStore(subscribe, columnCount, () => 2);
@@ -40,14 +40,14 @@ function Columns({ photos, album, count, onOpen, onDelete, thumbnails, originals
     <div className="grid gap-4 pb-48" style={{ gridTemplateColumns: `repeat(${count}, minmax(0, 1fr))` }}>
       {columns.map((column, index) => (
         <div key={index} className="flex min-w-0 flex-col gap-4">
-          {column.map(({ photo, index }) => <Tile thumbnails={thumbnails} originals={originals} key={mediaKey(photo)} photo={photo} album={album} onOpen={() => onOpen(index)} onDelete={() => onDelete(photo)} />)}
+          {column.map(({ photo, index }) => <Tile thumbnails={thumbnails} originals={originals} key={mediaKey(photo)} photo={photo} album={album} onOpen={() => onOpen(index)} onDelete={onDelete?()=>onDelete(photo):undefined} />)}
         </div>
       ))}
     </div>
   );
 }
 
-function Tile({ photo, album, onOpen, onDelete, thumbnails, originals }: { thumbnails: Media; originals: Media; photo: Photo; album: boolean; onOpen: () => void; onDelete: () => void }) {
+function Tile({ photo, album, onOpen, onDelete, thumbnails, originals }: { thumbnails: Media; originals: Media; photo: Photo; album: boolean; onOpen: () => void; onDelete?: () => void }) {
   const [ratio, setRatio] = useState(() => ratios.get(mediaKey(photo)) ?? 4 / 3);
   const [loaded, setLoaded] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -96,7 +96,7 @@ function Tile({ photo, album, onOpen, onDelete, thumbnails, originals }: { thumb
       <span className="pointer-events-none absolute bottom-2 left-2 max-w-[calc(100%-1rem)] rounded-lg bg-black/60 px-2 py-1 text-[11px] text-white">
         {album ? `Day ${photo.day} · ` : ''}{new Date(photo.created_at).toLocaleDateString()}{video ? ' · 影片' : external ? ' · 外部連結' : ''}
       </span>
-      <button type="button" onClick={onDelete} aria-label="刪除影像紀錄" className="absolute right-2 top-2 flex h-11 w-11 items-center justify-center rounded-xl bg-[var(--color-danger-soft)] text-[var(--color-danger-ink)] shadow-sm hover:bg-[var(--color-danger-strong)] hover:text-[var(--color-on-danger)]"><Trash2 className="h-4 w-4" /></button>
+      {onDelete&&<button type="button" onClick={onDelete} aria-label="刪除影像紀錄" className="absolute right-2 top-2 flex h-11 w-11 items-center justify-center rounded-xl bg-[var(--color-danger-soft)] text-[var(--color-danger-ink)] shadow-sm hover:bg-[var(--color-danger-strong)] hover:text-[var(--color-on-danger)]"><Trash2 className="h-4 w-4" /></button>}
     </div>
   );
 }

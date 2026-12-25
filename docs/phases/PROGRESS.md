@@ -58,3 +58,7 @@ Batch A 最終本機驗證：typecheck／指定 ESLint exit 0；unit 46/46、DB 
 ## 2026-12-25 — Phase 2 Batch 2 K01 pretrip
 
 依本批授權實作新旅程候選／多清單、五級投票、獨立方案與正式方案 CAS／快照；ImportService 保持 MOCK。實際檢查與限制見 [Batch 2 報告](phase-2/BATCH2_K01_PRETRIP.md)。真本機 Supabase pending Docker socket；無 migration 套用、正式連線或 Git 提交。**LOCALLY TESTED**：typecheck／ESLint exit 0（5 既有 warnings）；unit 709／DB 152／scripts 150 全過；完整 e2e 244 passed＋4 既有 skipped，最終定向 repeat-each=2 為 30 passed＋4 既有 skipped，兩次 cleanup exit 0。所有新 K01 手機／桌面案例皆通過。本機驗證與真服務驗收分開記錄。
+
+## 2026-12-25 — Batch 4：K02→K03 實際紀錄與封存
+
+依本次指派實作活動本人參與／分組、實際造訪與日確認防重、具原因／CAS／audit 的生命週期 RPC、分幣結清交易，以及獨立 LOCAL ONLY 私有照片路徑。實際命令、數量、回滾與完整檔案清單集中於 [Batch 4 報告](phase-2/BATCH4_K02_K03_RECORD_ARCHIVE.md)。真本機 Supabase／Storage／兩帳號持久化仍待 Docker socket 權限；R2 真實簽名 NOT VERIFIED。既有旗標、正式媒體封鎖、單一 writer 與不提交／不部署邊界保留，不能據此將整體 K01–K03 標示正式完成。

@@ -1,3 +1,4 @@
+import {useRef} from 'react';
 import { captureSessionOperation } from '@/features/auth/sessionBoundary';
 import { requireMutationRows } from '@/lib/mutationResult';
 import { useQueryClient } from '@tanstack/react-query';
@@ -37,13 +38,16 @@ export function useDeleteExpense(tripId: string | undefined) {
 }
 
 export function useSettleDebt(tripId: string | undefined) {
+  const pending=useRef<{signature:string;key:string}|null>(null);
   const invalidate = useInvalidateExpenses(tripId);
   return useMutation({
     mutationFn: async (vars: { debtor: string; creditor: string; amount: number; currency?: ExpenseInput['currency'] }) => {
       const operation = captureSessionOperation();
-      const result = await operation.run(() => expensesApi.insertTransfer(tripId, vars.debtor, vars.creditor, vars.amount, vars.currency));
+      const signature=JSON.stringify([tripId,vars]);
+      if(pending.current?.signature!==signature)pending.current={signature,key:crypto.randomUUID()};
+      const result = await operation.run(() => expensesApi.insertTransfer(tripId, vars.debtor, vars.creditor, vars.amount, vars.currency,pending.current!.key));
       requireMutationRows(result);
     },
-    onSuccess: () => invalidate(),
+    onSuccess: async () => { await invalidate(); pending.current=null; },
   });
 }

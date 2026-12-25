@@ -1,4 +1,5 @@
 'use client';
+import {useRecordState} from '@/features/records/hooks';
 
 import { confirmInSession } from '@/features/auth/sessionBoundary';
 
@@ -34,6 +35,7 @@ export default function PhotoArchivePage() {
 
   const { data: tripInfo } = useTrip(tripId);
   const { data: photos = [] } = usePhotos(tripId);
+  const {photoLocked,state}=useRecordState(tripId);
   const upload = useUploadPhotos(tripId);
   const addLink = useAddPhotoLink(tripId);
   const deletePhoto = useDeletePhoto(tripId);
@@ -83,7 +85,7 @@ export default function PhotoArchivePage() {
     [filteredPhotos, originals]
   );
 
-  const busy = upload.isPending || addLink.isPending;
+  const busy = photoLocked || upload.isPending || addLink.isPending;
 
   const handleAddLink = () => {
     if (album || !inputUrl) return;
@@ -185,12 +187,14 @@ export default function PhotoArchivePage() {
             {!album && <p className="text-sm" style={{ color: 'var(--color-ink-muted)' }}>使用底部控制列上傳或貼上連結！</p>}
           </div>
         ) : (
-          <StableMasonry thumbnails={thumbnails} originals={originals} photos={filteredPhotos} album={album} onOpen={index => { setLightboxIndex(index); setLightboxOpen(true); }} onDelete={handleDelete} />
+          <StableMasonry thumbnails={thumbnails} originals={originals} photos={filteredPhotos} album={album} onOpen={index => { setLightboxIndex(index); setLightboxOpen(true); }} onDelete={photoLocked||state==='completed'?undefined:handleDelete} />
         )}
       </div>
 
       {/* 混合式存檔控制中心 */}
-      {!album && <div className="photo-upload-bar fixed bottom-8 left-1/2 -translate-x-1/2 z-[100] w-[calc(100%-3rem)] max-w-lg">
+      {process.env.NEXT_PUBLIC_LOCAL_AUTH==='1'&&<p role="status" className="p-4">LOCAL ONLY · 合成照片私人儲存路徑；R2 真實簽名尚未驗證。</p>}
+      {photoLocked&&<p role="status" className="p-4">旅程唯讀或狀態尚未確認。</p>}
+      {!photoLocked && !album && <div className="photo-upload-bar fixed bottom-8 left-1/2 -translate-x-1/2 z-[100] w-[calc(100%-3rem)] max-w-lg">
         <div className="glass-dark rounded-[2rem] p-4 shadow-[0_20px_60px_rgba(0,0,0,0.5)] flex flex-col gap-3">
           <div className="flex gap-2">
             <input
@@ -213,6 +217,7 @@ export default function PhotoArchivePage() {
               {upload.progress ? `上傳中 ${upload.progress.done}/${upload.progress.total}` : '上傳照片 / 影片（可多選）'}
             </span>
             <button
+              aria-label="上傳照片"
               onClick={() => fileInputRef.current?.click()}
               disabled={busy}
               className={`bg-[var(--color-primary)] text-on-primary p-2.5 rounded-xl hover:bg-[var(--color-primary-strong)] transition-all ${busy ? 'opacity-40 pointer-events-none animate-pulse motion-reduce:animate-none' : ''}`}

@@ -1,4 +1,5 @@
 'use client';
+import {membershipEnabled} from '@/features/management/hooks';
 import { isSessionChangedError } from '@/features/auth/sessionBoundary';
 import { useState } from 'react';
 import type { Expense, Member } from '@/lib/types';
@@ -53,11 +54,12 @@ export default function CurrencyPanel({ tripId, expenses, members, baseCurrency,
       <p className="text-sm text-[var(--color-ink-muted)]">已付款尚未記帳不列入實支；預估與實支分開呈現。</p>
     </section>
     <section className={card} aria-label="多幣別結算">
+      <h3>各幣別結算摘要</h3>{totals.grouped.map(total=>{const separate=currencySettlement(members,expenses.filter(e=>(e.currency??'TWD')===total.currency),total.currency,[]);return <div key={total.currency}><strong>{total.currency}</strong>{Object.entries(separate.balances??{}).map(([id,n])=><p key={id}>{name(id)}：{formatMoney(money(n.toString(),total.currency))}</p>)}{separate.transfers?.map((t,i)=><div key={i}><span>{name(t.from)} → {name(t.to)} {formatMoney(t.amount)}</span>{membershipEnabled&&canEdit&&t.from===myId&&<button className={button} onClick={()=>onSettle(t.from,t.to,Number(decimal(t.amount)),total.currency)}>以 {total.currency} 結清</button>}</div>)}</div>;})}
       <h2 className="font-bold">最佳結清路徑（{base}）</h2>
       {settlement.warnings.length ? <div role="alert">無法完成結算；請補齊資料。{settlement.warnings.map((w, i) => <p key={i}>{w}</p>)}</div> : <>
         {Object.entries(settlement.balances!).map(([id, n]) => <p key={id}>{name(id)} · 墊付 {formatMoney(money(settlement.paid[id].toString(), base))} · 分攤 {formatMoney(money(settlement.owed[id].toString(), base))} · 餘額 {formatMoney(money(n.toString(), base))}</p>)}
         {!settlement.transfers.length && <p>目前帳目已平清</p>}
-        {settlement.transfers.map((t, i) => <div key={i} className="flex flex-wrap items-center gap-2"><span>{name(t.from)} → {name(t.to)} {formatMoney(t.amount)}</span>{canEdit && <button className={button} onClick={() => onSettle(t.from, t.to, Number(decimal(t.amount)), base)}>清帳</button>}</div>)}
+        {settlement.transfers.map((t, i) => <div key={i} className="flex flex-wrap items-center gap-2"><span>{name(t.from)} → {name(t.to)} {formatMoney(t.amount)}</span>{canEdit && (!membershipEnabled||(t.from===myId && expenses.every(e=>(e.currency??'TWD')===base))) && <button className={button} onClick={() => onSettle(t.from, t.to, Number(decimal(t.amount)), base)}>清帳</button>}</div>)}
       </>}
       {settlement.usedRates.map((r, i) => <p className="text-sm text-[var(--color-ink-muted)]" key={i}>{r}</p>)}
     </section>

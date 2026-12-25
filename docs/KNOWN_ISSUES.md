@@ -74,3 +74,9 @@ P1-8 的 R2 公開存取已停用，但照片顯示須等 hotfix signed URLs 部
 ## 2026-12-25 — Batch 2 K01 本機驗收邊界
 
 候選／投票／方案已有 additive SQL 與手動 UI，見 [Batch 2 報告](phases/phase-2/BATCH2_K01_PRETRIP.md)。真本機 Supabase／PostgREST／caller JWT 仍 pending Docker socket；不得由 PGlite／mock 推論 K01 integration 完成。固定訂單時間軸引用與衝突、分組重疊、通用 snapshot 復原／候選真匯入撤批次尚未開放；AI import 維持 MOCK。
+
+## Batch 4 本機驗收邊界（2026-12-25）
+
+- **B4-LOCAL／OPEN**：活動／造訪、完成／封存／重開與結清交易已實作隔離合成測試；真本機 PostgREST＋caller JWT＋兩帳號重整／撤權，以及私有 Storage／loopback S3／CORS 尚待 Docker socket 權限。不得透過 sudo 或調整 daemon／socket 繞過。
+- **B4-MEDIA／OPEN**：LOCAL ONLY 的 uploader 預約／讀取路徑不改正式 Storage 封鎖；R2 真實簽名、真裝置上傳與跨幣還款仍未驗收。最小實際紀錄的地點鍵不宣稱完成同名分店全球解析。
+- 詳細結果、回滾及範圍見 [Batch 4 報告](phases/phase-2/BATCH4_K02_K03_RECORD_ARCHIVE.md)。

@@ -1,4 +1,4 @@
-import { assertLocalEnv } from './env/local.mjs';
+import { assertLocalEnv,localAuthEnabled } from './env/local.mjs';
 import { S3Client } from '@aws-sdk/client-s3';
 
 // 伺服器端專用的 Cloudflare R2 client。
@@ -24,4 +24,10 @@ export function getR2Client(): S3Client {
     credentials: { accessKeyId, secretAccessKey },
   });
   return client;
+}
+
+/** LOCAL ONLY: origin/path/bucket validated before selecting the private synthetic stack. */
+export function isLocalPhotoStack(): boolean {
+ assertLocalEnv(process.env);
+ return !!process.env.R2_ENDPOINT_OVERRIDE && localAuthEnabled(process.env);
 }

@@ -5,7 +5,7 @@ import { checkOrigin } from '@/lib/apiGuard';
 import { NextRequest, NextResponse } from 'next/server';
 import { PutObjectCommand } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
-import { getR2Client, R2_BUCKET } from '@/lib/r2';
+import { getR2Client, R2_BUCKET, isLocalPhotoStack } from '@/lib/r2';
 
 // 簽發 R2 直傳用的 presigned PUT URL。
 // Session verification plus explicit group check and user-scoped RLS.
@@ -45,7 +45,10 @@ export async function POST(req: NextRequest) {
     await requireTrip(auth, tripId);
     await authorizeMediaWrite(auth, tripId);
 
-    const key = `trips/${tripId}/day${dayNum}/${crypto.randomUUID()}.${String(ext).toLowerCase()}`;
+    const local=isLocalPhotoStack();
+    if(local){if(!contentType.startsWith('image/'))return NextResponse.json({error:'LOCAL_IMAGES_ONLY'},{status:403});}
+    const key = `trips/${tripId}/day${dayNum}/${local?auth.memberId+'_':''}${crypto.randomUUID()}.${String(ext).toLowerCase()}`;
+    if(local){const {error}=await auth.client.rpc('app_local_reserve_photo',{p_trip:tripId,p_day:dayNum,p_key:key});if(error)return NextResponse.json({error:'LOCAL_PHOTO_FORBIDDEN'},{status:403});}
     const uploadUrl = await getSignedUrl(
       getR2Client(),
       new PutObjectCommand({ Bucket: R2_BUCKET, Key: key, ContentType: contentType, ContentLength: size }),

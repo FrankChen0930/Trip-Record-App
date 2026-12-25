@@ -1,6 +1,54 @@
 [
   [
     "public",
+    "activity_participation",
+    "record_guard",
+    "RESTRICTIVE",
+    [
+      "authenticated"
+    ],
+    "ALL",
+    "app_records_readable(trip_id)",
+    "false"
+  ],
+  [
+    "public",
+    "activity_participation",
+    "record_read",
+    "PERMISSIVE",
+    [
+      "authenticated"
+    ],
+    "SELECT",
+    "app_records_readable(trip_id)",
+    null
+  ],
+  [
+    "public",
+    "actual_visits",
+    "record_guard",
+    "RESTRICTIVE",
+    [
+      "authenticated"
+    ],
+    "ALL",
+    "(app_records_readable(trip_id) AND (member_id = app_current_member_id()))",
+    "false"
+  ],
+  [
+    "public",
+    "actual_visits",
+    "record_read",
+    "PERMISSIVE",
+    [
+      "authenticated"
+    ],
+    "SELECT",
+    "(app_records_readable(trip_id) AND (member_id = app_current_member_id()))",
+    null
+  ],
+  [
+    "public",
     "audit_logs",
     "phase1_read",
     "PERMISSIVE",
@@ -1498,6 +1546,30 @@
     "UPDATE",
     "false",
     "false"
+  ],
+  [
+    "public",
+    "trip_lifecycle_events",
+    "record_guard",
+    "RESTRICTIVE",
+    [
+      "authenticated"
+    ],
+    "ALL",
+    "app_records_readable(trip_id)",
+    "false"
+  ],
+  [
+    "public",
+    "trip_lifecycle_events",
+    "record_read",
+    "PERMISSIVE",
+    [
+      "authenticated"
+    ],
+    "SELECT",
+    "app_records_readable(trip_id)",
+    null
   ],
   [
     "public",

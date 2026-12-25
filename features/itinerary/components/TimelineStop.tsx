@@ -7,6 +7,7 @@ import TicketProgress, { type UpdateTicket } from './TicketProgress';
 import TravelLeg from './TravelLeg';
 
 export interface StopProps {
+  readOnly?: boolean;
   item: ItineraryItem;
   index: number;
   last: boolean;
@@ -20,7 +21,7 @@ export interface StopProps {
   stopRef: Ref<HTMLDivElement>;
 }
 
-export default function TimelineStop({ item, index, last, highlighted, leg, members, onHighlight, onEdit, onDelete, onTicket, stopRef }: StopProps) {
+export default function TimelineStop({ readOnly=false, item, index, last, highlighted, leg, members, onHighlight, onEdit, onDelete, onTicket, stopRef }: StopProps) {
   const category = classifyStop(item);
   const links = mapLinks(item.map_url);
   const style = {
@@ -47,8 +48,8 @@ export default function TimelineStop({ item, index, last, highlighted, leg, memb
         <div className="detail-stop-heading">
           <span className="detail-category">{category.label}</span>
           <div className="detail-actions">
-            <button onClick={() => onEdit(item)} aria-label={`編輯 ${item.location}`}>編輯</button>
-            <button className="detail-delete" onClick={() => onDelete(item.id)} aria-label={`刪除 ${item.location}`}>刪除</button>
+            <button disabled={readOnly} onClick={() => onEdit(item)} aria-label={`編輯 ${item.location}`}>編輯</button>
+            <button disabled={readOnly} className="detail-delete" onClick={() => onDelete(item.id)} aria-label={`刪除 ${item.location}`}>刪除</button>
           </div>
         </div>
         <h3>{item.location}</h3>
@@ -59,7 +60,7 @@ export default function TimelineStop({ item, index, last, highlighted, leg, memb
             {links.map((link, index) => <a key={index} href={link.url} target="_blank" rel="noopener noreferrer">📍 {link.name}</a>)}
           </div>
         )}
-        {item.item_type === 'ticket' && <TicketProgress item={item} members={members} onUpdate={onTicket} />}
+        {item.item_type === 'ticket' && <TicketProgress readOnly={readOnly} item={item} members={members} onUpdate={onTicket} />}
       </article>
     </div>
   );

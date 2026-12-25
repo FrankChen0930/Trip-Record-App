@@ -70,3 +70,7 @@
 ## 2026-12-25 — Phase 3 shared ImportService 的本機授權範圍
 
 來源：本次使用者明確指派；沿用正式規格 §6.1 六決策、§6.2 來源、§6.3 權限／模式與 §6.4 共用契約，不改已定產品行為。核准本機服務／MOCK UI（新旗標預設 off）、DRAFT SQL、合成測試與文件；禁止正式環境、真實環境檔、遠端服務及 commit／push／merge／build。另一 worktree 的 server／authz／management／phase1 檔案保持唯讀。DRAFT SQL 本人 memo subset／補空拒絕是現有 schema 與 RLS 的實作限制，並非改成新的產品決策；缺口與結果見 [ImportService](../ai-import/IMPORT_SERVICE.md)。
+
+## 2026-12-25 — Batch 4 指派範圍紀錄
+
+依本次使用者指派，將 B04／B05／A10／K02／K03 的最小實際紀錄、整理／完成／封存／重開、同幣結清及 LOCAL ONLY 合成照片路徑接至既有旗標。起訖時區、整理中及重開原因／版本遵循規格 §2.3；本人確認本人造訪與私人評價遵循 B04／B05，不賦予主辦人代填私人紀錄的權限。本記錄不新增正式啟用／部署／SQL／Git 授權；真本機服務仍待 owner 處理 Docker socket 權限。詳見 [Batch 4 實作與驗證](../phases/phase-2/BATCH4_K02_K03_RECORD_ARCHIVE.md)。

@@ -58,13 +58,13 @@ const bodies: Record<string, object> = {
   'places/details': { placeId: 'demo-place' }, 'places/hours': { placeId: 'demo-place' },
   'places/import-list': { url: 'https://www.google.com/maps/placelists/list/demo' },
 };
-function routeHarness(path: string, caller: string, failService = false, missingPhoto = false) {
+function routeHarness(path: string, caller: string, failService = false, missingPhoto = false, local=false, reservationDenied=false) {
   let serviceCalls = 0, bodyReads = 0;
   const filters: [string, unknown][] = [];
   const photo = { created_by: 'demo-member', id: photoId, trip_id: tripId, is_storage: true, storage_path: `trips/${tripId}/day1/${photoId}.jpg` };
   const client = {
     auth: { getUser: async () => ({ data: { user: { id: 'demo-user' } }, error: caller === 'Invalid token' || caller === 'Expired token' ? { message: 'synthetic auth failure' } : null }) },
-    rpc: async (name: string) => { assert.equal(name, 'app_photo_object_shared'); return { data: false, error: null }; },
+    rpc: async (name: string) => { if(name==='app_local_reserve_photo')return {data:null,error:reservationDenied?{message:'LOCAL_FORBIDDEN'}:null};assert.equal(name, 'app_photo_object_shared'); return { data: false, error: null }; },
     from: (table: string) => {
       let deleting = false;
       const result = () => ({ data: table === 'trip_members' ? (caller === 'Authenticated-but-unbound' ? [] : [{ id: 'demo-member', role: caller === 'Administrator' ? 'admin' : 'member' }])
@@ -95,7 +95,7 @@ function routeHarness(path: string, caller: string, failService = false, missing
     if (name === 'next/server') return { NextResponse: Response };
     if (name === '@/lib/places') return { placesFetch: service, placeBusinessStatus: service, placeOpeningHours: service };
     if (name === '@/lib/googleList') return { fetchGoogleMapsList: service };
-    if (name === '@/lib/r2') return { getR2Client: () => ({ send: service }), R2_BUCKET: 'demo-bucket' };
+    if (name === '@/lib/r2') return { isLocalPhotoStack: () => local, getR2Client: () => ({ send: service }), R2_BUCKET: 'demo-bucket' };
     if (name === '@aws-sdk/client-s3') return { GetObjectCommand: Command, PutObjectCommand: Command, DeleteObjectCommand: Command };
     if (name === '@aws-sdk/s3-request-presigner') return { getSignedUrl: service };
     throw new Error(`Unexpected module: ${name}`);
@@ -156,4 +156,16 @@ for (const path of ['places/nearby', 'places/search']) test(`security matrix ${p
   if (path === 'places/nearby') for (const kind of ['constructor', '__proto__', 'toString'])
     assert.equal((await h.run({ ...bodies[path], kind })).status, 400);
   assert.equal(h.counts().serviceCalls, 0);
+});
+
+test('LOCAL ONLY presign reserves uploader path; denied reservation never reaches signer',async()=>{
+ const allowed=routeHarness('photos/presign','Authorized member',false,false,true);
+ const response=await allowed.run();assert.equal(response.status,200);
+ assert.match((await response.json()).key,new RegExp(`^trips/${tripId}/day1/demo-member_`));
+ const denied=routeHarness('photos/presign','Authorized member',false,false,true,true);
+ assert.equal((await denied.run()).status,403);assert.equal(denied.counts().serviceCalls,0);
+});
+test('LOCAL ONLY presign refuses video bytes without calling external services',async()=>{
+ const h=routeHarness('photos/presign','Authorized member',false,false,true);
+ assert.equal((await h.run({tripId,day:1,ext:'mp4',size:100,type:'video/mp4'})).status,403);assert.equal(h.counts().serviceCalls,0);
 });

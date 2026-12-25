@@ -3,7 +3,8 @@ import type { ItineraryItem } from '@/lib/types';
 
 export type UpdateTicket = (id: string, member: string, link: string | null, ready: boolean) => void;
 
-export default function TicketProgress({ item, members, onUpdate }: {
+export default function TicketProgress({ readOnly=false, item, members, onUpdate }: {
+  readOnly?: boolean;
   item: ItineraryItem;
   members: string[];
   onUpdate: UpdateTicket;
@@ -26,10 +27,10 @@ export default function TicketProgress({ item, members, onUpdate }: {
             <div className="detail-ticket-row">
               <span className={status?.is_ready ? 'is-ready' : ''}>{status?.is_ready ? '✓' : '○'} {name}</span>
               <div className="detail-actions">
-                <button onClick={() => { setEditing(name); setLink(status?.ticket_link || ''); }}>傳連結</button>
+                <button disabled={readOnly} onClick={() => { setEditing(name); setLink(status?.ticket_link || ''); }}>傳連結</button>
                 {status?.ticket_link && (
                   <a href={status.ticket_link} target="_blank" rel="noopener noreferrer"
-                    onClick={() => onUpdate(item.id, name, status.ticket_link, true)}>領票</a>
+                    onClick={() => {if(!readOnly)onUpdate(item.id, name, status.ticket_link, true);}}>領票</a>
                 )}
               </div>
             </div>
