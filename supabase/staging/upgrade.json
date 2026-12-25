@@ -1,0 +1,126 @@
+{
+  "warning": "STAGING-ONLY, reproduces insecure legacy ACL; apply only to an isolated staging project with synthetic data; never to production",
+  "layer": "upgrade",
+  "sourceHead": "fb1af820c2a9ae201789b075bc8d04bab2074006",
+  "sourceDirty": true,
+  "generated": true,
+  "blocked": [],
+  "files": [
+    {
+      "path": "supabase/staging/prerequisites.sql",
+      "sha256": "b42d7e0b073ae6c2748fece289d9fa388eb3252a950064137b849617d40de272",
+      "transaction": false
+    },
+    {
+      "path": "supabase/staging/snapshots/20261224000000_baseline_inferred.sql",
+      "sha256": "ca1368df8b0d3480c62dbfb1a39b6f3314ce96a406334a9654a97db38b293511",
+      "transaction": false
+    },
+    {
+      "path": "supabase/staging/legacy-acl.sql",
+      "sha256": "ff911dc8b2c76a7109e168a83cc338985b44aef49a95ec129606b498f205e891",
+      "transaction": false
+    },
+    {
+      "path": "supabase/migrations/20261225000000_production_storage_state.sql",
+      "sha256": "37a3c7cf2f22c3b5b5910f1e5b5c7e13f27a5d1888a9b6b34d75d4d3e87d8151",
+      "transaction": false
+    },
+    {
+      "path": "supabase/staging/snapshots/hotfix/realtime_drop_trip_itinerary_only.sql",
+      "sha256": "2deb1c05fcb5eed5dc48dd5db274d6ab5ac2bbe8e8cf4685a4b80efb4c2347b7",
+      "transaction": false
+    },
+    {
+      "path": "supabase/staging/snapshots/hotfix/20261225000100_hotfix_rls.sql",
+      "sha256": "6a08032f198dbc51c5d4869059e7e9de8bb304d29fd1e413bd22bc4ffa804305",
+      "transaction": false
+    },
+    {
+      "path": "supabase/staging/snapshots/hotfix/20261225000500_legacy_anon_policy_cleanup.sql",
+      "sha256": "9407a8a31dac0edecfc15f32855e05aa18619cb0d6231ea86a1870b1f6f4ce9e",
+      "transaction": false
+    },
+    {
+      "path": "supabase/staging/snapshots/hotfix/20261225000600_ticket_status_unique.sql",
+      "sha256": "38495f37416e9db51d262fb7ad6c386007b077a93598b2b2690839d54ea8a347",
+      "transaction": false
+    },
+    {
+      "path": "supabase/staging/snapshots/hotfix/20261225000200_storage_media_policies.sql",
+      "sha256": "dc18e3dbdc8b831a8bc06b8af707eaf767d15bdc4f125dbf99f3a9e338badae9",
+      "transaction": true
+    },
+    {
+      "path": "supabase/phase1/20261226000100_phase1_membership.sql",
+      "sha256": "ef9021112e6065e189951cbbfd69319150e647219656403be923b422dec04748",
+      "transaction": false
+    },
+    {
+      "path": "supabase/phase1/20261226000500_add_existing_member.sql",
+      "sha256": "9e1c687caf9e1998e5e000d17b4685db1180469123f569af8901aa9070b4a7d3",
+      "transaction": false
+    },
+    {
+      "path": "supabase/phase1/20261226000600_legacy_triage.sql",
+      "sha256": "bedf50ea3c228469afba50d4e3215b1e1fc33de53dcee071b6470a6f40036811",
+      "transaction": false
+    },
+    {
+      "path": "supabase/phase1/20261226000700_owner_maintenance.sql",
+      "sha256": "87cfc6c0cd2c686d2f9c2759cc676ea383c2caeeb9415a7ed0fab9eed8b1812e",
+      "transaction": false
+    },
+    {
+      "path": "supabase/phase1/20261226000800_storage_usage.sql",
+      "sha256": "c53eae5b028b927f0a299f107b66035800665576476de3355dc620096848aa09",
+      "transaction": false
+    },
+    {
+      "path": "supabase/phase1/20261226000900_authorization_facts.sql",
+      "sha256": "fde7505994e98ebc535742c3afb242f659257e61d4ae20fcd7376d05d2301eb0",
+      "transaction": false
+    },
+    {
+      "path": "supabase/phase2/20261226000200_multi_currency.sql",
+      "sha256": "6dfea53d7742a8c99ed38f20d7556b8b24f699b94a225ba0abc4237db2673e33",
+      "transaction": false
+    },
+    {
+      "path": "supabase/phase2/20261226000300_travel_bookings.sql",
+      "sha256": "cc044cb4718af718c3a9922be2a2da7c33c4855f75565227871a59b6e706db87",
+      "transaction": false
+    },
+    {
+      "path": "supabase/phase3/20261226000400_import_batches.sql",
+      "sha256": "604228fdf3e9b20f1f3a352bfba081b4f8b637e77b95e3932b2c0d87e09f7ef5",
+      "transaction": false
+    }
+  ],
+  "rollback": [],
+  "optional": [
+    {
+      "description": "00400 optional publication sweep; owner review required, after 00600 and before 00200",
+      "after": "supabase/staging/snapshots/hotfix/20261225000600_ticket_status_unique.sql",
+      "before": "supabase/staging/snapshots/hotfix/20261225000200_storage_media_policies.sql",
+      "files": [
+        {
+          "path": "supabase/staging/snapshots/hotfix/20261225000400_realtime_publication.sql",
+          "sha256": "4247fec83c9454b6cb5021166e50ead6c667587652f281c81122dbde64cee9e4",
+          "transaction": false
+        }
+      ],
+      "rollback": [
+        {
+          "path": "supabase/staging/snapshots/hotfix/20261225000400_realtime_publication.rollback.sql",
+          "sha256": "0225931b7a91f8be46aa3b88ec1127e3ca1fa428fadb65fec39fae989ebd3051",
+          "transaction": false
+        }
+      ]
+    }
+  ],
+  "optionalExcluded": [
+    "00300 Storage cleanup: separate caller validation required",
+    "maintenance_unlock.sql: explicit owner media gates required"
+  ]
+}

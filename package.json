@@ -13,10 +13,11 @@
     "verify:isolation": "node scripts/dev/verify-isolation.mjs",
     "dev:isolated": "node scripts/dev/with-isolated-env.mjs -- npm run dev",
     "test:db": "node --test --test-isolation=none tests/db/*.test.mjs",
-    "test:scripts": "node --experimental-strip-types --test --test-isolation=none \"scripts/**/*.test.ts\"",
+    "test:scripts": "node --experimental-strip-types --test --test-isolation=none \"scripts/**/*.test.ts\" \"scripts/**/*.test.mjs\"",
     "test:e2e": "playwright test",
     "test:e2e:local": "E2E_LAYER=local playwright test",
-    "test:e2e:clean": "node scripts/dev/clean-test-artifacts.mjs"
+    "test:e2e:clean": "node scripts/dev/clean-test-artifacts.mjs",
+    "verify:deploy-env": "node --experimental-strip-types scripts/dev/verify-deploy-env.mjs"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1087.0",

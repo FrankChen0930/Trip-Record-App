@@ -1,15 +1,11 @@
+import { classifySupabaseUrl } from './url.mjs';
+export { classifySupabaseUrl } from './url.mjs';
+export { validateDeployEnv, assertDeployEnv } from './deploy.mjs';
 /** Pure validation: never reads files, process.env, or includes values in diagnostics. */
 export type AppEnv = 'development' | 'test' | 'production';
 export type EnvInput = Readonly<Record<string, string | undefined>>;
 export const appRequired = ['APP_ENV', 'NEXT_PUBLIC_SUPABASE_URL', 'NEXT_PUBLIC_SUPABASE_ANON_KEY'] as const;
 export const productionRequired = ['R2_ACCOUNT_ID', 'R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY', 'GOOGLE_PLACES_API_KEY'] as const;
-export function classifySupabaseUrl(value: string | undefined): 'local' | 'remote' | 'invalid' {
-  try {
-    const url = new URL(value ?? '');
-    if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash) return 'invalid';
-    return ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname) ? 'local' : 'remote';
-  } catch { return 'invalid'; }
-}
 export function validateEnv(input: EnvInput, appEnv: AppEnv) {
   const required: readonly string[] = appEnv === 'production' ? [...appRequired, ...productionRequired] : appRequired;
   const missing = required.filter(name => !input[name]?.trim());

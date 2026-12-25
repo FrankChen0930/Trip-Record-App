@@ -1,0 +1,36 @@
+{
+  "warning": "STAGING-ONLY, reproduces insecure legacy ACL; apply only to an isolated staging project with synthetic data; never to production",
+  "layer": "legacy_baseline",
+  "sourceHead": "fb1af820c2a9ae201789b075bc8d04bab2074006",
+  "sourceDirty": true,
+  "generated": true,
+  "blocked": [],
+  "files": [
+    {
+      "path": "supabase/staging/prerequisites.sql",
+      "sha256": "b42d7e0b073ae6c2748fece289d9fa388eb3252a950064137b849617d40de272",
+      "transaction": false
+    },
+    {
+      "path": "supabase/staging/snapshots/20261224000000_baseline_inferred.sql",
+      "sha256": "ca1368df8b0d3480c62dbfb1a39b6f3314ce96a406334a9654a97db38b293511",
+      "transaction": false
+    },
+    {
+      "path": "supabase/staging/legacy-acl.sql",
+      "sha256": "ff911dc8b2c76a7109e168a83cc338985b44aef49a95ec129606b498f205e891",
+      "transaction": false
+    },
+    {
+      "path": "supabase/migrations/20261225000000_production_storage_state.sql",
+      "sha256": "37a3c7cf2f22c3b5b5910f1e5b5c7e13f27a5d1888a9b6b34d75d4d3e87d8151",
+      "transaction": false
+    }
+  ],
+  "rollback": [],
+  "optional": [],
+  "optionalExcluded": [
+    "00300 Storage cleanup: separate caller validation required",
+    "maintenance_unlock.sql: explicit owner media gates required"
+  ]
+}
