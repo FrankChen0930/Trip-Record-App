@@ -1,4 +1,4 @@
-import { id, type Row } from './seed';
+import { id, type Row } from './seed.ts';
 /** Synthetic batch-A model only. Database correctness is covered by test:db. */
 export function phase1Rpc(tables: Record<string, Row[]>, current: () => Row | undefined, userId: () => string | null, next: () => string) {
   const invitations: Row[] = [], applications: Row[] = [];

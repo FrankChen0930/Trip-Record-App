@@ -4,6 +4,62 @@
 
 本次狀態為 **IMPLEMENTED／離線單元與 PGlite 驗證**。Docker socket 尚未授權給目前使用者，真 GoTrue／PostgREST／Storage S3／WAL／瀏覽器持久化 **BLOCKED**。PGlite 不代表 Supabase 服務已驗收。[雲端 staging 矩陣](STAGING_ACCEPTANCE_MATRIX.md) 保留歷史，沒有因本機測試改成 PASS。
 
+## 沒有 Docker 時：模擬模式
+
+Plan B v2 的可操作入口為 **SIMULATION**，不需要 Docker、Supabase stack、帳密或任何環境檔。先使用既有 WSL dependencies 與已安裝 Chromium；WSLg 必須提供 `DISPLAY` 或 `WAYLAND_DISPLAY`，否則腳本以繁中訊息及非零狀態退出。此 WSL 的 Chromium 另需指定共享程式庫路徑：
+
+```bash
+LD_LIBRARY_PATH=/home/frank/.local/share/trip-record-pwlibs/root/usr/lib/x86_64-linux-gnu npm run demo:mock
+LD_LIBRARY_PATH=/home/frank/.local/share/trip-record-pwlibs/root/usr/lib/x86_64-linux-gnu npm run demo:mock -- --mobile --as beta
+```
+
+開啟的是 Playwright library 管理的 headed Chromium 無痕視窗，不是測試 runner，也不會載入既有 browser profile。`--mobile` 使用 iPhone 14 viewport／觸控參數，仍為 Chromium，不代表 iOS Safari 或實機驗收。若 Chromium 未安裝，啟動會失敗並清理伺服器；此命令不自動下載瀏覽器。
+
+頁面頂部持續顯示：**「模擬模式：資料只存在這個視窗，關閉即消失；不代表真實資料庫已驗證」**。使用上方「切換合成帳號」或起始參數 `--as alpha|beta|guest|outsider`；甲為主辦人、乙為跨組同行、guest 為單次旅伴、outsider 未受邀。另保留未綁定成員。切換帳號保留本次合成資料，重新啟動則重新 seed。
+
+手動操作：首頁開「合成韓國行 K01–K03」→ 規劃頁看同名分店候選、投票、A/B 方案 → 票夾看 TPE→ICN 航班與兩段多晚住宿 → 記帳看 KRW/TWD 分幣、缺匯率提示 → 行程／足跡／完成及封存。這些資料支援 K01–K03 操作演練，但不代表整份 K 矩陣通過。所有現有功能旗標開啟，未接真 adapter 的功能仍遵循既有 stub／blocked 行為。
+
+沿用 `tests/e2e/mock-backend.ts` 的 fixtures／route handlers、`start-e2e-server.mjs` 隔離副本與伺服器離線 harness。瀏覽器外部 HTTP、popup 與非 HMR WebSocket 均阻擋；未知本機 origin 亦拒絕轉送。Google、地圖圖磚、外部票券連結不能實際開啟，媒體只是合成圖片回應。真實環境檔、憑證及正式服務均不使用。
+
+關閉主視窗或 Ctrl+C 會停止 browser／server，移除 demo 專用暫存副本；沒有持久化資料、DB migrations 或 Docker 操作。**模擬成功不可登記為持久化成功、真 RLS／Auth／S3／Realtime 驗證成功。** 真服務與持久化仍等 Docker 權限解除後，依下方流程驗收（規格 §10 K01–K03、§11.1）。
+
+自動 headless smoke（含啟動、banner、網路 guard、帳號切換、關窗清理）：
+
+```bash
+LD_LIBRARY_PATH=/home/frank/.local/share/trip-record-pwlibs/root/usr/lib/x86_64-linux-gnu TRIP_E2E_PROJECTS=demo-smoke npm run test:e2e -- --project=demo-smoke
+npm run test:e2e:clean
+```
+
+### 模擬入口驗證紀錄（2026-12-25）
+
+起點 `67bf1ea`，`feat/korea-upgrade-phase-1`，變更未提交。依序執行，e2e workers=1；各旗標伺服器分批啟動，避免同時編譯多份 App。每條下表 e2e 命令均有前綴 `LD_LIBRARY_PATH=/home/frank/.local/share/trip-record-pwlibs/root/usr/lib/x86_64-linux-gnu`。
+
+| 命令 | 最終結果 |
+|---|---|
+| `npm run typecheck` | exit 0 |
+| `npx tsc --noEmit -p tsconfig.json` | exit 0 |
+| `npx eslint .` | exit 0；0 errors、5 個既有 no-img-element warnings |
+| `npx eslint tests/e2e/demo-mock.spec.ts` | exit 0；0 errors、0 warnings |
+| `npm test` | exit 0；720 passed、0 failed、0 skipped |
+| `npm run test:scripts` | exit 0；151 passed、0 failed、0 skipped；含缺少 display 時非零退出 |
+| `npm run test:db` | exit 0；188 passed、0 failed、0 skipped；PGlite 合成資料，不是 Docker Supabase |
+| `TRIP_E2E_PROJECTS=desktop-chromium,mobile-pixel,mobile-iphone npm run test:e2e -- --project=desktop-chromium --project=mobile-pixel --project=mobile-iphone` | exit 0；221 passed、4 既有裝置條件 skipped |
+| `TRIP_E2E_PROJECTS=phase1-management npm run test:e2e -- --project=phase1-management` | exit 0；24 passed |
+| `TRIP_E2E_PROJECTS=currency-mobile npm run test:e2e -- --project=currency-mobile` | exit 0；1 passed |
+| `TRIP_E2E_PROJECTS=travel-mobile,travel-desktop npm run test:e2e -- --project=travel-mobile --project=travel-desktop` | exit 0；10 passed |
+| `TRIP_E2E_PROJECTS=ai-import-mobile npm run test:e2e -- --project=ai-import-mobile` | exit 0；1 passed |
+| `TRIP_E2E_PROJECTS=demo-smoke npm run test:e2e -- --project=demo-smoke` | exit 0；1 passed（最終 wrapper 修正後重跑） |
+| `npm run test:e2e:clean` | exit 0；移除所有該 checkout e2e／demo 快照及 Playwright artifacts |
+| `git diff --check` | exit 0 |
+
+最終 e2e 合計 **258 passed、0 failed、4 skipped**。四個 skip 為原有裝置條件：桌面兩個手機專用案例、兩種手機各一個滑鼠拖曳案例；沒有新增 skip 或弱化斷言。既有 e2e 生成的三張截圖差異已還原，不納入本次變更。
+
+開發檢查曾發現 `test:scripts` project 計數斷言未同步（150/151），現更新為九個 project 並新增 demo 分流斷言，重跑 151/151；完整 tsc 曾抓到 smoke wrapper 環境缺少 `NODE_ENV` 型別，補固定 `test` 後重跑通過。smoke 初期 CLI ESM 載入在案例執行前失敗，現以環境白名單的原生 Node 子程序執行同一 launcher，避免測試 runner 改寫 CLI 模組；未刪改既有測試來繞過錯誤。
+
+smoke 證據程式：`scripts/demo/smoke.ts`，涵蓋 banner、外部 fetch／popup／未知 loopback origin 阻擋、四帳號切換、候選／兩方案／航班／兩住宿／未綁定成員、KRW/TWD、BottomTabs、表單位置，以及關窗後 browser disconnected／server 埠關閉／demo 暫存目錄不存在。WSLg 人工操作與 Ctrl+C 尚未人工驗收；本次採 headless 自動驗證。Docker socket 仍待 owner 授權，未執行真 Supabase start／seed／health 或持久化驗收；沒有連線正式服務、部署或套 SQL。
+
+本次檔案範圍：`package.json`、`playwright.config.ts`；`scripts/demo/{package.json,mock.mjs,launcher.ts,session.ts,smoke.ts,mock.test.mjs}`；`scripts/dev/{e2e-servers.mjs,e2e-servers.test.ts,start-e2e-server.mjs,clean-test-artifacts.mjs}`；`tests/e2e/{mock.ts,mock-backend.ts,phase1-rpc.ts,demo-mock.spec.ts}`；本 runbook。決策依據：§10 K01–K03／B03／B10–B11／C05 的合成演練，以及 §11.1 的驗證層級與模擬邊界；不變更 production schema 或八表 reconciliation。
+
 ## Owner 起跑
 
 在此 WSL checkout 執行；使用既有 WSL node_modules，Supabase CLI 必須為 3.8.0，需有 `docker`、`psql`、`df`。Docker socket 權限必須由 owner 自行授予；腳本不執行 sudo、不變更 groups/socket/daemon。未通過 preflight 不執行 start。

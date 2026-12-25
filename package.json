@@ -23,7 +23,8 @@
     "local:seed": "node scripts/local/local-seed.mjs",
     "local:health": "node scripts/local/local-health.mjs",
     "local:app": "node scripts/local/local-app.mjs",
-    "local:stop": "node scripts/local/local-stop.mjs"
+    "local:stop": "node scripts/local/local-stop.mjs",
+    "demo:mock": "node --experimental-strip-types scripts/demo/mock.mjs"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1087.0",
