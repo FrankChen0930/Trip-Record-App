@@ -165,7 +165,13 @@ test('LOCAL ONLY presign reserves uploader path; denied reservation never reache
  const denied=routeHarness('photos/presign','Authorized member',false,false,true,true);
  assert.equal((await denied.run()).status,403);assert.equal(denied.counts().serviceCalls,0);
 });
-test('LOCAL ONLY presign refuses video bytes without calling external services',async()=>{
- const h=routeHarness('photos/presign','Authorized member',false,false,true);
- assert.equal((await h.run({tripId,day:1,ext:'mp4',size:100,type:'video/mp4'})).status,403);assert.equal(h.counts().serviceCalls,0);
+test('LOCAL ONLY presign reserves video like photos; oversize and denied video never reach the signer',async()=>{
+ const video=(size:number)=>({tripId,day:1,ext:'mp4',size,type:'video/mp4'});
+ const allowed=routeHarness('photos/presign','Authorized member',false,false,true);
+ const response=await allowed.run(video(100));assert.equal(response.status,200);
+ assert.match((await response.json()).key,new RegExp(`^trips/${tripId}/day1/demo-member_.*\\.mp4$`));
+ const large=routeHarness('photos/presign','Authorized member',false,false,true);
+ assert.equal((await large.run(video(50*1024*1024+1))).status,413);assert.equal(large.counts().serviceCalls,0);
+ const denied=routeHarness('photos/presign','Authorized member',false,false,true,true);
+ assert.equal((await denied.run(video(100))).status,403);assert.equal(denied.counts().serviceCalls,0);
 });
