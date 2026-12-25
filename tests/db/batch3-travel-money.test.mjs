@@ -99,10 +99,15 @@ test('B13 cancellation retains payments/expenses; revoked/spectator/anon cannot 
  await db.exec(`update trips set lifecycle='archived' where id='${id(340)}'`);
  await as(201,()=>assert.rejects(payment(502),e=>e.code==='42501'));
 });
-test('rollback leaves existing orders, legacy rows and expenses readable; removes new RPCs',async()=>{
+test('rollback leaves existing orders, legacy rows, payments and expenses readable; revokes RPC execution',async()=>{
  const count=(await rows('select * from trip_expenses')).length;
+ const payments=await rows('select * from booking_payment_events order by id');
+ const links=await rows('select id,payment_event_id from trip_expenses order by id');
  await db.exec(await readFile('supabase/phase2/20261226000500_travel_money.rollback.sql','utf8'));
  assert.equal((await rows('select * from trip_expenses')).length,count);
  assert.equal((await rows('select * from flight_segments')).length,1);
- assert.equal((await rows("select to_regprocedure('public.app_decide_booking_payment(uuid,text)') f"))[0].f,null);
+ assert.deepEqual(await rows('select * from booking_payment_events order by id'),payments);
+ assert.deepEqual(await rows('select id,payment_event_id from trip_expenses order by id'),links);
+ assert.equal((await rows("select has_function_privilege('authenticated','public.app_decide_booking_payment(uuid,text)','EXECUTE') allowed"))[0].allowed,false);
+ await as(201,()=>assert.rejects(rows("select app_decide_booking_payment($1,'accept')",[id(500)]),e=>e.code==='42501'));
 });

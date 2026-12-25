@@ -13,9 +13,9 @@
 
 旗標：沿用 `NEXT_PUBLIC_FEATURE_TRAVEL_BOOKINGS`、`NEXT_PUBLIC_FEATURE_MULTI_CURRENCY`、`NEXT_PUBLIC_FEATURE_PHASE1_MEMBERSHIP`。預設不開新能力；合成 e2e 的 travel snapshot 同時開票夾及幣別，手機與桌面共用該隔離伺服器。
 
-SQL 與 rollback：`supabase/phase2/20261226000500_travel_money.sql`／同名 `.rollback.sql` 為 additive 草稿，依序置於 travel／pretrip 之後、Phase 3 之前；更新 upgrade manifest digest 與 C 層 policy fingerprint。撤回先停用票夾寫入並匯出合成驗收證據，再執行本批 rollback，之後才可撤 pretrip／travel。rollback 移除本批付款事件及引用表／RPC／唯一關聯欄位，保留原訂單、舊住宿與已入帳 expense；不把 rollback 當付款撤銷。沒有執行真服務 rollback。
+SQL 與 rollback：`supabase/phase2/20261226000500_travel_money.sql`／同名 `.rollback.sql` 為 additive 草稿，依序置於 travel／pretrip 之後、Phase 3 之前；更新 upgrade manifest digest 與 C 層 policy fingerprint。撤回先停用票夾寫入，再執行本批 fail-closed rollback。保留付款事件、固定引用、FX 目標幣別、`payment_event_id` 唯一關聯與所有 guard，只撤銷兩表寫入權及四個 RPC 的 EXECUTE，保留既有授權範圍內的 SELECT。重新套用本批 forward SQL 才恢復 RPC；不得在保留付款證據時直接接續會刪除其父表的舊 travel rollback，完整退版須另行審查相依性。沒有執行真服務 rollback。
 
-本輪最終驗證：
+Batch 3 原實作驗證（R14 修正前的歷史證據）：
 
 | 指令 | 實際結果 |
 |---|---|
@@ -78,3 +78,45 @@ LD_LIBRARY_PATH=/home/frank/.local/share/trip-record-pwlibs/root/usr/lib/x86_64-
 - `tests/e2e/mock.ts`
 - `tests/e2e/travel-rpc.ts`
 - `tests/e2e/travel.spec.ts`
+
+
+## R14 獨立審查修正（2026-12-25）
+
+依 coordinator 指定的完整 R14 審查，先新增 `tests/db/r14-travel-money.test.mjs`；修正前 **0 passed／14 failed**。八個入口 fence 案例均因未拒絕失敗，FX 案例因缺少目標欄位失敗，生命週期案例因缺少 trigger 拒絕失敗，rollback 案例因付款／引用表消失失敗。再修 SQL，沒有刪除或跳過回歸測試。
+
+| R14 | 修正與規格依據 | 回歸驗證 |
+|---|---|---|
+| P1 全域停用／維護鎖 | 四個 SECURITY DEFINER RPC 入口皆 `require_operations()`，取得旅程鎖後再次檢查；§2.2 的維護邊界與既有全域 fence | save／members／record／decide 各自測 inactive、maintenance，共 8 例；拒絕後整份訂單、名單、引用、付款、expense 與 trip／booking versions 不變 |
+| P1 FX 目標遺失 | 保存 `fx_base_currency`，與 rate／recorded_at 同存；接受（含重試）核對目前結算幣別；base guard 納入所有付款 FX 快照。§4.2、B09：歷史金額不得重解讀 | later／reject 各測 KRW→TWD 付款阻擋 base 變更，再接受沿用原匯率；另以合成 owner fixture 模擬 stale target，拒絕接受且資料不變 |
+| P1 rollback 刪證據 | 保留兩表、付款欄位、FK／unique、所有 guard，撤銷四 RPC EXECUTE／表寫入；forward 可重套。§4.2、B09、§5.4：付款事件識別防重、取消不能刪帳 | accept／reject／later 三種事件與 FX、帳務關聯在 rollback→reapply 後完全保留；rollback 期間四 RPC 全拒絕、已入帳 expense 不能刪；重試同事件回同 expense ID、總筆數恰一，later 仍能首次入帳 |
+| P2 lifecycle 序列化 | `booking_payment_events`、`travel_timeline_refs` 掛共用 `content_lifecycle_guard`；RPC 先檢查全域 fence，再取得 trip FOR UPDATE，持鎖後再次檢查 fence、生命週期及授權才寫入／回傳；所需子資料列鎖均在 trip 鎖後取得。成員查詢改 VOLATILE 以允許列鎖。§2.3、A10 | completed／archived 各測先付款後關閉保留歷史，再 save／members／record／accept／later／reject 全拒絕且資料不變；測試交易暫授寫權仍由共用 trigger 拒絕付款／引用 UPDATE |
+
+原 Batch 3 rollback 測試由「函式消失」調整為「呼叫權限撤銷」以符合新的保留設計，增加付款內容與唯一關聯完整比對、實際 RPC 拒絕斷言；既有訂單／expense 計數與其他原測試全部保留。針對性 DB 驗證 **20 passed／0 failed／0 skipped**（既有 6＋新增 14）。
+
+本輪異動共 6 檔：本文件、`supabase/phase2/20261226000500_travel_money.sql`、同名 `.rollback.sql`、`supabase/staging/upgrade.json`、`tests/db/batch3-travel-money.test.mjs`、新增 `tests/db/r14-travel-money.test.mjs`。UI／視覺樣式沒有修改。
+
+已重新產生 upgrade manifest 的 forward／rollback SHA-256，保留其原始來源 provenance；離線重建 B／C policy fingerprints，政策內容未變（新增的是 triggers／RPC fence）。
+
+並行驗證限制：已安裝 PGlite 0.6.4 的 README 明列 single user/connection；兩個獨立 PGlite instance 無法對同一交易資料庫提供真正兩 session 交錯。此輪採上述兩種關閉狀態的先後語意測試；未宣稱跨 session 封存競態或並行接受已驗證。Docker socket 尚未授權，因此不啟動 Docker、不用 sudo、不調整群組／socket／daemon，真 PostgreSQL 雙 session 驗收仍待 owner 的隔離環境。
+
+R14 最終檢查依下列順序執行，未與 e2e 並行：
+
+| 指令 | 實際結果 |
+|---|---|
+| `npm run typecheck` | exit 0 |
+| `npx eslint .` | exit 0；0 errors、5 個既有 `no-img-element` warnings |
+| `npm test` | exit 0；714 passed、0 failed、0 skipped |
+| `npm run test:db` | exit 0；177 passed、0 failed、0 skipped，含 R14 新增 14 例 |
+| `npm run test:scripts` | exit 0；150 passed、0 failed、0 skipped |
+| 下列指定 e2e（僅單次，retries 0） | exit 0；14 passed、0 failed、0 skipped、0 flaky（travel 桌面 5＋手機 5、currency 手機 1、旗標關閉三裝置 3） |
+| `npm run test:e2e:clean` | exit 0；隔離 snapshots 與 Playwright 測試產物已清理；重產的既有截圖已還原 |
+| `git diff --check` | exit 0 |
+
+本輪完整 e2e 指令（只啟動會使用的三份隔離伺服器快照；包含 Batch 3 的付款／結算流程與旅行旗標關閉規格）：
+
+```bash
+LD_LIBRARY_PATH=/home/frank/.local/share/trip-record-pwlibs/root/usr/lib/x86_64-linux-gnu TRIP_E2E_PROJECTS=desktop-chromium,mobile-pixel,mobile-iphone,travel-desktop,travel-mobile,currency-mobile npx playwright test tests/e2e/travel.spec.ts tests/e2e/multi-currency.spec.ts tests/e2e/travel-disabled.spec.ts
+npm run test:e2e:clean
+```
+
+本輪僅使用合成資料與離線 DB／隔離 mock e2e；沒有讀取真實環境檔、憑證、私人備份或既有瀏覽器資料，沒有連線 production Supabase／R2／Google／Vercel。未執行真 Supabase/PostgREST＋caller JWT 驗收、雙 session 競態或正式 rollback；原因如上，不以 mock 綠燈替代真服務證據。所有修改保留未提交，未操作使用者未追蹤工具檔案。

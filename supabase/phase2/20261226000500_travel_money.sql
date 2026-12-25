@@ -1,10 +1,11 @@
 -- DRAFT / LOCAL ONLY. Spec B08–B11/B13, §4.2–5.4. Never apply to production here.
 begin;
-create table public.travel_timeline_refs (
+create table if not exists public.travel_timeline_refs (
  trip_id uuid not null references public.trips(id), ref_type text not null check(ref_type in ('flight_segment','lodging_stay')),
  ref_id uuid not null, primary key(trip_id,ref_type,ref_id)
 );
 alter table public.travel_timeline_refs enable row level security;
+drop policy if exists travel_read on public.travel_timeline_refs;
 create policy travel_read on public.travel_timeline_refs for select to authenticated using (
  public.travel_can_read_private(trip_id) and
  case when ref_type='flight_segment' then public.travel_flight_read(ref_id)
@@ -13,16 +14,17 @@ revoke all on public.travel_timeline_refs from public,anon,authenticated;
 grant select on public.travel_timeline_refs to authenticated;
 -- Backfill references only, never duplicate an order or change its times.
 insert into public.travel_timeline_refs select trip_id,'flight_segment',id from public.flight_segments
- union all select trip_id,'lodging_stay',id from public.lodging_stays;
+ union all select trip_id,'lodging_stay',id from public.lodging_stays on conflict do nothing;
 
 -- JSON keys are allowlisted; caller cannot set ownership, parent, version or generated fields.
 -- One transaction covers CAS, main row, replacement member set and fixed reference.
-create function public.app_save_travel_booking(p_kind text,p_id uuid,p_version int,p_input jsonb,p_members uuid[])
+create or replace function public.app_save_travel_booking(p_kind text,p_id uuid,p_version int,p_input jsonb,p_members uuid[])
 returns jsonb language plpgsql security definer set search_path='' as $$
 declare tab text; linktab text; linkkey text; allowed text[]; cols text; vals text; setters text;
  trip uuid; actor uuid:=public.app_current_member_id(); previous jsonb; result jsonb; member uuid;
  refkind text;
 begin
+ perform app_phase1.require_operations();
  case p_kind
  when 'flight' then tab:='flight_segments'; linktab:='flight_segment_passengers'; linkkey:='segment_id'; refkind:='flight_segment';
  allowed:=array['trip_id','airline','flight_no','dep_airport','arr_airport','dep_terminal','arr_terminal','dep_local','dep_tz','arr_local','arr_tz','cabin','notes'];
@@ -33,6 +35,9 @@ begin
  else raise exception 'TRAVEL_INVALID_KIND' using errcode='23514'; end case;
  if exists(select 1 from jsonb_object_keys(p_input) k where not k=any(allowed)) then raise exception 'TRAVEL_INVALID_FIELDS' using errcode='23514'; end if;
  trip:=(p_input->>'trip_id')::uuid;
+ -- Global fence -> trip lock -> renewed fence/authorization -> child locks.
+ perform 1 from public.trips where id=trip for update;
+ perform app_phase1.require_operations();
  if actor is null or not coalesce(public.travel_can_edit(trip),false) then raise exception 'TRAVEL_FORBIDDEN' using errcode='42501'; end if;
  if p_id is not null then
   execute format('select to_jsonb(t) from public.%I t where id=$1 for update',tab) into previous using p_id;
@@ -61,10 +66,18 @@ begin
  if refkind is not null then insert into public.travel_timeline_refs values(trip,refkind,p_id) on conflict do nothing; end if;
  return result;
 end $$;
-create function public.app_travel_booking_members(p_kind text,p_id uuid) returns uuid[]
-language plpgsql stable security definer set search_path='' as $$
+create or replace function public.app_travel_booking_members(p_kind text,p_id uuid) returns uuid[]
+language plpgsql volatile security definer set search_path='' as $$
 declare trip uuid; owner uuid; result uuid[];
 begin
+ perform app_phase1.require_operations();
+ -- Discover only the parent before locking; read ownership again under that lock.
+ if p_kind='flight' then select trip_id into trip from public.flight_segments where id=p_id;
+ elsif p_kind='wallet' then select trip_id into trip from public.wallet_items where id=p_id;
+ elsif p_kind='stay' then select trip_id into trip from public.lodging_stays where id=p_id;
+ else raise exception 'TRAVEL_INVALID_KIND'; end if;
+ perform 1 from public.trips where id=trip for update;
+ perform app_phase1.require_operations();
  if p_kind='flight' then select trip_id,created_by into trip,owner from public.flight_segments where id=p_id;
  elsif p_kind='wallet' then select trip_id,created_by into trip,owner from public.wallet_items where id=p_id;
  elsif p_kind='stay' then select trip_id into trip from public.lodging_stays where id=p_id;
@@ -76,7 +89,7 @@ begin
  return coalesce(result,'{}');
 end $$;
 
-create table public.booking_payment_events (
+create table if not exists public.booking_payment_events (
  id uuid primary key, trip_id uuid not null references public.trips(id),
  ref_type text not null check(ref_type in ('flight_segment','lodging_stay','transport_segment','wallet_item')),ref_id uuid not null,
  created_by uuid not null references public.trip_members(id), phase text not null check(phase in ('deposit','balance')),
@@ -84,26 +97,32 @@ create table public.booking_payment_events (
  total_minor bigint not null check(total_minor>=amount_minor and total_minor<=9007199254740991),
  decision text not null default 'later' check(decision in ('later','accept','reject')),
  payer_member_id uuid not null references public.trip_members(id), participant_ids uuid[] not null,
+ fx_base_currency text check(fx_base_currency ~ '^[A-Z]{3}$'),
  fx_rate_to_base numeric(18,8) check(fx_rate_to_base>0 and fx_rate_to_base<>'NaN'::numeric), fx_recorded_at timestamptz,
- created_at timestamptz not null default now(), check((fx_rate_to_base is null)=(fx_recorded_at is null)),check(cardinality(participant_ids)>0)
+ created_at timestamptz not null default now(), check((fx_rate_to_base is null)=(fx_recorded_at is null)),check((fx_rate_to_base is null)=(fx_base_currency is null)),check(cardinality(participant_ids)>0)
 );
 alter table public.booking_payment_events enable row level security;
+drop policy if exists payment_read on public.booking_payment_events;
 create policy payment_read on public.booking_payment_events for select to authenticated using(public.travel_can_read_private(trip_id));
 revoke all on public.booking_payment_events from public,anon,authenticated;
 grant select on public.booking_payment_events to authenticated;
-alter table public.trip_expenses add column payment_event_id uuid unique references public.booking_payment_events(id);
+alter table public.trip_expenses add column if not exists payment_event_id uuid unique references public.booking_payment_events(id);
 -- Preserve the unique link even if someone attempts to detach or erase an accepted payment.
-create function public.travel_payment_expense_guard() returns trigger language plpgsql set search_path='' as $$ begin
+create or replace function public.travel_payment_expense_guard() returns trigger language plpgsql set search_path='' as $$ begin
  if old.payment_event_id is not null and (tg_op='DELETE' or new.payment_event_id is distinct from old.payment_event_id) then
  raise exception 'PAYMENT_EXPENSE_LINK_LOCKED' using errcode='42501'; end if;
  if tg_op='DELETE' then return old; end if;
  return new;
 end $$;
+drop trigger if exists travel_payment_expense on public.trip_expenses;
 create trigger travel_payment_expense before update or delete on public.trip_expenses for each row execute function public.travel_payment_expense_guard();
-create function public.app_record_booking_payment(p_event uuid,p_trip uuid,p_ref_type text,p_ref_id uuid,p_phase text,p_amount bigint,p_currency text,p_total bigint,p_payer uuid,p_participants uuid[],p_fx numeric default null)
+create or replace function public.app_record_booking_payment(p_event uuid,p_trip uuid,p_ref_type text,p_ref_id uuid,p_phase text,p_amount bigint,p_currency text,p_total bigint,p_payer uuid,p_participants uuid[],p_fx numeric default null)
 returns uuid language plpgsql security definer set search_path='' as $$
 declare m uuid; old public.booking_payment_events;
 begin
+ perform app_phase1.require_operations();
+ perform 1 from public.trips where id=p_trip for update;
+ perform app_phase1.require_operations();
  if not coalesce(public.travel_can_edit(p_trip),false) or public.travel_ref_trip(p_ref_type,p_ref_id) is distinct from p_trip
  or (p_ref_type='flight_segment' and not public.travel_flight_read(p_ref_id))
  or (p_ref_type='wallet_item' and not public.travel_wallet_read(p_ref_id)) then raise exception 'PAYMENT_FORBIDDEN' using errcode='42501'; end if;
@@ -121,17 +140,25 @@ begin
   if not exists(select 1 from public.trip_participants where trip_id=p_trip and member_id=m) then raise exception 'PAYMENT_INVALID_MEMBER' using errcode='23514'; end if;
  end loop;
  if cardinality(p_participants)<>(select count(distinct x) from unnest(p_participants) x) then raise exception 'PAYMENT_DUPLICATE_MEMBER' using errcode='23514'; end if;
- insert into public.booking_payment_events(id,trip_id,ref_type,ref_id,created_by,phase,amount_minor,currency,total_minor,payer_member_id,participant_ids,fx_rate_to_base,fx_recorded_at)
- values(p_event,p_trip,p_ref_type,p_ref_id,public.app_current_member_id(),p_phase,p_amount,p_currency,p_total,p_payer,p_participants,p_fx,case when p_fx is not null then now() end);
+ insert into public.booking_payment_events(id,trip_id,ref_type,ref_id,created_by,phase,amount_minor,currency,total_minor,payer_member_id,participant_ids,fx_rate_to_base,fx_recorded_at,fx_base_currency)
+ values(p_event,p_trip,p_ref_type,p_ref_id,public.app_current_member_id(),p_phase,p_amount,p_currency,p_total,p_payer,p_participants,p_fx,case when p_fx is not null then now() end,case when p_fx is not null then (select base_currency from public.trips where id=p_trip) end);
  return p_event;
 end $$;
-create function public.app_decide_booking_payment(p_event uuid,p_decision text) returns uuid
+create or replace function public.app_decide_booking_payment(p_event uuid,p_decision text) returns uuid
 language plpgsql security definer set search_path='' as $$
-declare e public.booking_payment_events; expense uuid;
+declare e public.booking_payment_events; expense uuid; trip uuid;
 begin
+ perform app_phase1.require_operations();
+ select trip_id into trip from public.booking_payment_events where id=p_event;
+ perform 1 from public.trips where id=trip for update;
+ perform app_phase1.require_operations();
  select * into e from public.booking_payment_events where id=p_event for update;
  if not found or e.created_by is distinct from public.app_current_member_id() or not coalesce(public.travel_can_edit(e.trip_id),false) then raise exception 'PAYMENT_FORBIDDEN' using errcode='42501'; end if;
  if p_decision not in ('accept','later','reject') or p_decision is null then raise exception 'PAYMENT_INVALID_DECISION' using errcode='23514'; end if;
+ if p_decision='accept' then
+  if e.fx_rate_to_base is not null and e.fx_base_currency is distinct from (select base_currency from public.trips where id=e.trip_id) then
+   raise exception 'PAYMENT_FX_BASE_MISMATCH' using errcode='23514'; end if;
+ end if;
  select id into expense from public.trip_expenses where payment_event_id=p_event;
  if expense is not null then
   if p_decision<>'accept' then raise exception 'PAYMENT_ALREADY_ACCOUNTED' using errcode='23514'; end if;
@@ -146,6 +173,24 @@ begin
  update public.booking_payment_events set decision=p_decision where id=p_event;
  return expense;
 end $$;
+-- Pending/rejected payments are historical FX evidence too (spec §4.2).
+create or replace function public.currency_guard_base() returns trigger language plpgsql set search_path='' as $$
+begin
+ if new.base_currency is distinct from old.base_currency and
+  (exists(select 1 from public.trip_fx_rates where trip_id=old.id) or
+   exists(select 1 from public.trip_expenses where trip_id=old.id and fx_rate_to_base is not null) or
+   exists(select 1 from public.booking_payment_events where trip_id=old.id and fx_rate_to_base is not null)) then
+  raise exception 'CURRENCY_BASE_LOCKED: reconcile existing rates and snapshots first';
+ end if;
+ return new;
+end $$;
+-- Shared trigger also protects future direct grants and definer paths.
+drop trigger if exists phase1_lifecycle on public.booking_payment_events;
+create trigger phase1_lifecycle before insert or update or delete on public.booking_payment_events
+ for each row execute function app_phase1.content_lifecycle_guard();
+drop trigger if exists phase1_lifecycle on public.travel_timeline_refs;
+create trigger phase1_lifecycle before insert or update or delete on public.travel_timeline_refs
+ for each row execute function app_phase1.content_lifecycle_guard();
 revoke all on function public.app_save_travel_booking(text,uuid,int,jsonb,uuid[]) from public,anon,authenticated;
 grant execute on function public.app_save_travel_booking(text,uuid,int,jsonb,uuid[]) to authenticated;
 revoke all on function public.app_travel_booking_members(text,uuid) from public,anon,authenticated;
