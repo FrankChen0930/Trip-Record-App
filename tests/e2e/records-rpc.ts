@@ -20,7 +20,7 @@ export function recordsRpc(tables:Record<string,Row[]>,me:Row|undefined,canTrip:
   const row={trip_id:a.p_trip,itinerary_id:a.p_item,member_id:me.id,subgroup:a.p_group,skipped:a.p_skipped};if(choice)Object.assign(choice,row);else tables.activity_participation.push(row);return {data:null};
  }
  if(name==='app_confirm_day'){
-  let n=0;for(const item of tables.trip_itinerary.filter(i=>i.trip_id===a.p_trip&&i.day===a.p_day&&i.item_type==='activity')){
+  let n=0;for(const item of tables.trip_itinerary.filter(i=>!i.deleted_at&&i.trip_id===a.p_trip&&i.day===a.p_day&&i.item_type==='activity')){
    if(tables.activity_participation.some(c=>c.itinerary_id===item.id&&c.member_id===me.id&&c.skipped))continue;
    const source='item:'+item.id;if(tables.actual_visits.some(v=>v.trip_id===trip.id&&v.member_id===me.id&&v.source_key===source))continue;
    tables.actual_visits.push({id:next(),trip_id:trip.id,member_id:me.id,itinerary_id:item.id,source_key:source,visit_date:a.p_date,place_key:'location:'+item.location,location:item.location,lat:item.lat,lng:item.lng,private_rating:null,corrected:false});n++;

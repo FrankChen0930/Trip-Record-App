@@ -28,8 +28,8 @@ async function postJson<T>(url: string, body: unknown): Promise<T> {
 }
 
 export const placesApi = {
-  search: (query: string, center?: { lat: number; lng: number }) =>
-    postJson<{ places: PlaceResult[] }>('/api/places/search', { query, ...(center ?? {}) }),
-  nearby: (lat: number, lng: number, kind: NearbyKind) =>
-    postJson<{ places: PlaceResult[] }>('/api/places/nearby', { lat, lng, kind }),
+  search: (query: string, center?: { lat: number; lng: number }, language?:string) =>
+    postJson<{ places: PlaceResult[] }>('/api/places/search', { query, ...(center ?? {}), language }),
+  nearby: (lat: number, lng: number, kind: NearbyKind, language?:string) =>
+    postJson<{ places: PlaceResult[] }>('/api/places/nearby', { lat, lng, kind, language }),
 };

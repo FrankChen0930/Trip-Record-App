@@ -1,3 +1,5 @@
+import { RECYCLE_BIN } from '@/lib/featureFlags';
+import { recycleRemove } from '@/features/recycle/api';
 import { updateTripWithVersion } from '@/features/trips/updateTrip';
 import { supabase } from '@/lib/supabase/client';
 
@@ -26,7 +28,7 @@ export const planApi = {
   updateItinerary: (id: string, data: Record<string, unknown>) =>
     supabase.from('trip_itinerary').update(data).eq('id', id).select('id'),
   removeItinerary: (id: string) =>
-    supabase.from('trip_itinerary').delete().eq('id', id).select('id'),
+    RECYCLE_BIN ? recycleRemove('itinerary',id) : supabase.from('trip_itinerary').delete().eq('id', id).select('id'),
 
   addBucket: (row: {
     trip_id: string | undefined; category: string; title: string;
@@ -37,7 +39,7 @@ export const planApi = {
   updateBucket: (id: string, data: Record<string, unknown>) =>
     supabase.from('trip_bucket_list').update(data).eq('id', id).select('id'),
   removeBucket: (id: string) =>
-    supabase.from('trip_bucket_list').delete().eq('id', id).select('id'),
+    RECYCLE_BIN ? recycleRemove('candidate',id) : supabase.from('trip_bucket_list').delete().eq('id', id).select('id'),
 
   // p10：旅程主要交通工具
   setTripDefaultTransport: (tripId: string | undefined, transport: string, expectedVersion?: number) =>

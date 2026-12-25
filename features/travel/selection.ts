@@ -19,9 +19,9 @@ export function todayWallet(items: readonly Wallet[], holders: readonly { wallet
 export function tonightStays(stays: readonly Stay[], now: Date) {
   return stays.filter(s => { const date=localDate(now,s.tz); return s.check_in_local.slice(0,10)<=date && date<s.check_out_local.slice(0,10); });
 }
-/** Legacy day numbers remain Day 1 based; untimed items keep their time unknown. */
-export function nextItinerary<T extends {id:string;day:number;start_time:string|null}>(items: readonly T[], startDate: string, tz: string, now: Date): T | undefined {
-  const date=localDate(now,tz),day=tripDay(startDate,date);
+/** Shared Day 0 changes display numbering; untimed items keep their time unknown. */
+export function nextItinerary<T extends {id:string;day:number;start_time:string|null}>(items: readonly T[], startDate: string, tz: string, now: Date, dayZero=false): T | undefined {
+  const date=localDate(now,tz),day=tripDay(startDate,date)-(dayZero?1:0);
   return items.filter(item=>item.day===day && (!item.start_time||instant(`${date}T${item.start_time}`,tz)>=now.getTime()))
     .sort((a,b)=>(a.start_time??'99').localeCompare(b.start_time??'99')||a.id.localeCompare(b.id))[0];
 }

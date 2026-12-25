@@ -4,6 +4,7 @@ import { membershipsApi } from '@/features/memberships/api';
 import { Card, Button } from '@/components/ui';
 import { membershipEnabled, useMembership } from '@/features/management/hooks';
 import { usePathname, useParams } from 'next/navigation';
+import { RecycleEntry } from '@/features/recycle/RecycleBin';
 import Link from 'next/link';
 import { useTrip } from '@/features/trips/hooks/useTrip';
 import { useGroupMembers } from '@/features/groups/hooks/useGroups';
@@ -27,7 +28,7 @@ function LegacyTripAccess({ children }: { children: React.ReactNode }) {
     <button onClick={() => { void trip.refetch(); void groups.refetch(); }}>重試</button>
     <Link href="/">返回首頁</Link>
   </div>;
-  return children;
+  return <><RecycleEntry tripId={id}/>{children}</>;
 }
 
 function Phase1TripAccess({ children }: { children: React.ReactNode }) {
@@ -37,7 +38,7 @@ function Phase1TripAccess({ children }: { children: React.ReactNode }) {
     queryFn: () => membershipsApi.tripRole(id), enabled: membership.data?.status === 'active', retry: false });
   if (membership.isError || role.isError) return <AccessFailure retry={() => { void membership.refetch(); void role.refetch(); }} />;
   if (membership.isPending || (membership.data?.status === 'active' && role.isPending)) return <p role="status" className="p-8">確認旅程權限中…</p>;
-  if (role.data === 'organizer' || role.data === 'participant') return children;
+  if (role.data === 'organizer' || role.data === 'participant') return <><RecycleEntry tripId={id}/>{children}</>;
   if (role.data === 'spectator') return <SharedTrip tripId={id} />;
   return <AccessFailure retry={() => { void role.refetch(); }} />;
 }

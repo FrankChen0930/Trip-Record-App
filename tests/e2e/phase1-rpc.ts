@@ -44,9 +44,9 @@ export function phase1Rpc(tables: Record<string, Row[]>, current: () => Row | un
     try {
       let data: unknown = null;
       const me = current();
-      if (name === 'app_formal_itinerary') data = tables.trip_itinerary.filter(i=>i.trip_id===args.p_trip && (!i.plan_id || i.plan_id===tables.trips.find(t=>t.id===args.p_trip)?.active_plan_id));
-      else if (name === 'app_pretrip_items') data = tables.trip_itinerary.filter(i=>i.trip_id===args.p_trip&&i.item_type==='activity');
-      else if (name === 'app_formal_itineraries') data = tables.trip_itinerary.filter(i=>(args.p_trips as string[]).includes(String(i.trip_id)) && (!i.plan_id || i.plan_id===tables.trips.find(t=>t.id===i.trip_id)?.active_plan_id));
+      if (name === 'app_formal_itinerary') data = tables.trip_itinerary.filter(i=>!i.deleted_at&&i.trip_id===args.p_trip && (!i.plan_id || i.plan_id===tables.trips.find(t=>t.id===args.p_trip)?.active_plan_id));
+      else if (name === 'app_pretrip_items') data = tables.trip_itinerary.filter(i=>!i.deleted_at&&i.trip_id===args.p_trip&&i.item_type==='activity');
+      else if (name === 'app_formal_itineraries') data = tables.trip_itinerary.filter(i=>!i.deleted_at&&(args.p_trips as string[]).includes(String(i.trip_id)) && (!i.plan_id || i.plan_id===tables.trips.find(t=>t.id===i.trip_id)?.active_plan_id));
       else if (name === 'app_pretrip_voters') data = tables.trip_participants.filter(p=>p.trip_id===args.p_trip).flatMap(p=>{const m=tables.trip_members.find(m=>m.id===p.member_id);return m?.user_id&&m.status==='active'?[{member_id:m.id,nickname:m.nickname}]:[];});
       else if (name === 'app_pretrip_write') {
         const trip=tables.trips.find(t=>t.id===args.p_trip)!, payload=args.p_data as Row, action=args.p_action;
@@ -68,10 +68,10 @@ export function phase1Rpc(tables: Record<string, Row[]>, current: () => Row | un
           let planId=payload.planId??trip.active_plan_id;
           if(!planId){planId=next();tables.trip_plans.push({id:planId,trip_id:trip.id,name:'正式方案'});trip.active_plan_id=planId;tables.trip_itinerary.filter(i=>i.trip_id===trip.id&&i.item_type==='activity'&&!i.plan_id).forEach(i=>i.plan_id=planId);}
           tables.trip_itinerary.push({id:result,trip_id:trip.id,plan_id:planId,candidate_id:c.id,day:payload.day,start_time:payload.time??null,location:c.title,item_type:'activity',note:c.note,map_url:c.link,lat:c.lat,lng:c.lng,place_id:c.place_id,transport_type:trip.default_transport});
-        } else if(action==='unplace') tables.trip_itinerary=tables.trip_itinerary.filter(i=>i.id!==payload.itemId);
+        } else if(action==='unplace') tables.trip_itinerary.filter(i=>i.id===payload.itemId).forEach(i=>Object.assign(i,{deleted_at:new Date().toISOString(),deleted_by:me!.id}));
         else if(action==='apply') {
           if(trip.organizer_member_id!==me!.id) return error('ORGANIZER_REQUIRED');
-          tables.trip_plan_snapshots.push({id:next(),trip_id:trip.id,plan_id:trip.active_plan_id,items:structuredClone(tables.trip_itinerary.filter(i=>i.plan_id===trip.active_plan_id))});trip.active_plan_id=payload.planId;
+          tables.trip_plan_snapshots.push({id:next(),trip_id:trip.id,plan_id:trip.active_plan_id,version:trip.version,created_at:new Date().toISOString(),items:structuredClone(tables.trip_itinerary.filter(i=>!i.deleted_at&&i.plan_id===trip.active_plan_id))});trip.active_plan_id=payload.planId;
         } else if(action==='create_list') {result=next();tables.candidate_lists.push({id:result,trip_id:trip.id,name:payload.name});}
         else if(action==='list_add') tables.candidate_list_items.push({trip_id:trip.id,list_id:payload.listId,candidate_id:payload.candidateId});
         else if(action==='list_remove') tables.candidate_list_items=tables.candidate_list_items.filter(l=>l.list_id!==payload.listId||l.candidate_id!==payload.candidateId);

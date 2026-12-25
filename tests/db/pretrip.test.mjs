@@ -150,7 +150,7 @@ test('R13 draft RPC returns activities only, never holder-only ticket data',asyn
   });
  } finally {await q('delete from trip_itinerary where id=$1',[ticket]);}
 });
-test('R13 old insert/delete placement cannot cascade a new candidate; legacy deletion still works',async()=>{
+test('R13 old insert/delete placement cannot cascade a new candidate; C08 forbids direct legacy deletion too',async()=>{
  const cid=guardCandidate=(await as(1,()=>write('candidate',{category:'attraction',title:'合成舊客戶端候選',privateNote:'合成私註',intent:'must'}))).id;
  await as(1,async()=>{
   for(const name of ['合成一','合成二']) {const list=await write('create_list',{name});await write('list_add',{candidateId:cid,listId:list.id});}
@@ -160,18 +160,18 @@ test('R13 old insert/delete placement cannot cascade a new candidate; legacy del
  const tables=['trip_bucket_list','candidate_votes','candidate_private_notes','candidate_list_items'];
  const saved=await Promise.all(tables.map(t=>q(`select * from ${t} where ${t==='trip_bucket_list'?'id':'candidate_id'}=$1`,[cid])));
  await as(1,async()=>{
-  await assert.rejects(db.exec(`begin; insert into trip_itinerary(trip_id,day,location,item_type) values('${trip}',1,'合成舊式搬移','activity'); delete from trip_bucket_list where id='${cid}'; commit;`),/CANDIDATE_DELETE_FORBIDDEN/);
+  await assert.rejects(db.exec(`begin; insert into trip_itinerary(trip_id,day,location,item_type) values('${trip}',1,'合成舊式搬移','activity'); delete from trip_bucket_list where id='${cid}'; commit;`),/permission denied/);
   await db.exec('rollback');
   const orphan=(await q("insert into trip_itinerary(trip_id,day,location,item_type) values($1,1,'合成分開請求','activity') returning id",[trip]))[0].id;
-  await assert.rejects(q('delete from trip_bucket_list where id=$1',[cid]),/CANDIDATE_DELETE_FORBIDDEN/);
-  assert.equal((await q('delete from trip_itinerary where id=$1 returning id',[orphan])).length,1,'legacy client can compensate its first insert');
+  await assert.rejects(q('delete from trip_bucket_list where id=$1',[cid]),/permission denied/);
+  await q("select app_recycle_write('itinerary',$1,'delete',$2)",[orphan,await version()]);
  });
  assert.deepEqual(await Promise.all(tables.map(t=>q(`select * from ${t} where ${t==='trip_bucket_list'?'id':'candidate_id'}=$1`,[cid]))),saved);
  assert.deepEqual(await q("select id from trip_itinerary where location='合成舊式搬移'"),[]);
  await db.exec(`insert into trips(id,name,group_id,legacy_eligible,legacy_group_edit) values('${id(82)}','合成可編舊旅程','${id(70)}',true,true);insert into legacy_trip_access(trip_id,member_id) values('${id(82)}','${id(11)}');`);
  await as(1,async()=>{
   const old=(await q("insert into trip_bucket_list(trip_id,category,title) values($1,'attraction','合成舊候選') returning id",[id(82)]))[0].id;
-  assert.equal((await q('delete from trip_bucket_list where id=$1 returning id',[old])).length,1);
+  await assert.rejects(q('delete from trip_bucket_list where id=$1 returning id',[old]),/permission denied/);
  });
 });
 test('R13 flag-off RPC placement without a plan parameter preserves candidate, lists, votes and private note on return',async()=>{
@@ -185,7 +185,7 @@ test('R13 flag-off RPC placement without a plan parameter preserves candidate, l
  assert.deepEqual(await Promise.all(['candidate_votes','candidate_private_notes','candidate_list_items'].map(t=>q(`select * from ${t} where candidate_id=$1`,[candidate]))),saved);
  assert.equal((await q('select intent from trip_bucket_list where id=$1',[candidate]))[0].intent,'must');
 });
-test('R15 delete and unplace clear participation atomically and retain candidates, votes, notes and visit snapshots',async()=>{
+test('R15 delete and unplace keep participation, candidates, votes, notes and visit snapshots',async()=>{
  for(const mode of ['unplace','delete']) await as(1,async()=>{
   const item=(await write('place',{candidateId:candidate,day:1})).id;
   await q('select app_set_activity_participation($1,$2,false,$3)',[trip,item,'合成分組']);
@@ -194,9 +194,10 @@ test('R15 delete and unplace clear participation atomically and retain candidate
   const tables=['trip_bucket_list','candidate_votes','candidate_private_notes','candidate_list_items'];
   const saved=[];for(const t of tables)saved.push(await q(`select * from ${t} where ${t==='trip_bucket_list'?'id':'candidate_id'}=$1`,[candidate]));
   const visits=await q('select * from actual_visits where itinerary_id=$1',[item]);assert.equal(visits.length,1);
-  if(mode==='unplace')await write('unplace',{itemId:item});else assert.equal((await q('delete from trip_itinerary where id=$1 returning id',[item])).length,1);
-  assert.deepEqual(await q('select * from activity_participation where itinerary_id=$1',[item]),[]);
-  assert.deepEqual(await q('select * from actual_visits where id=$1',[visits[0].id]),visits.map(v=>({...v,itinerary_id:null})));
+  if(mode==='unplace')await write('unplace',{itemId:item});else await q("select app_recycle_write('itinerary',$1,'delete',$2)",[item,await version()]);
+  assert.deepEqual(await q('select id from trip_itinerary where id=$1',[item]),[]);
+  assert.equal((await q('select * from activity_participation where itinerary_id=$1',[item])).length,1);
+  assert.deepEqual(await q('select * from actual_visits where id=$1',[visits[0].id]),visits);
   for(let i=0;i<tables.length;i++)assert.deepEqual(await q(`select * from ${tables[i]} where ${i===0?'id':'candidate_id'}=$1`,[candidate]),saved[i]);
  });
 });
@@ -257,5 +258,5 @@ test('anon denied; rollback disables writes without losing snapshots or merging 
   const shared=(await q('select app_trip_shared_content($1) r',[trip]))[0].r;
   assert.deepEqual(shared.itinerary.map(i=>i.id).sort(),expected.sort());
  });
- await as(1,()=>assert.rejects(q('delete from trip_bucket_list where id=$1',[guardCandidate]),/CANDIDATE_DELETE_FORBIDDEN/));
+ await as(1,()=>assert.rejects(q('delete from trip_bucket_list where id=$1',[guardCandidate]),/permission denied/));
 });

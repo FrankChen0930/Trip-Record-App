@@ -14,6 +14,8 @@ function loadModule(path: string, dependencies: Record<string, unknown>) {
     if (name === '@/features/trips/updateTrip') return { updateTripWithVersion };
     if (name === '@/features/auth/sessionBoundary') return boundary;
     if (name === '@/features/auth/useSessionMutation') return { useSessionMutation: (dependencies['@tanstack/react-query'] as { useMutation: unknown }).useMutation };
+    if (name === '@/lib/featureFlags') return dependencies[name] ?? { RECYCLE_BIN: false };
+    if (name === '@/features/recycle/api') return dependencies[name] ?? { recycleRemove: () => assert.fail('flag-off must retain legacy route') };
     assert.ok(name in dependencies, `Unexpected dependency ${name}`);
     return dependencies[name];
   }, exports);
@@ -163,4 +165,16 @@ test('R13 placement API calls the versioned RPC without a destructive fallback',
   } } }) as unknown as { planApi: { placeCandidate: (...args: unknown[]) => Promise<unknown> } };
   await planApi.placeCandidate('demo-trip', 'demo-candidate', 1, '09:30', 7);
   assert.deepEqual(calls, [['app_pretrip_write', { p_trip: 'demo-trip', p_action: 'place', p_data: { candidateId: 'demo-candidate', day: 1, time: '09:30' }, p_expected_version: 7 }]]);
+});
+
+
+test('C08 flag-on plan deletion routes both entities through recycle RPC adapter', async () => {
+  const calls: unknown[][] = [];
+  const { planApi } = loadModule('./api.ts', {
+    '@/lib/featureFlags': { RECYCLE_BIN: true },
+    '@/features/recycle/api': { recycleRemove: async (...args: unknown[]) => { calls.push(args); return {data:[{id:args[1]}],error:null}; } },
+    '@/lib/supabase/client': { supabase: { from: () => assert.fail('C08 must not issue DELETE with RETURNING') } },
+  }) as unknown as {planApi:{removeItinerary:(id:string)=>Promise<unknown>;removeBucket:(id:string)=>Promise<unknown>}};
+  await planApi.removeItinerary('item');await planApi.removeBucket('candidate');
+  assert.deepEqual(calls,[['itinerary','item'],['candidate','candidate']]);
 });

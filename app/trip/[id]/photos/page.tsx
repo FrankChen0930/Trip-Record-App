@@ -1,4 +1,6 @@
 'use client';
+import { DESTINATIONS } from '@/lib/featureFlags';
+import { useDestinations } from '@/features/destinations/hooks';
 import {useRecordState} from '@/features/records/hooks';
 
 import { confirmInSession } from '@/features/auth/sessionBoundary';
@@ -24,6 +26,7 @@ import { ImagePlus } from 'lucide-react';
 export default function PhotoArchivePage() {
   const { id } = useParams();
   const tripId = typeof id === 'string' ? id : undefined;
+  const destinations = useDestinations(tripId);
   const [isSidebarOpen, setSidebarOpen] = useState(false);
   const [savedSelection, saveSelection] = usePhotoPreference(`trip_${tripId}_photoDay`);
   const [dayZeroPreference] = usePhotoPreference(`trip_${tripId}_dayZero`);
@@ -46,7 +49,7 @@ export default function PhotoArchivePage() {
 
   // Day 0 顯示：沿用 trip 頁的 localStorage 設定；若已有 Day 0 的照片也強制顯示
   const hasDayZeroPhotos = useMemo(() => photos.some((p) => p.day === 0), [photos]);
-  const effectiveDayZero = dayZeroPreference === 'true' || hasDayZeroPhotos;
+  const effectiveDayZero = DESTINATIONS ? (destinations.query.data?.day_zero ?? false) : dayZeroPreference === 'true' || hasDayZeroPhotos;
   const ended = tripEnded(tripInfo?.end_date, today);
 
   const days = useMemo(() => {

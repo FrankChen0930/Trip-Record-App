@@ -181,6 +181,18 @@
   ],
   [
     "public",
+    "candidate_list_items",
+    "recycle_parent_visible",
+    "RESTRICTIVE",
+    [
+      "authenticated"
+    ],
+    "SELECT",
+    "((candidate_id IS NULL) OR (EXISTS ( SELECT 1\n   FROM trip_bucket_list c\n  WHERE ((c.id = candidate_list_items.candidate_id) AND (c.deleted_at IS NULL)))))",
+    null
+  ],
+  [
+    "public",
     "candidate_lists",
     "pretrip_guard",
     "RESTRICTIVE",
@@ -241,6 +253,18 @@
   ],
   [
     "public",
+    "candidate_private_notes",
+    "recycle_parent_visible",
+    "RESTRICTIVE",
+    [
+      "authenticated"
+    ],
+    "SELECT",
+    "((candidate_id IS NULL) OR (EXISTS ( SELECT 1\n   FROM trip_bucket_list c\n  WHERE ((c.id = candidate_private_notes.candidate_id) AND (c.deleted_at IS NULL)))))",
+    null
+  ],
+  [
+    "public",
     "candidate_votes",
     "import_adapter",
     "PERMISSIVE",
@@ -273,6 +297,18 @@
     ],
     "SELECT",
     "(app_pretrip.enabled(trip_id) AND app_pretrip.voter_active(trip_id, member_id))",
+    null
+  ],
+  [
+    "public",
+    "candidate_votes",
+    "recycle_parent_visible",
+    "RESTRICTIVE",
+    [
+      "authenticated"
+    ],
+    "SELECT",
+    "((candidate_id IS NULL) OR (EXISTS ( SELECT 1\n   FROM trip_bucket_list c\n  WHERE ((c.id = candidate_votes.candidate_id) AND (c.deleted_at IS NULL)))))",
     null
   ],
   [
@@ -597,6 +633,18 @@
     ],
     "SELECT",
     "(app_is_active_member() AND (app_trip_role(trip_id) = ANY (ARRAY['organizer'::text, 'participant'::text])) AND ((author = auth.uid()) OR ((source ->> 'visibility'::text) = ANY (ARRAY['public'::text, 'trip'::text])) OR (((source ->> 'visibility'::text) = 'group'::text) AND (EXISTS ( SELECT 1\n   FROM trips t\n  WHERE ((t.id = import_sources.trip_id) AND (t.group_id IN ( SELECT app_member_group_ids() AS app_member_group_ids))))))))",
+    null
+  ],
+  [
+    "public",
+    "import_sources",
+    "recycle_parent_visible",
+    "RESTRICTIVE",
+    [
+      "authenticated"
+    ],
+    "SELECT",
+    "app_recycle_target_visible(trip_id, target_id)",
     null
   ],
   [
@@ -1081,6 +1129,19 @@
   ],
   [
     "public",
+    "trip_bucket_list",
+    "recycle_visible",
+    "RESTRICTIVE",
+    [
+      "app_import_adapter",
+      "authenticated"
+    ],
+    "ALL",
+    "(deleted_at IS NULL)",
+    "(deleted_at IS NULL)"
+  ],
+  [
+    "public",
     "trip_category_budgets",
     "currency_allow",
     "PERMISSIVE",
@@ -1282,6 +1343,19 @@
     "UPDATE",
     "(app_trip_writable(trip_id) AND (created_by = app_current_member_id()))",
     "(app_trip_writable(trip_id) AND (created_by = app_current_member_id()))"
+  ],
+  [
+    "public",
+    "trip_expenses",
+    "recycle_visible",
+    "RESTRICTIVE",
+    [
+      "app_import_adapter",
+      "authenticated"
+    ],
+    "ALL",
+    "(deleted_at IS NULL)",
+    "(deleted_at IS NULL)"
   ],
   [
     "public",
@@ -1510,6 +1584,19 @@
     "SELECT",
     "((plan_id IS NULL) OR (EXISTS ( SELECT 1\n   FROM trips t\n  WHERE ((t.id = trip_itinerary.trip_id) AND (t.active_plan_id = trip_itinerary.plan_id)))))",
     null
+  ],
+  [
+    "public",
+    "trip_itinerary",
+    "recycle_visible",
+    "RESTRICTIVE",
+    [
+      "app_import_adapter",
+      "authenticated"
+    ],
+    "ALL",
+    "(deleted_at IS NULL)",
+    "(deleted_at IS NULL)"
   ],
   [
     "public",
@@ -2101,6 +2188,19 @@
   ],
   [
     "public",
+    "trip_memos",
+    "recycle_visible",
+    "RESTRICTIVE",
+    [
+      "app_import_adapter",
+      "authenticated"
+    ],
+    "ALL",
+    "(deleted_at IS NULL)",
+    "(deleted_at IS NULL)"
+  ],
+  [
+    "public",
     "trip_participants",
     "phase1_read",
     "PERMISSIVE",
@@ -2518,6 +2618,19 @@
     "SELECT",
     "travel_wallet_read(wallet_item_id)",
     null
+  ],
+  [
+    "public",
+    "wallet_items",
+    "recycle_visible",
+    "RESTRICTIVE",
+    [
+      "app_import_adapter",
+      "authenticated"
+    ],
+    "ALL",
+    "(deleted_at IS NULL)",
+    "(deleted_at IS NULL)"
   ],
   [
     "public",

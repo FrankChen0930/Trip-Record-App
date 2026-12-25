@@ -1,3 +1,4 @@
+import { RECYCLE_BIN } from '@/lib/featureFlags';
 import { captureSessionOperation } from '@/features/auth/sessionBoundary';
 import { requireMutationRows } from '@/lib/mutationResult';
 import { useQueryClient } from '@tanstack/react-query';
@@ -6,7 +7,7 @@ import { itineraryApi, type ItineraryPayload, type TicketStatusInput } from '../
 
 function useInvalidateItinerary(tripId: string | undefined) {
   const queryClient = useQueryClient();
-  return () => queryClient.invalidateQueries({ queryKey: ['itinerary', tripId] });
+  return () => RECYCLE_BIN ? queryClient.invalidateQueries() : queryClient.invalidateQueries({ queryKey: ['itinerary', tripId] });
 }
 
 export function useSaveItinerary(tripId: string | undefined) {

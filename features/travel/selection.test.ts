@@ -47,3 +47,11 @@ test('next itinerary respects local date, Day 0, timed ordering and untimed fall
  assert.equal(nextItinerary(items,'2027-01-17','Asia/Taipei',now),undefined);
  assert.equal(nextItinerary(items,'2027-01-17','Asia/Seoul',new Date('2027-01-15T17:00:00Z'))?.start_time,null);
 });
+
+test('B06 shared Day 0 selects the same local date, including untimed activities',()=>{
+ const now=new Date('2027-01-15T15:30:00Z');
+ const items=[{id:'undated',day:0,start_time:null},{id:'fixed',day:0,start_time:'10:00'},{id:'next-day',day:1,start_time:'08:00'}];
+ assert.equal(nextItinerary(items,'2027-01-16','Asia/Seoul',now,true)?.id,'fixed');
+ assert.equal(nextItinerary([items[0]],'2027-01-16','Asia/Seoul',now,true)?.start_time,null);
+ assert.equal(nextItinerary(items,'2027-01-16','Asia/Seoul',now,false)?.id,'next-day');
+});

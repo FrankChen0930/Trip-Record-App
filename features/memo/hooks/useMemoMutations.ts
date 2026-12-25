@@ -1,3 +1,4 @@
+import { RECYCLE_BIN } from '@/lib/featureFlags';
 import { captureSessionOperation } from '@/features/auth/sessionBoundary';
 import { setMemoDraft } from '../draft';
 import { useEffect, useRef } from 'react';
@@ -121,6 +122,6 @@ export function useDeleteMemo(tripId: string | undefined) {
       }
       toast('刪除備忘錄失敗，請稍後再試', 'error');
     },
-    onSettled: () => queryClient.invalidateQueries({ queryKey: memosKey(tripId) }),
+    onSettled: () => RECYCLE_BIN ? queryClient.invalidateQueries() : queryClient.invalidateQueries({ queryKey: memosKey(tripId) }),
   });
 }

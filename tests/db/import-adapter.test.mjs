@@ -51,7 +51,7 @@ test('candidate source RLS, direct delete guard, edited rows protected, repeated
  i.sources=[{platform:'official',visibility:'personal',field:'address',obtained_on:'2026-12-26',url:'https://example.test/private'}];
  const a=await prepare('candidate',[i]);receipt=await apply(a);
  assert.equal((await q('select * from import_sources where batch_id=$1',[receipt.batchId])).length,1);
- await assert.rejects(q('delete from trip_bucket_list where id=$1',[receipt.createdIds[0]]),/CANDIDATE_DELETE_FORBIDDEN/);
+ await assert.rejects(q('delete from trip_bucket_list where id=$1',[receipt.createdIds[0]]),/permission denied/);
  });
  await as(2,async()=>assert.deepEqual(await q('select * from import_sources where batch_id=$1',[receipt.batchId]),[]));
  await as(1,async()=>{
@@ -146,6 +146,18 @@ test('undo protects voted/listed/privately noted/placed candidates and edited dr
  await rpc('app_pretrip_write',[trip,'place',JSON.stringify({candidateId:ids[3],day:1}),(await q('select version from trips where id=$1',[trip]))[0].version]);
  const undo=await rpc('app_import_undo',[trip,r.batchId]);assert.equal(undo.undoableIds.length,0);assert.equal(undo.protectedRows.length,4);
  assert.deepEqual(undo.protectedRows.flatMap(x=>x.reasons).sort(),['listed','placed','private_notes_by_others','voted'].sort());
+ });
+});
+test('undo removes a candidate whose only placement is in the recycle bin; that activity stays restorable',async()=>{
+ await as(1,async()=>{
+ const version=async()=>(await q('select version from trips where id=$1',[trip]))[0].version;
+ const a=await prepare('deleted-placement',[item('gone','candidate',{name_zh:'合成已移除安排'})]);const r=await apply(a);
+ const placed=(await rpc('app_pretrip_write',[trip,'place',JSON.stringify({candidateId:r.createdIds[0],day:1}),await version()])).id;
+ await rpc('app_recycle_write',['itinerary',placed,'delete',await version()]);
+ assert.deepEqual((await rpc('app_import_undo',[trip,r.batchId])).undoableIds,r.createdIds);
+ await rpc('app_recycle_write',['itinerary',placed,'restore',await version()]);
+ const row=(await q('select location,candidate_id from trip_itinerary where id=$1',[placed]))[0];assert.deepEqual(row,{location:'合成已移除安排',candidate_id:null});
+ await rpc('app_recycle_write',['itinerary',placed,'delete',await version()]);
  });
 });
 test('kill switch/global disable/maintenance/legacy/archived/inactive deny even replay/history/undo',async()=>{

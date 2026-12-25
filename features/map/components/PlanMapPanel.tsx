@@ -10,6 +10,7 @@ import { usePlaceSearch, type PlaceSearchRequest } from '@/features/suggestions/
 import { useNearby, type NearbyRequest } from '@/features/suggestions/hooks/useNearby';
 import { useAddBucketPlace, useUpdateBucketPlace } from '@/features/plan/hooks/usePlanMutations';
 import PlaceCard from '@/features/suggestions/components/PlaceCard';
+import type { Destination } from '@/features/destinations/api';
 import type { MapPoint } from './TripMap';
 
 const TripMap = dynamic(() => import('./TripMap'), {
@@ -30,6 +31,7 @@ const NEARBY_KINDS: { key: NearbyKind; label: string }[] = [
 ];
 
 interface PlanMapPanelProps {
+  destination?: Destination;
   tripId: string;
   itinerary: ItineraryItem[];
   bucketList: BucketItem[];
@@ -37,14 +39,14 @@ interface PlanMapPanelProps {
   onClearLocate: () => void;
 }
 
-export default function PlanMapPanel({ tripId, itinerary, bucketList, locateTarget, onClearLocate }: PlanMapPanelProps) {
+export default function PlanMapPanel({ destination, tripId, itinerary, bucketList, locateTarget, onClearLocate }: PlanMapPanelProps) {
   const { toast } = useToast();
   const [searchText, setSearchText] = useState(locateTarget?.title ?? '');
-  const [searchReq, setSearchReq] = useState<PlaceSearchRequest | null>(() => locateTarget ? { query: locateTarget.title } : null);
+  const [searchReq, setSearchReq] = useState<PlaceSearchRequest | null>(() => locateTarget ? { query: locateTarget.title, ...(destination ? {lat:destination.lat,lng:destination.lng,language:destination.language} : {}) } : null);
   const [nearbyReq, setNearbyReq] = useState<NearbyRequest | null>(null);
   const [kind, setKind] = useState<NearbyKind>('attraction');
-  const [focus, setFocus] = useState<{ lat: number; lng: number } | null>(null);
-  const [mapCenter, setMapCenter] = useState<{ lat: number; lng: number } | null>(null);
+  const [focus, setFocus] = useState<{ lat: number; lng: number } | null>(destination ? {lat:destination.lat,lng:destination.lng} : null);
+  const [mapCenter, setMapCenter] = useState<{ lat: number; lng: number } | null>(destination ? {lat:destination.lat,lng:destination.lng} : null);
   const [previousTarget, setPreviousTarget] = useState(locateTarget);
   // Adjust only on a target transition, before children render. This preserves
   // the one-shot search and its current map-center bias without an effect reset.
@@ -53,7 +55,7 @@ export default function PlanMapPanel({ tripId, itinerary, bucketList, locateTarg
     if (locateTarget) {
       setSearchText(locateTarget.title);
       setNearbyReq(null);
-      setSearchReq({ query: locateTarget.title, ...(mapCenter ?? {}) });
+      setSearchReq({ query: locateTarget.title, ...(mapCenter ?? {}), language:destination?.language });
     }
   }
 
@@ -149,7 +151,7 @@ export default function PlanMapPanel({ tripId, itinerary, bucketList, locateTarg
     const q = searchText.trim();
     if (!q) return;
     setNearbyReq(null);
-    setSearchReq({ query: q, ...(mapCenter ?? {}) });
+    setSearchReq({ query: q, ...(mapCenter ?? {}), language:destination?.language });
   };
 
   const explore = (k: NearbyKind) => {
@@ -158,7 +160,7 @@ export default function PlanMapPanel({ tripId, itinerary, bucketList, locateTarg
     const c = mapCenter ?? (fallback ? { lat: fallback.lat, lng: fallback.lng } : null);
     if (!c) { toast('請先移動地圖到想探索的區域', 'warning'); return; }
     setSearchReq(null);
-    setNearbyReq({ lat: c.lat, lng: c.lng, kind: k });
+    setNearbyReq({ lat: c.lat, lng: c.lng, kind: k, language:destination?.language });
   };
 
   const clearResults = () => {
@@ -174,7 +176,7 @@ export default function PlanMapPanel({ tripId, itinerary, bucketList, locateTarg
 
   return (
     // isolate：把 Leaflet 內部的高 z-index 關在本容器的 stacking context 裡，避免蓋過側欄/Modal
-    <div className="relative isolate w-full h-full">
+    <div className="relative isolate w-full h-full" data-destination-map={destination?`${destination.lat},${destination.lng}`:undefined}>
       <TripMap minHeight={0} gestureHandling="greedy"
         points={allPoints}
         fitKey={fitKey}

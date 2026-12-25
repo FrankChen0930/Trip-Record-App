@@ -1,4 +1,7 @@
 'use client';
+import DestinationPanel from '@/features/destinations/DestinationPanel';
+import { DESTINATIONS } from '@/lib/featureFlags';
+import { useDestinations } from '@/features/destinations/hooks';
 import {useRecordState} from '@/features/records/hooks';
 
 import { confirmInSession, isSessionChangedError } from '@/features/auth/sessionBoundary';
@@ -42,6 +45,7 @@ export default function TripExpensePage() {
   const reducedMotion = useSyncExternalStore(subscribeMotion, reducedMotionSnapshot, () => true);
   const params = useParams();
   const tripId = Array.isArray(params.id) ? params.id[0] : params.id;
+  const destinations = useDestinations(tripId);
 
   // 伺服器資料改由 feature hooks 提供（useExpenses 內含 Realtime 訂閱）
   const { data: tripInfo } = useTrip(tripId);
@@ -179,7 +183,7 @@ export default function TripExpensePage() {
         expensePayload(payload, true);
       }
       await saveExpense.mutateAsync({ id: editingId, payload });
-      if (MULTI_CURRENCY) localStorage.setItem(`trip-currency:${tripId}`, currency);
+      if (MULTI_CURRENCY && !DESTINATIONS) localStorage.setItem(`trip-currency:${tripId}`, currency);
       toast(editingId ? '支出已更新' : '支出已記錄', 'success');
       setItem(''); setAmount(''); setFormOpen(false); setEditingId(null); setSplitDetails({});
     } catch (error) {
@@ -281,6 +285,7 @@ export default function TripExpensePage() {
 
           <div className="mx-auto max-w-[1440px] xl:grid xl:grid-cols-[minmax(0,1fr)_minmax(400px,0.8fr)] xl:items-start xl:gap-8">
           <div className="min-w-0 xl:col-start-2 xl:row-start-1">
+      {DESTINATIONS && tripId && <DestinationPanel trip={tripId} start={tripInfo?.start_date} end={tripInfo?.end_date} writable={canEditCurrency} />}
             {MULTI_CURRENCY ? <CurrencyPanel tripId={tripId!} expenses={expenses} members={members} baseCurrency={baseCurrency} myId={myId} canEdit={canEditCurrency} settings={currencySettings} onSettle={handleSettleDebt} /> : <>
             {/* 總額統計卡片 */}
             <div className="bg-gradient-to-br from-[var(--color-primary)] to-[var(--color-primary-strong)] p-6 rounded-xl shadow-lg mb-6 text-on-primary">
@@ -463,7 +468,7 @@ export default function TripExpensePage() {
                       <button disabled={expenseLocked} onClick={() => handleCopyClick(exp)} className="p-1.5 lg:p-2.5 bg-[var(--color-bg-page)] rounded-lg text-[var(--color-ink-muted)] hover:text-[var(--color-primary-strong)] hover:bg-[var(--color-primary-soft)] transition-all" title="複製">
                         <Copy className="w-4 h-4" />
                       </button>
-                      {(!membershipEnabled||exp.created_by===myId)&&<button disabled={expenseLocked} onClick={() => handleDelete(exp.id)} className="p-1.5 lg:p-2.5 bg-[var(--color-bg-page)] rounded-lg text-[var(--color-ink-muted)] hover:text-red-500 hover:bg-red-50 transition-all" title="刪除">
+                      {(!membershipEnabled||exp.created_by===myId)&&<button disabled={expenseLocked} aria-label={`刪除支出 ${exp.item_name}`} onClick={() => handleDelete(exp.id)} className="p-1.5 lg:p-2.5 bg-[var(--color-bg-page)] rounded-lg text-[var(--color-ink-muted)] hover:text-red-500 hover:bg-red-50 transition-all" title="刪除">
                         <Trash2 className="w-4 h-4" />
                       </button>}
                     </div>
@@ -484,7 +489,7 @@ export default function TripExpensePage() {
           setEditingId(null); setItem(''); setAmount(''); setSplitDetails({});
           setSplitType('equal');
           if (MULTI_CURRENCY) {
-            const last = localStorage.getItem(`trip-currency:${tripId}`);
+            const last = DESTINATIONS ? destinations.segment?.currency : localStorage.getItem(`trip-currency:${tripId}`);
             setCurrency(last && Object.hasOwn(currencyExponents, last) ? last as Currency : currencyCode(baseCurrency));
             setKind('actual'); setCategory('other'); setCustomLabel('');
           }
@@ -512,7 +517,7 @@ export default function TripExpensePage() {
               <input type="number" min={MULTI_CURRENCY ? "0" : undefined} step={MULTI_CURRENCY ? amountStep(currency) : undefined} placeholder="0" value={amount} onChange={e => setAmount(e.target.value)} className="w-full border-none p-4 rounded-xl bg-[var(--color-bg-page)] mt-1 outline-none font-mono text-lg lg:text-xl focus:ring-2 focus:ring-[var(--color-primary)] transition-all" />
             </div>
             {MULTI_CURRENCY && <div className="space-y-3">
-              <label>幣別<select aria-label="支出幣別" className="w-full p-4 rounded-xl bg-[var(--color-bg-page)]" value={currency} onChange={e => setCurrency(e.target.value as Currency)}>{[...new Set([baseCurrency, currency, 'KRW', 'TWD', ...(currencySettings.rates.data ?? []).map(r => r.currency)])].map(c => <option key={c}>{c}</option>)}</select></label>
+              <label>幣別<select aria-label="支出幣別" className="w-full p-4 rounded-xl bg-[var(--color-bg-page)]" value={currency} onChange={e => setCurrency(e.target.value as Currency)}>{[...new Set([baseCurrency, currency, ...Object.keys(currencyExponents), 'KRW', 'TWD', ...(currencySettings.rates.data ?? []).map(r => r.currency)])].map(c => <option key={c}>{c}</option>)}</select></label>
               <label>費用類型<select aria-label="費用類型" className="w-full p-4 rounded-xl bg-[var(--color-bg-page)]" value={kind} onChange={e => setKind(e.target.value as typeof kind)}>{Object.entries(kindLabels).map(([k, label]) => <option key={k} value={k}>{label}</option>)}</select></label>
               <label>分類<select aria-label="支出分類" className="w-full p-4 rounded-xl bg-[var(--color-bg-page)]" value={category} onChange={e => setCategory(e.target.value as BudgetCategory)}>{Object.entries(categoryLabels).map(([k, label]) => <option key={k} value={k}>{label}</option>)}</select></label>
               {category === 'custom' && <label>自訂分類名稱<input className="w-full p-4 rounded-xl bg-[var(--color-bg-page)]" value={customLabel} onChange={e => setCustomLabel(e.target.value)} required /></label>}

@@ -1,3 +1,4 @@
+import { RECYCLE_BIN } from '@/lib/featureFlags';
 import {useRef} from 'react';
 import { captureSessionOperation } from '@/features/auth/sessionBoundary';
 import { requireMutationRows } from '@/lib/mutationResult';
@@ -7,7 +8,7 @@ import { expensesApi, type ExpenseInput } from '../api';
 
 function useInvalidateExpenses(tripId: string | undefined) {
   const queryClient = useQueryClient();
-  return () => queryClient.invalidateQueries({ queryKey: ['expenses', tripId] });
+  return () => RECYCLE_BIN ? queryClient.invalidateQueries() : queryClient.invalidateQueries({ queryKey: ['expenses', tripId] });
 }
 
 // 新增或編輯支出（有 id 走 update，無 id 走 insert）

@@ -32,7 +32,7 @@ test('target, production environment, missing denylist, invalid refs fail closed
 test('strict flags reject unknown/duplicate/missing values', () => {
   for (const value of [['--target'], [...args, '--target', 'staging'], [...args, '--confirm', 'yes'], [...args, '--dry-run', '--dry-run']]) assert.throws(() => parseArgs(value), /CLI_ARGUMENTS/);
 });
-test('manifest plan verifies digests, enforces phase dependency order including Phase 3', async () => {
+test('manifest plan verifies digests, enforces phase dependency order including appended Phase 4', async () => {
   const a = await plan({ layer: 'legacy_baseline', 'dry-run': true });
   const b = await plan({ layer: 'hotfix_baseline', from: 'legacy_baseline' });
   assert.equal(a.length, 4);
@@ -52,6 +52,12 @@ test('manifest plan verifies digests, enforces phase dependency order including 
   assert.equal(c[11].path, 'supabase/phase2/20261226000600_records_archive.sql');
   assert.equal(c[12].path, 'supabase/phase3/20261226000400_import_batches.sql');
   assert.equal(c[13].path, 'supabase/phase3/20261226000500_import_adapter.sql');
+  assert.equal(c[14].path, 'supabase/phase4/20261226000010_shared_memos.sql');
+  assert.equal(c[15].path, 'supabase/phase4/20261226000100_recycle_bin.sql');
+  assert.equal(c[16].path, 'supabase/phase4/20261226000200_destinations.sql');
+  assert.equal(c[17].path, 'supabase/phase4/20261226000300_preferences.sql');
+  assert.equal(c[18].path, 'supabase/phase4/20261226000400_detailed_transport.sql');
+  assert.equal(c[19].path, 'supabase/phase4/20261226000500_lodging_allocation.sql');
   const upgrade = await loadLayer('upgrade');
   const rollback = upgrade.rollback.filter((entry: { path: string }) => !entry.path.startsWith('supabase/phase4/'));
   assert.deepEqual(upgrade.rollback.slice(0, phase4.length).map((entry: { path: string }) => entry.path), [...phase4].reverse().map(path => path.replace('.sql', '.rollback.sql')));

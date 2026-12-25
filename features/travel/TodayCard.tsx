@@ -1,4 +1,6 @@
 'use client';
+import {DESTINATIONS} from '@/lib/featureFlags';
+import {useDestinations} from '@/features/destinations/hooks';
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { Card } from '@/components/ui/Card';
@@ -13,6 +15,7 @@ import { TravelDetails } from './TravelDetails';
 import './travel.css';
 export const categoryIcons={flight:'✈️',lodging:'🏨',transport:'🚆',ticket:'🎟️',experience:'✨',restaurant:'🍴',rental:'🚗',internet:'📶',insurance:'🛡️',other:'📎'};
 export function TodayCard({trip,items,home=false}:{trip:Trip;items:ItineraryItem[];home?:boolean}) {
+ const destination=useDestinations(trip.id);
  const query=useTravel(trip.id),{myId}=useCurrentMember();
  const [opened,setOpened]=useState<Wallet|null>(null);
  const [now,setNow]=useState(()=>new Date());
@@ -31,10 +34,11 @@ export function TodayCard({trip,items,home=false}:{trip:Trip;items:ItineraryItem
  const tickets=data?todayWallet(data.wallet,data.holders,myId??'',now):[];
  if(!ongoing && (!home||!tickets.length)) return home?null:<Link className="block p-4 underline" href={`/trip/${trip.id}/wallet`}>旅行票夾</Link>;
  const stays=data?tonightStays(data.stays,now).filter(s=>data.guests.some(g=>g.stay_id===s.id&&g.member_id===myId)):[];
- const zone=(home?tickets[0]?.tz:null)??stays[0]?.tz??sortedFlights.filter(f=>instant(f.arr_local,f.arr_tz)<=now.getTime()).at(-1)?.arr_tz??startZone;
+ const localSegment=DESTINATIONS?destination.query.data?.segments.findLast(s=>{const date=localDate(now,s.timezone);return s.start_date<=date&&date<=s.end_date;}):undefined;
+ const zone=localSegment?.timezone??(home?tickets[0]?.tz:null)??stays[0]?.tz??sortedFlights.filter(f=>instant(f.arr_local,f.arr_tz)<=now.getTime()).at(-1)?.arr_tz??startZone;
  const date=localDate(now,zone);
  const segments=[...(data?.flights??[]).filter(f=>data?.passengers.some(p=>p.segment_id===f.id&&p.member_id===myId)).map(f=>({id:f.id,label:`${f.flight_no??'航班'} ${f.dep_airport??''} → ${f.arr_airport??''}`,dep:f.dep_local,arr:f.arr_local,depTz:f.dep_tz,arrTz:f.arr_tz})),...(data?.transports??[]).filter(t=>t.dep_local&&t.dep_tz).map(t=>({id:t.id,label:`${t.from_station??''} → ${t.to_station??''}`,dep:t.dep_local!,arr:t.arr_local,depTz:t.dep_tz!,arrTz:t.arr_tz}))].filter(s=>instant(s.dep,s.depTz)>=now.getTime()).sort((a,b)=>instant(a.dep,a.depTz)-instant(b.dep,b.depTz));
- const next=nextItinerary(items,trip.start_date,zone,now);
+ const next=nextItinerary(items,trip.start_date,zone,now,DESTINATIONS&&(destination.query.data?.day_zero??false));
  return <Card data-testid="travel-today" className="m-4 space-y-3" style={{maxWidth:760,marginInline:'auto'}}>
    <div className="flex justify-between items-center"><h2 className="text-xl font-bold">{home?`${trip.name} · 今天`:'今天'}</h2><Link className="underline" href={`/trip/${trip.id}/wallet`}>旅行票夾 →</Link></div>
    <p className="text-sm">{date} · {zone}</p>

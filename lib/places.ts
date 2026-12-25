@@ -91,7 +91,7 @@ export async function placesFetch(
       'X-Goog-Api-Key': apiKey,
       'X-Goog-FieldMask': FIELD_MASK,
     },
-    body: JSON.stringify({ languageCode: 'zh-TW', regionCode: 'TW', ...body }),
+    body: JSON.stringify({ languageCode: 'zh-TW', ...(body.languageCode ? {} : {regionCode: 'TW'}), ...body }),
   });
 
   if (!res.ok) {

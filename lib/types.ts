@@ -90,6 +90,7 @@ export interface BucketItem {
   title: string;
   intent?: string;
   price?: number;
+  price_currency?: import('./domain/money').Currency | null;
   link?: string;
   note?: string;
   lat?: number | null;       // P5a: 地圖座標

@@ -72,6 +72,7 @@ test('travel public and private queries use shared refresh policy with identity 
     runInNewContext(code, { exports, require: (name: string) => {
       if (name === '@tanstack/react-query') return { useQuery: (options: typeof queries[number]) => queries.push(options) };
       if (name === '@/features/members/hooks/useCurrentMember') return { useCurrentMember: () => ({ myId }) };
+      if (name === '@/lib/featureFlags') return { RECYCLE_BIN: false };
       if (name === '@/lib/realtimeConfig') return { travelRefreshOptions };
       if (name === './api') return { travelEnabled };
       if (name === '@/features/auth/useSessionMutation' || name === '@/features/auth/sessionBoundary') return {};

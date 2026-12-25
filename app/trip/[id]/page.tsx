@@ -1,4 +1,6 @@
 'use client';
+import { DESTINATIONS } from '@/lib/featureFlags';
+import { useDestinations } from '@/features/destinations/hooks';
 import {useRecordState} from '@/features/records/hooks';
 import DailyRecord from '@/features/records/DailyRecord';
 import {membershipEnabled} from '@/features/management/hooks';
@@ -40,6 +42,7 @@ import PlaceLocateField, { type PlaceCoord } from '@/features/suggestions/compon
 export default function TripMasterPage() {
   const params = useParams();
   const tripId = Array.isArray(params.id) ? params.id[0] : params.id;
+  const destinations = useDestinations(tripId);
   const {expenseLocked}=useRecordState(tripId);
 
   // 伺服器資料改由 feature hooks 提供（useItinerary 內含 Realtime 訂閱）
@@ -63,17 +66,18 @@ export default function TripMasterPage() {
   const { data: groups = [] } = useGroups();
   const [isImportOpen, setImportOpen] = useState(false);
   const [activeDay, setActiveDay] = useState(1);
-  const [showDayZero, setShowDayZero] = useState(false);
+  const [legacyDayZero, setShowDayZero] = useState(false);
+  const showDayZero = DESTINATIONS ? (destinations.query.data?.day_zero ?? false) : legacyDayZero;
   const itemRefs = useRef<{ [key: string]: HTMLDivElement | null }>({});
   const { toast } = useToast();
   const { confirm } = useConfirm();
 
   // 表單狀態
   const [day, setDay] = useState(1);
-  const [startTime, setStartTime] = useState('08:00');
+  const [startTime, setStartTime] = useState(DESTINATIONS ? '' : '08:00');
   const [endTime, setEndTime] = useState('');
   const [location, setLocation] = useState('');
-  const [transport, setTransport] = useState('機車');
+  const [transport, setTransport] = useState('交通未定');
   const [itemType, setItemType] = useState('activity');
   const [note, setNote] = useState('');
   const [mapUrl, setMapUrl] = useState('');
@@ -87,14 +91,14 @@ export default function TripMasterPage() {
   useEffect(() => {
     const frame = requestAnimationFrame(() => {
       let saved = false;
-      try { saved = localStorage.getItem(`trip_${tripId}_dayZero`) === 'true'; } catch { /* 儲存受限時保留預設日期。 */ }
+      try { saved = DESTINATIONS ? (destinations.query.data?.day_zero ?? false) : localStorage.getItem(`trip_${tripId}_dayZero`) === 'true'; } catch { /* 儲存受限時保留預設日期。 */ }
       setShowDayZero(saved);
       setActiveDay(saved ? 0 : 1);
       setDay(saved ? 0 : 1);
       autoScrolled.current = null;
     });
     return () => cancelAnimationFrame(frame);
-  }, [tripId]);
+  }, [tripId, destinations.query.data?.day_zero]);
 
   const memberNicknames = useMemo(() => members.map(m => m.nickname), [members]);
 
@@ -142,7 +146,7 @@ export default function TripMasterPage() {
     }
 
     const payload = {
-      day, start_time: startTime, end_time: endTime || null,
+      day, start_time: startTime || null, end_time: endTime || null,
       location, transport_type: transport, item_type: itemType,
       note, trip_id: tripId, map_url: finalMapUrl,
       lat: coord?.lat ?? null, lng: coord?.lng ?? null, place_id: coord?.placeId ?? null,
@@ -161,14 +165,14 @@ export default function TripMasterPage() {
 
   const resetForm = () => {
     setEditingId(null); setLocation(''); setNote(''); setMapUrl(''); setSpotUrls({});
-    setStartTime('08:00'); setEndTime('');
-    setTransport(tripInfo?.default_transport ?? '機車'); // p10：預設帶旅程主要交通工具
+    setStartTime(DESTINATIONS ? '' : '08:00'); setEndTime('');
+    setTransport(tripInfo?.default_transport ?? '交通未定'); // p10：預設帶旅程主要交通工具
     setItemType('activity');
     setCoord(null);
   };
 
   const handleEdit = (item: ItineraryItem) => {
-    setEditingId(item.id); setDay(item.day); setStartTime(item.start_time || '08:00');
+    setEditingId(item.id); setDay(item.day); setStartTime(item.start_time || '');
     setEndTime(item.end_time || ''); setLocation(item.location);
     setTransport(item.transport_type); setItemType(item.item_type || 'activity');
     setNote(item.note || '');
@@ -213,7 +217,7 @@ export default function TripMasterPage() {
         <section className="trip-detail-tiles detail-main">
           {membershipEnabled && tripId && <DailyRecord tripId={tripId} day={activeDay} date={tripInfo?.start_date?new Date(Date.parse(tripInfo.start_date+'T00:00:00Z')+(activeDay-(showDayZero?0:1))*86400000).toISOString().slice(0,10):''} items={currentItems.filter(i=>i.item_type==='activity')}/>}
           <DaySummary day={activeDay} date={dayDate(tripInfo?.start_date, activeDay, showDayZero)} items={currentItems} legs={travelLegs} stay={todayStay} />
-          {travelEnabled && tripId && <FixedTimeline tripId={tripId} date={tripInfo?.start_date?new Date(Date.parse(tripInfo.start_date+'T00:00:00Z')+(activeDay-1)*86400000).toISOString().slice(0,10):''} items={currentItems}/>}
+          {travelEnabled && tripId && <FixedTimeline tripId={tripId} date={tripInfo?.start_date?new Date(Date.parse(tripInfo.start_date+'T00:00:00Z')+(activeDay-(showDayZero?0:1))*86400000).toISOString().slice(0,10):''} items={currentItems}/>}
           {loading ? <ItinerarySkeleton /> : <DayTimeline readOnly={expenseLocked} key={activeDay} items={currentItems} legs={travelLegs} highlightedId={highlightedId} onHighlight={setHighlightedId} onEdit={handleEdit} onDelete={handleDelete} onTicket={updateMemberTicket} members={memberNicknames} itemRefs={itemRefs} />}
           {!loading && todayStay && <div className="detail-mobile-stay"><StayCard stay={todayStay} /></div>}
         </section>
@@ -240,7 +244,7 @@ export default function TripMasterPage() {
 
           <div className="space-y-4">
             <div className="grid grid-cols-2 gap-4">
-              <input type="time" value={startTime} onChange={e => setStartTime(e.target.value)} className="bg-[var(--color-bg-page)] p-4 rounded-xl outline-none font-bold text-sm" />
+              <input aria-label="行程開始時間（可留空）" type="time" value={startTime} onChange={e => setStartTime(e.target.value)} className="bg-[var(--color-bg-page)] p-4 rounded-xl outline-none font-bold text-sm" />
               <input type="time" value={endTime} onChange={e => setEndTime(e.target.value)} className="bg-[var(--color-bg-page)] p-4 rounded-xl outline-none font-bold text-sm" />
             </div>
             <input value={location} onChange={e => setLocation(e.target.value)} className="w-full bg-[var(--color-bg-page)] p-4 rounded-xl outline-none font-bold focus:ring-2 focus:ring-[var(--color-primary)] transition-all" placeholder="地點 (例: 騎車90分鐘 / 台中隨興)" />
@@ -274,11 +278,11 @@ export default function TripMasterPage() {
               )}
             </div>
 
-            <select value={transport} onChange={e => setTransport(e.target.value)} className="w-full bg-[var(--color-bg-page)] p-4 rounded-xl outline-none font-bold appearance-none">
+            <select aria-label="交通方式" value={transport} onChange={e => setTransport(e.target.value)} className="w-full bg-[var(--color-bg-page)] p-4 rounded-xl outline-none font-bold appearance-none">
               {itemType === 'ticket' ? (
                 <><option>高鐵</option><option>火車</option><option>其他</option></>
               ) : (
-                <><option>機車</option><option>汽車</option><option>火車</option><option>高鐵</option><option>步行</option></>
+                <><option>交通未定</option><option>機車</option><option>汽車</option><option>火車</option><option>高鐵</option><option>步行</option></>
               )}
             </select>
             <textarea value={note} onChange={e => setNote(e.target.value)} className="w-full bg-[var(--color-bg-page)] p-4 rounded-xl h-24 outline-none resize-none font-medium focus:ring-2 focus:ring-[var(--color-primary)] transition-all" placeholder="備註..." />

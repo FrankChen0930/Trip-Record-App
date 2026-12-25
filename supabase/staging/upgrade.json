@@ -1,7 +1,7 @@
 {
   "warning": "STAGING-ONLY, reproduces insecure legacy ACL; apply only to an isolated staging project with synthetic data; never to production",
   "layer": "upgrade",
-  "sourceHead": "5a7874caeaf26ee0dbfea997b30b40f89d774ccd",
+  "sourceHead": "e6e436ecf64c93cc66aadd1a1fba59550361b9dd",
   "sourceDirty": true,
   "generated": true,
   "blocked": [],
@@ -125,9 +125,59 @@
       "path": "supabase/phase4/20261226000010_shared_memos.sql",
       "sha256": "2d050044ca3775c86f9795a02fc5c3704698d33691905347b3a026823f7ebebc",
       "transaction": false
+    },
+    {
+      "path": "supabase/phase4/20261226000100_recycle_bin.sql",
+      "sha256": "b80d32ceac9d425a5820dbcb5e1af03d3afe33d793101a31d24f43953b6fc64b",
+      "transaction": false
+    },
+    {
+      "path": "supabase/phase4/20261226000200_destinations.sql",
+      "sha256": "16e061b7719da6d51f156211cfa262f280c2e9619ea1c65208b9b293efe2ad27",
+      "transaction": false
+    },
+    {
+      "path": "supabase/phase4/20261226000300_preferences.sql",
+      "sha256": "dfd72f54af0b83951b09a49ef36242b7e829f0c3528a2f8980cab49e36594b1e",
+      "transaction": false
+    },
+    {
+      "path": "supabase/phase4/20261226000400_detailed_transport.sql",
+      "sha256": "8d476b462ecfb461280afd63f787ac942e78976816c0a1187e3f6c79684a53f1",
+      "transaction": false
+    },
+    {
+      "path": "supabase/phase4/20261226000500_lodging_allocation.sql",
+      "sha256": "7dee7c1ba4a05919472a7390208e9aae36877497e429f2caef53119611f14c57",
+      "transaction": false
     }
   ],
   "rollback": [
+    {
+      "path": "supabase/phase4/20261226000500_lodging_allocation.rollback.sql",
+      "sha256": "2042da479f0a2fb29ab8c1fecf996708d51adbe80b0639bbba80cb46677e8517",
+      "transaction": false
+    },
+    {
+      "path": "supabase/phase4/20261226000400_detailed_transport.rollback.sql",
+      "sha256": "59b940ed2721be42a61c89bc76b32e14e3cd85aa30a2acc700b971df5a5a60e1",
+      "transaction": false
+    },
+    {
+      "path": "supabase/phase4/20261226000300_preferences.rollback.sql",
+      "sha256": "ab06fa35dbccd53a53a1cdc4bf27eb51d5ba256b5278f82774b8d978e8ebbc7c",
+      "transaction": false
+    },
+    {
+      "path": "supabase/phase4/20261226000200_destinations.rollback.sql",
+      "sha256": "81911bbee54b2114a55af4cb4246224608650c86783c44358f354c52e62339f6",
+      "transaction": false
+    },
+    {
+      "path": "supabase/phase4/20261226000100_recycle_bin.rollback.sql",
+      "sha256": "b48b17587a1904bf8d9030444b627bfa99b910d7224bc21c9030583a84f214ee",
+      "transaction": false
+    },
     {
       "path": "supabase/phase4/20261226000010_shared_memos.rollback.sql",
       "sha256": "5dffb5ac3a93d2ffca41ca1fe991e391a6faf41f48c623287d6c75c10103d26b",

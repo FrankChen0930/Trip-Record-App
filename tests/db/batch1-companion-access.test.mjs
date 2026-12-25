@@ -50,7 +50,7 @@ for(const [actor,role] of [[201,'organizer'],[202,'participant'],[203,'participa
   const own=await rows("insert into trip_expenses(trip_id,item_name,amount,payer,participants,currency,amount_minor) values($1,'合成午餐',100,'歷史顯示快照',array['合成未綁定分帳者'],'KRW',100) returning id,created_by",[id(340)]);
   assert.equal(own[0].created_by,id(actor+100));
   assert.equal((await rows("update trip_expenses set item_name='合成修正' where id=$1 returning id",[own[0].id])).length,1);
-  assert.equal((await rows('delete from trip_expenses where id=$1 returning id',[own[0].id])).length,1);
+  assert.equal((await rows("select app_recycle_write('expense',$1,'delete',$2) r",[own[0].id,(await rows('select version from trips where id=$1',[id(340)]))[0].version]))[0].r.id,own[0].id);
   assert.equal((await rows('select total_price_minor,currency,free_cancel_until from lodging_stays')).length,1);
   assert.equal((await rows('select * from transport_segments')).length,1);
  });
@@ -98,7 +98,7 @@ test('denials: cannot forge expense author, modify others (including organizer),
  const expense=await as(203,()=>rows("insert into trip_expenses(trip_id,item_name,amount,payer,participants) values($1,'合成作者測試',0,'合成',array['合成']) returning id",[id(340)]));
  for(const n of [201,202,204]) await as(n,async()=>{
   assert.deepEqual(await rows("update trip_expenses set amount=1 where id=$1 returning id",[expense[0].id]),[]);
-  assert.deepEqual(await rows('delete from trip_expenses where id=$1 returning id',[expense[0].id]),[]);
+  await assert.rejects(rows('delete from trip_expenses where id=$1 returning id',[expense[0].id]),e=>e.code==='42501');
  });
  await as(203,async()=>{
   await assert.rejects(rows("insert into trip_expenses(trip_id,item_name,amount,payer,participants,created_by) values($1,'偽造',0,'合成',array['合成'],$2)",[id(340),id(301)]),e=>e.code==='42501');
@@ -200,7 +200,8 @@ test('R12: closed lifecycle fences direct writes and definer publication; revoca
   for(const [table,pk,patch] of [['trips',340,"name='禁止'"],['trip_itinerary',350,"location='禁止'"],['trip_bucket_list',410,"title='禁止'"],['trip_memos',411,"content='禁止'"],['trip_expenses',390,'amount=5'],['trip_photos',412,"caption='禁止'"]]) {
    await as(201,async()=>{
     assert.deepEqual(await rows(`update ${table} set ${patch} where id=$1 returning id`,[id(pk)]),[],`${lifecycle} ${table} UPDATE`);
-    assert.deepEqual(await rows(`delete from ${table} where id=$1 returning id`,[id(pk)]),[],`${lifecycle} ${table} DELETE`);
+    if(['trip_itinerary','trip_bucket_list','trip_memos','trip_expenses'].includes(table)) await assert.rejects(rows(`delete from ${table} where id=$1 returning id`,[id(pk)]),e=>e.code==='42501');
+    else assert.deepEqual(await rows(`delete from ${table} where id=$1 returning id`,[id(pk)]),[],`${lifecycle} ${table} DELETE`);
    });
   }
   await as(201,async()=>{
@@ -315,7 +316,7 @@ test('R12: rollback legacy expenses remain author immutable and fail closed',asy
   for(const actor of [201,203]) await as(actor,async()=>{
    for(const expense of [own[0].id,id(390)]) {
     assert.deepEqual(await rows('update trip_expenses set amount=5 where id=$1 returning id',[expense]),[]);
-    assert.deepEqual(await rows('delete from trip_expenses where id=$1 returning id',[expense]),[]);
+    await assert.rejects(rows('delete from trip_expenses where id=$1 returning id',[expense]),e=>e.code==='42501');
    }
   });
  }
