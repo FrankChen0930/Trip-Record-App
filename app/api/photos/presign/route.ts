@@ -46,7 +46,8 @@ export async function POST(req: NextRequest) {
     await authorizeMediaWrite(auth, tripId);
 
     const local=isLocalPhotoStack();
-    if(local){if(!contentType.startsWith('image/'))return NextResponse.json({error:'LOCAL_IMAGES_ONLY'},{status:403});}
+    // Local Storage refuses objects over its 50 MiB file_size_limit; say so before uploading.
+    if(local&&size>50*1024*1024)return NextResponse.json({error:'LOCAL_MEDIA_TOO_LARGE'},{status:413});
     const key = `trips/${tripId}/day${dayNum}/${local?auth.memberId+'_':''}${crypto.randomUUID()}.${String(ext).toLowerCase()}`;
     if(local){const {error}=await auth.client.rpc('app_local_reserve_photo',{p_trip:tripId,p_day:dayNum,p_key:key});if(error)return NextResponse.json({error:'LOCAL_PHOTO_FORBIDDEN'},{status:403});}
     const uploadUrl = await getSignedUrl(

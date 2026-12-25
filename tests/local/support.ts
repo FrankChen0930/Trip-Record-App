@@ -66,7 +66,13 @@ export async function preventExternalTraffic(page:Page) {
   await session.send('Fetch.enable',{patterns:[{urlPattern:'*'}]});
   session.on('Fetch.requestPaused',async event=>{
     const url=new URL(event.request.url);
-    if(['data:','blob:','about:'].includes(url.protocol)||['127.0.0.1','localhost'].includes(url.hostname)) await session.send('Fetch.continueRequest',{requestId:event.requestId});
-    else await session.send('Fetch.failRequest',{requestId:event.requestId,errorReason:'BlockedByClient'});
+    const local=['data:','blob:','about:'].includes(url.protocol)||['127.0.0.1','localhost'].includes(url.hostname);
+    try {
+      if(local) await session.send('Fetch.continueRequest',{requestId:event.requestId});
+      else await session.send('Fetch.failRequest',{requestId:event.requestId,errorReason:'BlockedByClient'});
+    } catch(error) {
+      // A navigation can cancel a paused request first; it was never sent, so nothing escaped.
+      if(!/Invalid InterceptionId|closed/.test(String(error))) throw error;
+    }
   });
 }

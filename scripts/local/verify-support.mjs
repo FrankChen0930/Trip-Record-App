@@ -59,6 +59,8 @@ export async function fixture(s, layer) {
       delete from invitation_receipts where invitation_id in(select id from invitations where group_id=${literal(f.group)});
       delete from invite_applications where invitation_id in(select id from invitations where group_id=${literal(f.group)});
       delete from invitations where group_id=${literal(f.group)};
+      delete from trip_photos where trip_id=${literal(f.trip)};
+      delete from app_local.photo_uploads where trip_id=${literal(f.trip)};
       delete from trip_participants where trip_id=${literal(f.trip)};
       delete from trip_lifecycle_events where trip_id=${literal(f.trip)};
       delete from actual_visits where trip_id=${literal(f.trip)};

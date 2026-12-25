@@ -1,0 +1,68 @@
+import { test, expect, type Page } from '@playwright/test';
+import { makeFixture, signIn, logout, shot, localStatus, preventExternalTraffic, type LocalFixture } from './support';
+import { sql } from '../../scripts/local/common.mjs';
+import { literal as q } from '../../scripts/local/verify-support.mjs';
+
+const read=(query:string)=>sql(localStatus().DB_URL,query,{readonly:true}).trim();
+const clean:LocalFixture[]=[];
+async function start(page:Page) {const f=await makeFixture();clean.push(f);await preventExternalTraffic(page);await signIn(page,f.owner);return f;}
+test.afterAll(async()=>{for(const f of clean) await f.cleanup();});
+
+test('photo, thumbnail and video: real upload, signed display, private to the trip, reload',async({page,browser})=>{
+  const f=await start(page);
+  // Both files are generated in the browser: a real PNG and a real, playable MP4.
+  const media=await page.evaluate(async()=>{
+    const canvas=document.createElement('canvas');canvas.width=640;canvas.height=480;const c=canvas.getContext('2d')!;
+    const paint=(n:number)=>{c.fillStyle=`hsl(${n*20} 70% 50%)`;c.fillRect(0,0,640,480);c.fillStyle='#fff';c.font='48px sans-serif';c.fillText('SYNTHETIC '+n,120,250);};
+    const b64=async(b:Blob)=>{const a=new Uint8Array(await b.arrayBuffer());let s='';for(const x of a)s+=String.fromCharCode(x);return btoa(s);};
+    paint(1);const png=await b64(await new Promise<Blob>(r=>canvas.toBlob(b=>r(b!),'image/png')));
+    const type=['video/mp4;codecs=vp9','video/mp4'].find(t=>MediaRecorder.isTypeSupported(t));if(!type) return {png,mp4:null};
+    const parts:Blob[]=[];const rec=new MediaRecorder(canvas.captureStream(15),{mimeType:type});rec.ondataavailable=e=>parts.push(e.data);
+    const done=new Promise(r=>rec.onstop=r);rec.start();for(let i=0;i<20;i++){paint(i);await new Promise(r=>setTimeout(r,60));}rec.stop();await done;
+    return {png,mp4:await b64(new Blob(parts))};
+  });
+  expect(media.mp4,'browser can record MP4').toBeTruthy();
+  await page.goto(`/trip/${f.trip}/photos`);
+  await page.locator('input[type=file]').setInputFiles([{name:'photo.png',mimeType:'image/png',buffer:Buffer.from(media.png,'base64')},{name:'clip.mp4',mimeType:'video/mp4',buffer:Buffer.from(media.mp4!,'base64')}]);
+  await expect.poll(()=>read(`select count(*) from trip_photos where trip_id=${q(f.trip)};`),{timeout:30_000}).toBe('2');
+  const loaded=()=>page.evaluate(()=>[...document.querySelectorAll('img')].filter(i=>/storage\/v1\/s3/.test(i.src)&&i.complete&&i.naturalWidth>0).length);
+  const playable=()=>page.evaluate(()=>[...document.querySelectorAll('video')].filter(v=>v.readyState>=1&&v.videoWidth>0).length);
+  await expect.poll(loaded,{timeout:15_000}).toBeGreaterThan(0);await expect.poll(playable,{timeout:15_000}).toBeGreaterThan(0);
+  await page.reload();await expect.poll(loaded,{timeout:20_000}).toBeGreaterThan(0);await expect.poll(playable,{timeout:15_000}).toBeGreaterThan(0);await shot(page,'accept-photos');
+  const key=read(`select storage_path from trip_photos where trip_id=${q(f.trip)} and storage_path like '%.webp' limit 1;`);
+  expect(read(`select count(*) from storage.objects where name like ${q(key.replace('.webp','')+'%')};`)).toBe('2');
+  const signed=await page.evaluate(()=>[...document.querySelectorAll('img')].map(i=>i.src).find(s=>/storage\/v1\/s3/.test(s))!);
+  const unsigned=new URL(signed);unsigned.search='';expect((await page.request.get(unsigned.href)).status()).toBeGreaterThanOrEqual(400);
+  // An unrelated signed-in account gets neither rows nor signatures.
+  const other=await f.actor('photo-outsider');const context=await browser.newContext();const p2=await context.newPage();await preventExternalTraffic(p2);await signIn(p2,other);
+  await p2.goto(`/trip/${f.trip}/photos`);await expect(p2.getByRole('heading',{name:'無法存取旅程',exact:true})).toBeVisible();
+  const id=read(`select id from trip_photos where trip_id=${q(f.trip)} limit 1;`);
+  const denied=await p2.request.post('/api/photos/urls',{headers:{Authorization:`Bearer ${other.session.access_token}`},data:{photoIds:[id],variant:'thumb'}});
+  expect(await denied.text()).not.toContain('X-Amz-Signature');await context.close();
+});
+
+test('notes: leaving immediately keeps the edit; shared notes are co-edited, personal ones private',async({page})=>{
+  const f=await start(page);const content=(like:string)=>read(`select count(*) from trip_memos where trip_id=${q(f.trip)} and content=${q(like)};`);
+  await page.goto(`/trip/${f.trip}/memo`);await page.getByRole('button',{name:'新增區塊',exact:true}).click();
+  await page.getByPlaceholder('內容...',{exact:false}).fill('共用提醒 A');await page.getByRole('button',{name:'完成',exact:true}).click();
+  await page.goto('/members'); // No wait: this lost the edit in RC8.
+  await expect.poll(()=>content('共用提醒 A')).toBe('1');
+  await page.goto(`/trip/${f.trip}/memo`);await page.getByRole('button',{name:`${f.owner.nickname} 的清單`}).click();await page.getByRole('button',{name:'新增區塊',exact:true}).click();
+  await page.getByPlaceholder('內容...',{exact:false}).fill('個人提醒 B');await page.getByRole('button',{name:'完成',exact:true}).click();await expect.poll(()=>content('個人提醒 B')).toBe('1');
+  await logout(page);await signIn(page,f.member);await page.goto(`/trip/${f.trip}/memo`);
+  await expect(page.getByText('共用提醒 A',{exact:true})).toBeVisible();await shot(page,'accept-shared-note');
+  await page.getByRole('button',{name:`${f.owner.nickname} 的清單`}).click();await expect(page.getByText('個人提醒 B',{exact:true})).toHaveCount(0);
+});
+
+test('three themes persist on phone width; tabs do not cover content; manifest is installable',async({page})=>{
+  const f=await start(page);await page.setViewportSize({width:390,height:844});
+  for(const [id,label] of [['postcard','明信片牆'],['aurora','夜行極光'],['sky','晴空公路']] as const) {
+    await page.goto(`/trip/${f.trip}/expense`);await page.getByRole('button',{name:'☰',exact:true}).or(page.locator('button:has(svg.lucide-menu)')).first().click();
+    await page.getByRole('group',{name:'主題',exact:true}).last().getByRole('button',{name:label}).click();
+    await page.reload();await expect(page.locator('html')).toHaveAttribute('data-app-theme',id);await page.waitForLoadState('networkidle');await shot(page,`accept-theme-${id}`);
+    const overflow=await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth);expect(overflow,`${id} horizontal overflow`).toBeLessThanOrEqual(0);
+  }
+  await page.evaluate(()=>scrollTo(0,document.body.scrollHeight));
+  const manifest=await (await page.request.get('/manifest.json')).json();expect(manifest).toMatchObject({display:'standalone',start_url:'/'});
+  for(const icon of manifest.icons) expect((await page.request.get(icon.src)).status()).toBe(200);
+});

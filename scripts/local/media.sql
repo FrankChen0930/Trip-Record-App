@@ -13,7 +13,7 @@ if to_regclass('public.actual_visits') is not null then
  perform app_phase1.require_operations();perform 1 from public.trips where id=p_trip for share;
  perform app_phase1.require_operations();
  if not coalesce(public.app_trip_content_writable(p_trip,'trip_photos','INSERT'),false) then raise exception 'PHOTO_FORBIDDEN' using errcode='42501'; end if;
- if p_day is null or p_day not between 0 and 99 or p_key is null or p_key !~ ('^trips/'||p_trip||'/day'||p_day||'/'||public.app_current_member_id()||'_[0-9a-f-]{36}\.(webp|png|jpg|jpeg|gif)$') then raise exception 'INVALID_LOCAL_PATH' using errcode='23514'; end if;
+ if p_day is null or p_day not between 0 and 99 or p_key is null or p_key !~ ('^trips/'||p_trip||'/day'||p_day||'/'||public.app_current_member_id()||'_[0-9a-f-]{36}\.(webp|png|jpg|jpeg|gif|mp4|mov)$') then raise exception 'INVALID_LOCAL_PATH' using errcode='23514'; end if;
  insert into app_local.photo_uploads values(p_key,p_trip,public.app_current_member_id(),p_day);
  end $fn$ $ddl$;
  execute 'revoke all on function public.app_local_reserve_photo(uuid,integer,text) from public,anon';
