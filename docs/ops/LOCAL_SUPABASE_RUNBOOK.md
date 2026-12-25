@@ -1,8 +1,8 @@
 # WSL 本機 Supabase 整合操作手冊
 
-## 2026-12-26：真服務驗證工具（尚未執行整合驗收）
+## 2026-12-26：真服務驗證工具
 
-以下新增工具的狀態是 **已實作、待 coordinator 在真本機 Supabase 執行**。本輪沒有 Docker、遠端服務、真帳密、OAuth、瀏覽器或 stack restart 驗證。離線測試通過不能登記為 LOCAL_16／K01–K03 真服務 PASS。
+**已在真本機 Supabase 執行**，結果見 [真本機驗收結果](../testing/REAL_LOCAL_RESULTS_2026-12-26.md)。本文件較早段落中的 BLOCKED／未驗證是當時狀態。仍未驗證：真 Google OAuth、Cloudflare R2、實體手機。
 
 Layer C 一鍵入口（前景執行 App；另開 terminal 執行 down）：
 
@@ -97,7 +97,7 @@ App 命令固定 `--hostname 127.0.0.1`，API/DB 固定 B 55421/55422、C 55521/
 
 2026-12-25。Owner Plan B：不建立雲端 staging。此流程只使用合成資料與本機 Docker volumes；不讀取任何真實 `.env*`、私人備份或 browser profile，不連線正式 Supabase／R2／Google／Vercel。規格依據：§1.1–1.3、§2.1、§7.2、§8、§10 A/K、§11.1；八表形狀以 [SCHEMA](../database/SCHEMA.md) 為準。
 
-本次狀態為 **IMPLEMENTED／離線單元與 PGlite 驗證**。Docker socket 尚未授權給目前使用者，真 GoTrue／PostgREST／Storage S3／WAL／瀏覽器持久化 **BLOCKED**。PGlite 不代表 Supabase 服務已驗收。[雲端 staging 矩陣](STAGING_ACCEPTANCE_MATRIX.md) 保留歷史，沒有因本機測試改成 PASS。
+（2026-12-25 歷史狀態）本次狀態為 **IMPLEMENTED／離線單元與 PGlite 驗證**。Docker socket 尚未授權給目前使用者，真 GoTrue／PostgREST／Storage S3／WAL／瀏覽器持久化 **BLOCKED**。PGlite 不代表 Supabase 服務已驗收。[雲端 staging 矩陣](STAGING_ACCEPTANCE_MATRIX.md) 保留歷史，沒有因本機測試改成 PASS。
 
 ## 沒有 Docker 時：模擬模式
 
@@ -206,7 +206,7 @@ R2 client 可在明確 local auth 模式使用 `R2_ENDPOINT_OVERRIDE=http://127.
 
 seed 以 local Storage admin API 建立 private bucket，再透過 S3 client 寫入三張微型 PNG 原圖與三張 WebP 縮圖；photo rows 指向相同合成 keys。額外 restrictive policy 禁止 anon/authenticated 直接取得此 bucket，避免舊 permissive policies 外洩；App 必須先經現有授權 route 再簽 URL。既有 trip-photos/trip-covers lockdown 完全保留，封面 Storage 上傳仍受原 lockdown 限制。
 
-**S3 真服務相容性仍 BLOCKED**：目前只驗證 SDK test double 接收到本機 path／合成 bytes、簽名保持 loopback origin 與 900 秒 TTL；未驗證服務接受簽名、CORS、跨 bucket policy、真上傳下載或刪除。若 status 沒有 S3 keys，seed 明確輸出 BLOCKED，不退回雲端。本機未安裝 ffmpeg，未提供影片 fixture，video 驗收亦 BLOCKED；沒有產生假 mp4。
+**S3 真服務相容性：2026-12-26 已用本機 Storage 驗證上傳、縮圖、影片播放與簽名拒絕；以下為先前狀態**：目前只驗證 SDK test double 接收到本機 path／合成 bytes、簽名保持 loopback origin 與 900 秒 TTL；未驗證服務接受簽名、CORS、跨 bucket policy、真上傳下載或刪除。若 status 沒有 S3 keys，seed 明確輸出 BLOCKED，不退回雲端。本機未安裝 ffmpeg，未提供影片 fixture，video 驗收亦 BLOCKED；沒有產生假 mp4。
 
 `claim.demo` 的 `auth.identities` 額外加入 **SIMULATED GOOGLE IDENTITY**，`email_verified=true`，只供 B hotfix verified-email claim 測試。它透過本機 password login 建立 session，不是 Google OAuth；一般 email 帳號沒有 google identity。C 不會因此繞過邀請流程，claim 應回 INVITATION_REQUIRED。不要將模擬結果記成真 Google OAuth PASS。
 
