@@ -1,4 +1,4 @@
-import type { Locator, Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 
 export async function openPlanManagement(panel: Locator) {
   const disclosure = panel.locator('details').filter({ has: panel.page().locator('summary', { hasText: '管理方案與清單' }) });
@@ -41,6 +41,8 @@ export async function showCandidates(page: Page) {
 }
 
 export async function selectPlanDestination(page: Page, value: string) {
+  // Closing sheets remain mounted briefly; do not select their outgoing field.
+  await expect(page.getByRole('dialog')).toHaveCount(0);
   const selector = page.getByLabel('目前目的地', { exact: true });
   if (await selector.isVisible()) {
     await selector.selectOption(value);
@@ -49,4 +51,5 @@ export async function selectPlanDestination(page: Page, value: string) {
   await page.getByRole('button', { name: '設定', exact: true }).click();
   await page.getByLabel('目前目的地', { exact: true }).selectOption(value);
   await page.getByRole('button', { name: '關閉視窗', exact: true }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
 }
