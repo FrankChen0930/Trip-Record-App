@@ -28,6 +28,8 @@ export async function installPasswordSession(page:Page,session:Session) {
 }
 export async function signIn(page:Page,actor:Actor) {actor.session=await actor.freshSession();await installPasswordSession(page,actor.session);}
 export async function logout(page:Page) {
+  // Settings and other sheets cover the page; close them as a person would before opening the menu.
+  while(await page.getByRole('dialog').count()) {await page.keyboard.press('Escape');await expect(page.getByRole('dialog')).toHaveCount(0);}
   if(!await page.getByRole('button',{name:'開啟選單',exact:true}).count()) await page.goto('/members');
   await page.getByRole('button',{name:'開啟選單',exact:true}).click();
   await page.getByRole('button',{name:'登出',exact:true}).click();

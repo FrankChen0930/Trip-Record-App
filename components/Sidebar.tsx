@@ -52,6 +52,7 @@ export default function Sidebar({ isOpen, onClose, currentPage }: SidebarProps) 
         aria-label="旅程選單"
         className={`fixed inset-y-0 left-0 w-72 bg-surface/95 backdrop-blur-xl z-[600] transition-transform duration-200 flex flex-col ${isOpen ? 'translate-x-0 shadow-2xl' : '-translate-x-full shadow-none'}`}
         inert={!isOpen}
+        aria-hidden={!isOpen || undefined}
       >
         <div className="p-8 pb-4">
           <div className="flex items-center justify-between mb-2">
