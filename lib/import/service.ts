@@ -47,9 +47,21 @@ export class ImportService {
   }
   async preview(actor: VerifiedActor, text: string, atomic = false): Promise<Preview> {
     const request = this.parse(text), permission = await this.permission(actor, request);
-    atomic = atomic || permission.atomicBatch === true;
     const snapshot = await this.repository.read(actor, request);
     const committedReceipt = await this.repository.find(actor, request);
+    return this.buildPreview(actor, request, permission, snapshot, committedReceipt, atomic);
+  }
+  /** One request only: return the same history used for the idempotency check. */
+  async previewWithHistory(actor: VerifiedActor, text: string, atomic = false): Promise<{ preview: Preview; history: Receipt[] }> {
+    const request = this.parse(text), permission = await this.permission(actor, request);
+    const history = await this.repository.history(actor, request.target);
+    const prior = history.find(receipt => receipt.requestId === request.request_id);
+    if (prior && prior.digest !== contentDigest(request)) throw new Error('Idempotency content conflict');
+    const snapshot = await this.repository.read(actor, request);
+    return { preview: this.buildPreview(actor, request, permission, snapshot, prior, atomic), history };
+  }
+  private buildPreview(actor: VerifiedActor, request: ImportRequest, permission: ImportPermission, snapshot: Snapshot, committedReceipt: Receipt | undefined, atomic: boolean): Preview {
+    atomic = atomic || permission.atomicBatch === true;
     const plan = planImport(request, { ...permission, atomicBatch: atomic }, { now: this.clock.now(), version: snapshot.version, places: snapshot.places });
     const items = request.items.map((item,index) => {
       const row = plan.response.items.find(r => r.client_ref === item.client_ref)!;
@@ -74,14 +86,15 @@ export class ImportService {
     if (actor.id !== preview.actorId || hash !== hashPreview(body)) throw new Error('Invalid preview');
     if (confirmationHash && confirmationHash !== hash) throw new Error('Confirmation does not match preview');
     const prior = await this.repository.find(actor, request);
+    if (prior && prior.digest !== contentDigest(request)) throw new Error('Idempotency content conflict');
+    // Fresh for this apply; never reuse the browser preview or a previous request.
+    const snapshot = await this.repository.read(actor, request);
     if (prior) {
-      if (prior.digest !== contentDigest(request)) throw new Error('Idempotency content conflict');
-      const snapshot = await this.repository.read(actor, request);
       const recheck = planImport(request, permission, { now: this.clock.now(), version: snapshot.version, places: snapshot.places });
       if (recheck.response.items.some(i => i.result === 'rejected' && !preview.items.some(old => old.item.client_ref === i.client_ref && old.classification === 'REJECTED')) || (prior.updatedIds.length > 0 && !permission.canFillSharedPlaces)) throw new Error('Permission denied: scope revoked');
       if (!confirmationHash || prior.appliedHashes.includes(hash) || !prior.pending.some(i => selection.includes(i.item.client_ref))) return prior;
     }
-    const fresh = await this.preview(actor, JSON.stringify(request), preview.atomic);
+    const fresh = this.buildPreview(actor, request, permission, snapshot, prior, preview.atomic);
     if (fresh.hash !== hash) {
       // A concurrent caller may commit this very plan between find and read.
       const raced = await this.repository.find(actor, request);

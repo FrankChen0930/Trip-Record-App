@@ -53,3 +53,67 @@ test('adding a different map platform to a populated identity is a conflict, nev
  const p=await s.preview(actor,JSON.stringify({...request,items:[{...request.items[0],kind:'candidate',payload:{name_zh:'合成',map_ids:{google:'same',naver:'new'}}}]}));
  assert.equal(p.items[0].classification,'CONFLICT');assert.deepEqual(p.confirmableRefs,[]);
 });
+
+function countedService() {
+ const f = fake();
+ let history: Receipt[] = [], version = '1';
+ const client: ImportClient = { rpc: async (name, args) => {
+  const response = await f.client.rpc(name, args);
+  if (response.error) return response;
+  if (name === 'app_import_history') return { data: structuredClone(history), error: null };
+  if (name === 'app_import_read') return { data: { version, places: [], records: [] }, error: null };
+  if (name === 'app_import_apply') {
+   const input = args.p_input as Parameters<SupabaseImportRepository['apply']>[0];
+   const receipt = { ...input.receipt, committed: { ...input.receipt.committed, ...Object.fromEntries(input.operations.map(op => [op.clientRef, `synthetic-${op.clientRef}`])) }, appliedHashes: [...input.receipt.appliedHashes, input.preview.hash] };
+   version = String(Number(version) + 1);
+   history = [receipt];
+   return { data: receipt, error: null };
+  }
+  return response;
+ } };
+ const service = new ImportService(new SupabaseImportRepository(client, target), new SupabaseImportAuthorizer(client, actor.id), { now: () => '2026-12-26T00:00:00Z' }, { next: () => 'batch' });
+ return { ...f, service, names: () => f.calls.map(c => c.name), reset: () => { f.calls.length = 0; }, changeVersion: () => { version = '2'; } };
+}
+
+test('preview action service reads one snapshot and one history; separate requests stay fresh', async () => {
+ const f = countedService();
+ const first = await f.service.previewWithHistory(actor, JSON.stringify(request));
+ assert.deepEqual(first.history, []);
+ assert.deepEqual(f.names(), ['app_import_access', 'app_import_history', 'app_import_read']);
+ f.reset(); f.changeVersion();
+ const next = await f.service.previewWithHistory(actor, JSON.stringify(request));
+ assert.equal(next.preview.snapshot.version, '2');
+ assert.notEqual(next.preview.hash, first.preview.hash);
+ assert.deepEqual(f.names(), ['app_import_access', 'app_import_history', 'app_import_read']);
+});
+
+test('apply and replay each reauthorize and read once; stale version never reaches apply RPC', async () => {
+ const f = countedService(), { preview } = await f.service.previewWithHistory(actor, JSON.stringify(request));
+ f.reset();
+ const receipt = await f.service.apply(actor, preview, ['a'], preview.hash);
+ assert.deepEqual(f.names(), ['app_import_access', 'app_import_history', 'app_import_read', 'app_import_apply']);
+ f.reset();
+ assert.deepEqual(await f.service.apply(actor, preview, ['a'], preview.hash), receipt);
+ assert.deepEqual(f.names(), ['app_import_access', 'app_import_history', 'app_import_read']);
+ f.reset(); f.deny();
+ await assert.rejects(f.service.apply(actor, preview, ['a'], preview.hash), /IMPORT_FORBIDDEN/);
+ assert.deepEqual(f.names(), ['app_import_access']);
+ const stale = countedService(), p = await stale.service.preview(actor, JSON.stringify(request));
+ stale.reset(); stale.changeVersion();
+ await assert.rejects(stale.service.apply(actor, p, ['a'], p.hash), /invalidated/);
+ assert.deepEqual(stale.names(), ['app_import_access', 'app_import_history', 'app_import_read', 'app_import_history']);
+});
+
+test('partial batch continuation reuses its fresh snapshot and receipt within apply', async () => {
+ const f = countedService();
+ const partial = { ...request, items: [...request.items, { ...request.items[0], client_ref: 'b', payload: { title: '合成另一筆' } }] };
+ const first = await f.service.previewWithHistory(actor, JSON.stringify(partial));
+ await f.service.apply(actor, first.preview, ['a'], first.preview.hash);
+ const next = await f.service.previewWithHistory(actor, JSON.stringify(partial));
+ f.reset();
+ await f.service.apply(actor, next.preview, ['b'], next.preview.hash);
+ assert.deepEqual(f.names(), ['app_import_access', 'app_import_history', 'app_import_read', 'app_import_apply']);
+ f.reset();
+ await assert.rejects(f.service.previewWithHistory(actor, JSON.stringify({ ...partial, items: request.items })), /content conflict/);
+ assert.deepEqual(f.names(), ['app_import_access', 'app_import_history']);
+});

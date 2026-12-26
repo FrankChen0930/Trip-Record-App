@@ -3,7 +3,7 @@ import { cookies } from 'next/headers';
 import { randomUUID } from 'node:crypto';
 import { AI_IMPORT } from '@/lib/featureFlags';
 import { adaptCandidateReply, type CandidateDraft } from '@/lib/import/ai-candidates';
-import { contentDigest, type ImportRequest } from '@/lib/domain/import-contract';
+import { type ImportRequest } from '@/lib/domain/import-contract';
 import { requireMember } from '@/lib/serverAuth';
 import { createRequestContext } from '@/lib/server/context';
 import { authorizeTripAction } from '@/lib/server/authorization';
@@ -43,12 +43,10 @@ export async function previewMock(tripId: string, text: string, atomic: boolean,
     if (draft) text = JSON.stringify(adaptCandidateReply(text, tripId, draft));
     const request = service.parse(text);
     if (request.target.type !== 'trip' || request.target.id !== tripId) throw new Error('目標與目前旅程不同，請修正 JSON target；不會自動改寫目標');
-    const previous = (await service.history(actor, request)).find(receipt => receipt.requestId === request.request_id);
-    if (previous && previous.digest !== contentDigest(request)) throw new Error('Idempotency content conflict');
-    const preview = await service.preview(actor, text, atomic);
+    const { preview, history } = await service.previewWithHistory(actor, text, atomic);
     if ('client' in entry) await importRpc(entry.client, 'app_import_prepare', {p_trip:tripId,p_preview:preview});
     else workspaces.savePreview(entry, preview);
-    return { preview, history: await service.history(actor, request) };
+    return { preview, history };
   });
 }
 export async function applyMock(tripId: string, selected: string[], hash: string, token?: string) {
