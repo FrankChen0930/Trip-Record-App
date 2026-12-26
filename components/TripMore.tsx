@@ -40,10 +40,10 @@ export default function TripMore({ tripId, onSpreadsheet }: { tripId: string; on
     }}><Ellipsis aria-hidden="true" />更多</button>
     <Modal isOpen={opened} onClose={close} title="更多">
       <nav className="trip-more-links" aria-label="旅程更多功能">
-        {links.map(({ route, label, icon: Icon }) => <TransitionLink key={route} href={`/trip/${tripId}/${route}`} onClick={leave}>
+        {links.map(({ route, label, icon: Icon }) => <TransitionLink key={route} href={`/trip/${tripId}/${route}`} replace onClick={leave}>
           <Icon aria-hidden="true" /><span>{label}</span>
         </TransitionLink>)}
-        <button onClick={() => { leave(); onSpreadsheet(); }}><DownloadCloud aria-hidden="true" /><span>匯入試算表</span></button>
+        <button onClick={() => { close(); onSpreadsheet(); }}><DownloadCloud aria-hidden="true" /><span>匯入試算表</span></button>
       </nav>
     </Modal>
   </>;

@@ -122,10 +122,16 @@ test('more has full feature names; Escape and browser back return focus; AI impo
   await expect(dialog).toHaveCount(0); await expect(more).toBeFocused();
   await hitAndClick(page, more); await page.goBack();
   await expect(dialog).toHaveCount(0); await expect(more).toBeFocused();
+  const historyIndex = await page.evaluate(() => window.history.length);
   await hitAndClick(page, more);
   await hitAndClick(page, dialog.getByRole('link', { name: 'AI 匯入', exact: true }));
   await expect(page).toHaveURL(new RegExp(`/trip/${id(41)}/import$`));
   await expect(page.getByRole('heading', { name: 'AI 批次匯入', exact: true })).toBeVisible();
+  // Navigation replaces the temporary sheet entry; returning needs only one back.
+  expect(await page.evaluate(() => window.history.length)).toBe(historyIndex);
+  await page.goBack();
+  await expect(page).toHaveURL(new RegExp(`/trip/${id(41)}$`));
+  await expect(page.getByRole('button', { name: '更多', exact: true })).toBeVisible();
 });
 
 for (const width of [360, 390, 430]) {
