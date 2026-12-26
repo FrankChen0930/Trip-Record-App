@@ -56,6 +56,11 @@ test('A01 A02 A07 A08: prompt, ten candidates, bare/fenced reply, preview has no
   await expect(page.getByLabel('貼上 AI 回覆')).toHaveValue(`\`\`\`json\n${raw}\n\`\`\``);
   await preview(page);
   for(const ref of [1,2,3,9]) await expect(page.getByLabel(`選取 candidate-${ref}`,{exact:true})).toBeDisabled();
+  await page.getByRole('button',{name:'重新選擇',exact:true}).click();
+  await page.getByLabel('貼上 AI 回覆').fill('{"candidates":[{"name":"合成新草稿不得混入舊收據"}]}');await preview(page);
+  await page.getByRole('button',{name:'查看收據',exact:true}).click();await expect(page.locator('.import-receipt')).toContainText('MOCK 新增 3 筆');
+  await expect(page.locator('.import-receipt')).not.toContainText('合成新草稿不得混入舊收據');
+  await expect(page.getByRole('button',{name:'重新預覽待處理項目',exact:true})).toHaveCount(0);
   await page.reload();await page.getByRole('button',{name:'查看收據',exact:true}).click();
   await expect(page.locator('.import-receipt')).toContainText('MOCK 新增 3 筆');
   await page.getByRole('button',{name:'撤銷批次',exact:true}).click();await expect(page.getByText(/撤銷完成：3 筆/)).toBeVisible();

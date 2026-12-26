@@ -249,6 +249,12 @@ function ImportWorkspace({ tripId, local, identity }: { tripId: string; local: b
       setReceipt(undefined);
     });
   }
+  function receiptMatchesText(row: Receipt) {
+    try {
+      const request = JSON.parse(text);
+      return request.request_id === row.requestId && request.target?.type === 'trip' && request.target.id === tripId;
+    } catch { return false; }
+  }
   const step = receipt ? 3 : dialog ? 2 : preview ? 1 : 0;
   const required = new Set(preview?.items.filter(i => selected.includes(i.item.client_ref)).flatMap(i => i.item.depends_on) ?? []);
   return (
@@ -544,7 +550,7 @@ function ImportWorkspace({ tripId, local, identity }: { tripId: string; local: b
             <p>{classes.map(c => `${labels[c]} ${receipt.counts[c]}`).join('；')}</p>
             <pre>{JSON.stringify({ committed: receipt.committed, warnings: receipt.warnings }, null, 2)}</pre>
           </Disclosure>
-          {receipt.pending.length > 0 && <Button
+          {receipt.pending.length > 0 && receiptMatchesText(receipt) && <Button
             variant="secondary"
             disabled={busy || !text.trim()}
             onClick={() => void run(async () => {
@@ -569,7 +575,12 @@ function ImportWorkspace({ tripId, local, identity }: { tripId: string; local: b
           <time dateTime={r.at}>{new Date(r.at).toLocaleString('zh-TW')}</time>
           <p>新增 {r.createdIds.length} 筆・更新 {r.updatedIds.length} 筆</p>
           <div className="import-actions">
-            <Button variant="secondary" onClick={() => setReceipt(r)}>查看收據</Button>
+            <Button variant="secondary" disabled={busy} onClick={() => {
+              if (preview?.request.request_id !== r.requestId) {
+                setPreview(undefined); setSelected([]); setFileName('');
+              }
+              setUndoResult(undefined); setError(''); setMessage(''); setReceipt(r);
+            }}>查看收據</Button>
             <Button
               disabled={busy}
               variant="ghost"
