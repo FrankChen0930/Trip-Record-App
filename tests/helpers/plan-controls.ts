@@ -23,13 +23,21 @@ export async function choosePlan(page: Page, name: string) {
 }
 
 export async function showBoard(page: Page) {
+  // Phones show one planning pane at a time; wait for the tabs instead of racing the first render.
+  if ((page.viewportSize()?.width ?? 1280) >= 1024) return;
   const tab = page.getByRole('tab', { name: '行程表', exact: true });
-  if (await tab.isVisible()) await tab.click();
+  // A load error replaces the panes and their tabs; then there is nothing to switch.
+  // Later assertions still check the pane content, so a missing tab cannot pass silently.
+  if (await tab.waitFor({ timeout: 5000 }).then(() => true, () => false)) await tab.click();
 }
 
 export async function showCandidates(page: Page) {
+  // Phones show one planning pane at a time; wait for the tabs instead of racing the first render.
+  if ((page.viewportSize()?.width ?? 1280) >= 1024) return;
   const tab = page.getByRole('tab', { name: '候選與投票', exact: true });
-  if (await tab.isVisible()) await tab.click();
+  // A load error replaces the panes and their tabs; then there is nothing to switch.
+  // Later assertions still check the pane content, so a missing tab cannot pass silently.
+  if (await tab.waitFor({ timeout: 5000 }).then(() => true, () => false)) await tab.click();
 }
 
 export async function selectPlanDestination(page: Page, value: string) {
