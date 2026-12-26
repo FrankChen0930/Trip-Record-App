@@ -1,0 +1,79 @@
+{
+  "engine": "PGlite (in-memory, full upgrade manifest)",
+  "samples": 3,
+  "warmups": 1,
+  "equality": "organizer + participant + rollback at every size",
+  "denials": "non-member, missing JWT, anon, revoked participant, switches, suspended, legacy, archived, maintenance; old/proposed/rollback at every size",
+  "rows": [
+    {
+      "candidates": 0,
+      "old": {
+        "median_ms": 8.69,
+        "min_ms": 8.2,
+        "max_ms": 13.51
+      },
+      "proposed": {
+        "median_ms": 5.68,
+        "min_ms": 5.52,
+        "max_ms": 10.96
+      },
+      "speedup": 1.53
+    },
+    {
+      "candidates": 5,
+      "old": {
+        "median_ms": 135.07,
+        "min_ms": 130.51,
+        "max_ms": 175.55
+      },
+      "proposed": {
+        "median_ms": 8.52,
+        "min_ms": 8.4,
+        "max_ms": 14.23
+      },
+      "speedup": 15.85
+    },
+    {
+      "candidates": 15,
+      "old": {
+        "median_ms": 305.32,
+        "min_ms": 287.19,
+        "max_ms": 328.63
+      },
+      "proposed": {
+        "median_ms": 12.15,
+        "min_ms": 10.78,
+        "max_ms": 12.2
+      },
+      "speedup": 25.13
+    },
+    {
+      "candidates": 50,
+      "old": {
+        "median_ms": 1150.46,
+        "min_ms": 952.65,
+        "max_ms": 1347.08
+      },
+      "proposed": {
+        "median_ms": 31.41,
+        "min_ms": 27.81,
+        "max_ms": 32.41
+      },
+      "speedup": 36.63
+    },
+    {
+      "candidates": 200,
+      "old": {
+        "median_ms": 3371.02,
+        "min_ms": 3019.35,
+        "max_ms": 3431.36
+      },
+      "proposed": {
+        "median_ms": 77.35,
+        "min_ms": 70.03,
+        "max_ms": 87.36
+      },
+      "speedup": 43.58
+    }
+  ]
+}
