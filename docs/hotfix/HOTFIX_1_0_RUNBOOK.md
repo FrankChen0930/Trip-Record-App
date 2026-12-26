@@ -1,8 +1,10 @@
-# Hotfix 1.0 B5 — Owner 部署操作手冊（RC8 candidate）
+# Hotfix 1.0 B5 — Owner 部署操作手冊（RC9 candidate）
+
+> **2026-12-26：候選改為 `hotfix-1.0-rc9`（[RC9 readiness](HOTFIX_RC9_READINESS.md)）。** 下文的「RC8 candidate」、「RC8 SHA」一律改用 RC9；步驟與順序不變。不要部署 RC8：它的 `storage_media_relock.sql` 會失敗，備忘也可能遺失。
 
 日期：2026-12-25；預定操作：2026-12-26（Asia/Taipei）。**目前 NO-GO：八表本地校正已完成；正式 UUID ACL／caller gates、OAuth、Realtime 與手機真機驗收尚未完成。** 本手冊是人類 owner 的操作計畫，本文件工作沒有連線正式服務、部署或套 SQL。所有正式操作由 owner 在私有介面進行；不將憑證交給 agent。
 
-候選：`hotfix/1.0-security`，基於 `0925902` 的未提交 RC8 修補；尚無 rc8 tag，由 coordinator 完成審查及標記。舊 production 基準：`c3c6686`。不 merge main；repo 公開且 main 自動部署，勿在公開 repo／Vercel logs 貼 secrets、真實 email、UID、票券、URL hash、signed URL、完整 HAR。本文 UUID、email、路徑都是合成 placeholders；owner 僅在私有 SQL session 換成已核對的 fixture，對外只給去識別化角色、PASS/FAIL、counts、SQLSTATE。不得直接拿 placeholder 執行正式寫入。
+候選：`hotfix/1.0-security`，本機 tag `hotfix-1.0-rc9`（RC8 之後含 `e70ebab`、`c4fabfd`）。舊 production 基準：`c3c6686`。不 merge main；repo 公開且 main 自動部署，勿在公開 repo／Vercel logs 貼 secrets、真實 email、UID、票券、URL hash、signed URL、完整 HAR。本文 UUID、email、路徑都是合成 placeholders；owner 僅在私有 SQL session 換成已核對的 fixture，對外只給去識別化角色、PASS/FAIL、counts、SQLSTATE。不得直接拿 placeholder 執行正式寫入。
 
 規格依據：authoritative `docs/spec/Trip_Record_Phase_1_2_Spec.md` §0.1（先核 schema／保留窄權限）、§1.1／§1.3（Google 驗證不等於平台資格／保留歷史綁定）、§2.1(1–6)（DB／API／Storage／Realtime／session 邊界）、§8（既有繁中、三主題及 BottomTabs）、§11.1（證據與未驗證界線）。本 hotfix 不宣稱完成 Phase 1 細分同行權限或 maintenance-mode 模型。本 checkout 的 `docs/spec/Trip_Record_Phase_1_2_Spec.md` 為正式規格，schema 校正摘要見 `docs/database/SCHEMA.md`。下列已抄錄必要判斷，不需為操作另開文件。背景：[既有部署設計](HOTFIX_1_0_DEPLOYMENT.md)、[Storage 詳解](STORAGE_MEDIA_SWITCHOVER.md)、[Realtime 詳解](REALTIME_RISK.md)。
 
@@ -21,10 +23,10 @@ git status --short
 git branch --show-current
 git rev-parse HEAD
 git diff --stat
-# coordinator 交付最終 RC8 SHA 後再私下核對，不建立／移動 tags。
+git rev-parse 'hotfix-1.0-rc9^{commit}'   # 必須等於 HEAD；不建立／移動 tags
 ```
 
-- 預期：branch=`hotfix/1.0-security`；writer 基點 HEAD=`0925902`；RC8 尚為未提交變更，正式操作前由 coordinator 提供已審查 SHA／artifact，不以 RC8 candidate tag 當作 RC8。Owner、coordinator、一位朋友測試者都在線；另備未綁定及他組非 admin 測試身分，私有紀錄指定誰能操作 Supabase／Vercel／Google、誰下 STOP，開始／結束時間與聯絡方式。
+- 預期：branch=`hotfix/1.0-security`；HEAD 等於 `hotfix-1.0-rc9` 指到的 commit，且工作區乾淨。Owner、coordinator、一位朋友測試者都在線；另備未綁定及他組非 admin 測試身分，私有紀錄指定誰能操作 Supabase／Vercel／Google、誰下 STOP，開始／結束時間與聯絡方式。
 - 停止：SHA 不同、未審查異動、無 owner 或朋友在線。不要 commit／push／merge；請 coordinator 重新發候選。
 
 ### 0.15 緊急 Realtime 單表止曝（先於備份及 core）

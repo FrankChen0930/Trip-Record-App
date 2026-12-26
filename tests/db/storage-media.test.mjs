@@ -241,3 +241,22 @@ test('candidate transaction failure preserves lockdown; media rollback restores 
   await as('authenticated',1,async()=>assert.equal((await rows('select * from storage.objects')).length,0));
   assert.doesNotMatch(forward,/^\s*(drop|alter) policy.*trip_record_emergency_lockdown/im);
 });
+test('RC9: relock and storage baseline never ALTER the table while RLS is on, and fail closed when it is off',async()=>{
+  // Real Supabase: storage.objects belongs to supabase_storage_admin, so postgres gets 42501 on ALTER.
+  await db.exec(`create function refuse_alter() returns event_trigger language plpgsql as $$ begin
+      raise exception 'must be owner of table objects' using errcode='42501'; end $$;
+    create event trigger refuse_alter on ddl_command_start when tag in ('ALTER TABLE') execute function refuse_alter();`);
+  const locked=async()=>(await rows("select count(*)::int n from pg_policies where schemaname='storage' and policyname='trip_record_emergency_lockdown' and permissive='RESTRICTIVE'"))[0].n;
+  try {
+    await db.exec("update storage.buckets set public=true where id='trip-photos'");
+    await db.exec(await sql('hotfix/storage_media_relock.sql'));
+    await db.exec(await sql(`migrations/${productionStorageName}`));
+    assert.equal(await locked(),1);
+    assert.deepEqual((await rows("select public from storage.buckets where id in ('trip-covers','trip-photos')")).map(r=>r.public),[false,false]);
+    await db.exec('alter event trigger refuse_alter disable;alter table storage.objects disable row level security;alter event trigger refuse_alter enable;');
+    await assert.rejects(db.exec(await sql('hotfix/storage_media_relock.sql')),e=>e.code==='42501');
+    await db.exec('rollback');
+  } finally {
+    await db.exec('alter event trigger refuse_alter disable;drop event trigger refuse_alter;drop function refuse_alter();alter table storage.objects enable row level security;');
+  }
+});
