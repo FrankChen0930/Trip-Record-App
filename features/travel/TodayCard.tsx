@@ -75,6 +75,9 @@ export function TodayCard({ trip, items, home = false, onSelectDay }: { trip: Tr
   const segment = segments[0];
   const fullSegmentTime = segment ? `${segment.dep} ${segment.depTz} → ${segment.arr ?? '時間未定'} ${segment.arrTz ?? ''}` : '';
   const segmentLabel = segment ? todayTransportLabel(segment.dep, segment.depTz, segment.arr, segment.arrTz, date) : '';
+  // Keep each supplied local clock and its zone together; break at date/route separators.
+  const segmentTime = segmentLabel.split(/( · | → )/).map((part, index) => index % 2
+    ? part : <span className="today-time-segment" key={index}>{part}</span>);
   if (home) {
     return (
       <section data-testid="travel-today" className="ui-panel today-home">
@@ -88,11 +91,11 @@ export function TodayCard({ trip, items, home = false, onSelectDay }: { trip: Tr
             {tickets[0] ? <button className="today-home-ticket" onClick={() => setOpened(tickets[0])} title={`${tickets[0].use_local} ${tickets[0].tz}`}>
               <Ticket size={16} aria-hidden="true" />
               <span>{timeLabel(tickets[0].use_local, tickets[0].tz, false)} {tickets[0].title}</span>
-              <strong>開啟</strong>
+              <strong>查看詳情</strong>
             </button> : <p className="ui-muted">今天沒有可使用的票券</p>}
             <p className="today-home-extra">
               {tickets.length > 1 && <span>另有 {tickets.length - 1} 張票券</span>}
-              {segment && <span title={fullSegmentTime}>下一段交通 {segment.label} · {segmentLabel}</span>}
+              {segment && <span title={fullSegmentTime}>下一段交通 {segment.label} · {segmentTime}</span>}
             </p>
           </>}
         </div>
@@ -129,7 +132,7 @@ export function TodayCard({ trip, items, home = false, onSelectDay }: { trip: Tr
             {tickets.length ? tickets.map(ticket => <button key={ticket.id} className="today-ticket" onClick={() => setOpened(ticket)} title={`${ticket.use_local} ${ticket.tz}`}>
               <Ticket size={16} aria-hidden="true" />
               <span>{timeLabel(ticket.use_local, ticket.tz, false)} {ticket.title}</span>
-              <strong>開啟</strong>
+              <strong>查看詳情</strong>
             </button>) : <p className="ui-muted">今天沒有可使用的票券</p>}
           </div>
         </section>
@@ -144,7 +147,7 @@ export function TodayCard({ trip, items, home = false, onSelectDay }: { trip: Tr
         </section>
         <section className="today-transport">
           <div className="today-row-head"><Bubble tint="d"><TrainFront /></Bubble><h3>下一段交通</h3></div>
-          {segment ? <div title={fullSegmentTime}><p className="today-route">{segment.label}</p><p className="ui-muted ui-num">{segmentLabel}</p></div> : <p className="ui-muted">尚無後續航班或交通</p>}
+          {segment ? <div title={fullSegmentTime}><p className="today-route">{segment.label}</p><p className="ui-muted ui-num">{segmentTime}</p></div> : <p className="ui-muted">尚無後續航班或交通</p>}
         </section>
       </>}
       {deviceTz !== zone && <Disclosure summary="時區說明" className="today-zone">

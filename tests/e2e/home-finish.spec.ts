@@ -1,5 +1,6 @@
 import { test, expect, id } from './mock';
 import type { Locator, Page } from '@playwright/test';
+import { expectUnbrokenTransportTimes } from '../helpers/today-card';
 
 test.use({ phase1: true, member: 21, clockTime: '2026-12-25T23:30:00Z', timezoneId: 'America/Los_Angeles' });
 test.beforeEach(async ({ mock }) => {
@@ -57,6 +58,12 @@ test('next stop uses trip TZ and transport explicitly labels date and zones', as
   await expect(page.locator('.detail-companions')).toContainText('Day 1 / 5');
   await expect(page.getByRole('group', { name: '選擇行程日期' }).getByRole('button', { name: /^Day 1 / })).toContainText('今天');
   await expect(today).toContainText('12/30 · 18:00 韓國時間 → 19:40 台灣時間');
+  for (const width of [360, 390, 430, 1440]) for (const theme of ['sky', 'postcard', 'aurora']) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.evaluate(value => document.documentElement.dataset.appTheme = value, theme);
+    await expectUnbrokenTransportTimes(today.locator('.today-transport'), ['18:00 韓國時間', '19:40 台灣時間']);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  }
 });
 
 for (const [time, label] of [['2026-12-26T00:30Z', '進行中'], ['2026-12-26T06:00Z', '今天的行程已結束']] as const) test.describe(label, () => {
@@ -84,6 +91,25 @@ test('empty and untimed days remain independent of tickets', async ({ page, mock
   mock.tables.trip_itinerary.push({ id: id(940), trip_id: id(41), day: 1, start_time: null, end_time: null, location: '合成未定散步', item_type: 'activity', transport_type: '步行' });
   await page.reload();
   await expect(today.getByRole('heading', { name: '時間待定', exact: true })).toBeVisible();
+});
+
+test('today ticket rows say details and open the detail in one tap on both home pages', async ({ page, mock }) => {
+  mock.tables.wallet_items.push({ id: id(930), trip_id: id(41), title: '合成當日預約', category: 'restaurant', use_local: '2026-12-26T17:00', tz: 'Asia/Seoul', reservation_status: 'reserved', ticket_status: 'not_received', payment_status: 'paid', version: 1 });
+  mock.tables.wallet_item_holders.push({ wallet_item_id: id(930), member_id: id(21) });
+  for (const path of [`/trip/${id(41)}`, '/']) {
+    await page.goto(path);
+    const today = page.getByTestId('travel-today');
+    const ticket = today.getByRole('button', { name: /合成當日預約.*查看詳情/ });
+    await expect(ticket).toBeVisible();
+    await expect(today.getByRole('button', { name: /開啟/ })).toHaveCount(0);
+    await hitAndClick(page, ticket);
+    await expect(page.getByRole('dialog')).toContainText('合成當日預約');
+    await expect(page.getByRole('link', { name: /開啟/ })).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(ticket).toBeFocused();
+    if (path === '/') await expectUnbrokenTransportTimes(today.locator('.today-home-extra'), ['18:00 韓國時間', '19:40 台灣時間']);
+  }
 });
 
 test.describe('next-day transport', () => {

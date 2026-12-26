@@ -1,5 +1,6 @@
 import { test, expect, id, png } from './mock';
 import type { Locator, Page } from '@playwright/test';
+import { expectUnbrokenTransportTimes } from '../helpers/today-card';
 import { showCandidates } from '../helpers/plan-controls';
 import { mkdirSync, writeFileSync } from 'node:fs';
 
@@ -20,6 +21,8 @@ test.beforeEach(async ({ mock, page }) => {
   mock.tables.trip_itinerary = [{ id: id(910), trip_id: id(41), plan_id: id(950), day: 1, start_time: '09:00', end_time: '10:00', location: '合成晨間散步', item_type: 'activity', transport_type: '步行', lat: null, lng: null }];
   mock.tables.trip_bucket_list = Array.from({ length: 10 }, (_, i) => ({ id: id(960 + i), trip_id: id(41), title: `合成候選 ${i + 1}`, category: 'cafe', price: 0, created_at: `2026-12-01T00:00:${String(i).padStart(2, '0')}Z` }));
   mock.tables.trip_expenses = [];
+  mock.tables.flight_segments.push({ id: id(920), trip_id: id(41), flight_no: 'SY201', dep_airport: 'PUS', arr_airport: 'TPE', dep_local: '2026-12-30T18:00', dep_tz: 'Asia/Seoul', arr_local: '2026-12-30T19:40', arr_tz: 'Asia/Taipei', version: 1 });
+  mock.tables.flight_segment_passengers.push({ segment_id: id(920), member_id: id(21) });
   mock.tables.wallet_items.push({ id: id(980), trip_id: id(41), title: '合成當日入場預約', category: 'ticket', created_by: id(21), version: 1, use_local: '2026-12-26T14:00', tz: 'Asia/Seoul', reservation_status: 'reserved', payment_status: 'paid', ticket_status: 'received' });
   mock.tables.wallet_item_holders.push({ wallet_item_id: id(980), member_id: id(21) });
   // A document exercises the real detail action; no ticket codes or private fields in screenshots.
@@ -54,6 +57,14 @@ for (const width of [360, 390, 430, 1440]) for (const theme of ['sky', 'postcard
     await page.addInitScript(value => localStorage.setItem('app-theme', value), theme);
     await page.goto(tripPath);
     await expect(page.getByTestId('travel-today')).toContainText('合成晨間散步');
+    const today = page.getByTestId('travel-today');
+    await expectUnbrokenTransportTimes(today.locator('.today-transport'), ['18:00 韓國時間', '19:40 台灣時間']);
+    const todayTicket = today.getByRole('button', { name: /合成當日入場預約.*查看詳情/ });
+    await tap(todayTicket);
+    await expect(page.getByRole('dialog')).toContainText('合成當日入場預約');
+    await expect(page.getByRole('link', { name: '開啟文件', exact: true })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toHaveCount(0); await expect(todayTicket).toBeFocused();
     await capture(page, 'trip-home', width, theme);
     const floatingAdd = page.getByRole('button', { name: '新增行程', exact: true });
     const add = width < 1024 ? floatingAdd : page.getByRole('button', { name: '新增行程 · 加行程', exact: true });
@@ -113,7 +124,7 @@ test('production tap counts under the original defaults and the two non-default 
   const click = async (target: Locator) => { await target.click(); count++; };
   await page.goto('/');
   await expect(page.getByTestId('travel-today')).toContainText('合成當日入場預約');
-  await click(page.getByTestId('travel-today').getByRole('button', { name: /合成當日入場預約/ }));
+  await click(page.getByTestId('travel-today').getByRole('button', { name: /合成當日入場預約.*查看詳情/ }));
   await expect(page.getByRole('dialog')).toBeVisible(); steps.ticketDetail = count; expect(count).toBe(1);
   for (const total of [3, 4]) {
     mock.tables.trip_participants = [22, 21, 23, 20].slice(0, total).map(member => ({ trip_id: id(41), member_id: id(member), kind: 'group_member' }));
