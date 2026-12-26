@@ -34,7 +34,7 @@ export function ExpenseList({ expenses, loading, memberName, base, rates, locked
     return <ExpenseSkeleton />;
   if (!expenses.length)
     return <EmptyState place="food" title="還沒有支出紀錄">按「記一筆」，一起分攤旅途的美好。</EmptyState>;
-  return <div className="expense-date-groups">
+  return <div className="expense-dates">
     {[...groups].map(([key, rows]) => <section key={key}>
       <h3 className="expense-date">
         {key.slice(5)}

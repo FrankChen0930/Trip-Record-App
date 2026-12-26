@@ -72,7 +72,7 @@
   color: var(--color-ink-muted);
   font-size: 14px;
 }
-.expense-date-groups {
+.expense-dates {
   display: grid;
   gap: 20px;
   margin-top: 16px;
