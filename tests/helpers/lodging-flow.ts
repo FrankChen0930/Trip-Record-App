@@ -46,9 +46,19 @@ export async function lodgingFlow(page:Page,trip:string,memberIds:string[],relog
   await modal.getByRole('button',{name:'儲存住宿',exact:true}).click();await expect(modal).toHaveCount(0);
  }
  await inspectLodging(page);
+ // The backend SELECT has no ordering guarantee. Wait for and edit the named booking,
+ // rather than assuming the last card is still the second hotel after a refetch.
+ const secondStay=page.locator('.travel-stay').filter({has:page.getByRole('heading',{name:'🏨 B11 第二飯店',exact:true})});
+ const editSecondStay=async()=>{
+  await expect(secondStay).toHaveCount(1);
+  await secondStay.getByRole('button',{name:'編輯住宿',exact:true}).click();
+  const modal=page.getByRole('dialog',{name:'編輯住宿',exact:true});
+  await expect(modal.getByLabel('住宿名稱',{exact:true})).toHaveValue('B11 第二飯店');
+  await expect(modal.getByRole('group',{name:/^房間 \d+$/})).toHaveCount(2);
+ };
  // Gaps and overlaps remain saveable, without changing the booking count.
  const editSecond=async(start:string)=>{
-  await page.getByRole('button',{name:'編輯住宿',exact:true}).last().click();
+  await editSecondStay();
   await page.getByLabel('入住當地時間',{exact:true}).fill(start);
   await page.getByRole('button',{name:'儲存住宿',exact:true}).click();await expect(page.locator('.modal-overlay')).toHaveCount(0);
  };
@@ -57,7 +67,7 @@ export async function lodgingFlow(page:Page,trip:string,memberIds:string[],relog
  await editSecond('2027-01-18T15:00');await inspectLodging(page);
  await page.reload();await inspectLodging(page);
  await relogin();await page.goto(`/trip/${trip}/wallet`);await inspectLodging(page);
- await page.getByRole('button',{name:'編輯住宿',exact:true}).last().click();
+ await editSecondStay();
  await expect(page.getByRole('group',{name:'房間 2',exact:true}).getByLabel('各房原幣價格',{exact:true})).toHaveValue('200');
  await page.getByRole('button',{name:'取消',exact:true}).click();
 }
