@@ -3,6 +3,9 @@ import type { Locator, Page } from '@playwright/test';
 import { expectUnbrokenTransportTimes } from '../helpers/today-card';
 import { showCandidates } from '../helpers/plan-controls';
 import { mkdirSync, writeFileSync } from 'node:fs';
+import { todayMidnightTests } from './today-midnight';
+
+todayMidnightTests();
 
 test.use({ phase1: true, member: 21, clockTime: '2026-12-26T00:30:00Z', timezoneId: 'America/Los_Angeles' });
 const tripPath = `/trip/${id(41)}`;

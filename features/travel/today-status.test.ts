@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fixedItineraryZone, todayStatus, todayTransportLabel } from './today-status.ts';
+import { localDate, todayWallet } from './selection.ts';
+import type { Wallet } from './types.ts';
 
 const stops = [
   { id: 'a', day: 1, start_time: '09:00:00', end_time: '10:00:00', item_type: 'activity' as const },
@@ -8,6 +10,34 @@ const stops = [
   { id: 'c', day: 3, start_time: '08:00', end_time: null, item_type: 'activity' as const },
 ];
 const status = (time: string, items = stops) => todayStatus(items, '2026-12-26', 'Asia/Seoul', new Date(time));
+test('Taipei trip days and Seoul ticket days stay independent through 23:00–01:00', () => {
+  const items = [
+    { id: 'day-one', day: 1, start_time: null, end_time: null, item_type: 'activity' as const },
+    { id: 'day-two', day: 2, start_time: null, end_time: null, item_type: 'activity' as const },
+  ];
+  const tickets = ['Asia/Taipei', 'Asia/Seoul'].flatMap(tz => ['2026-12-26', '2026-12-27'].map(date => ({
+    id: `${tz}/${date}`, use_local: `${date}T14:00`, tz, reservation_status: 'reserved', ticket_status: 'received',
+  } as Wallet)));
+  const holders = tickets.map(w => ({ wallet_item_id: w.id, member_id: 'synthetic-member' }));
+  for (const [time, taipeiDate, seoulDate] of [
+    ['2026-12-26T14:30Z', '2026-12-26', '2026-12-26'],
+    ['2026-12-26T15:30Z', '2026-12-26', '2026-12-27'],
+    ['2026-12-26T16:30Z', '2026-12-27', '2026-12-27'],
+    ['2026-12-26T17:30Z', '2026-12-27', '2026-12-27'],
+  ]) {
+    const now = new Date(time);
+    const zone = fixedItineraryZone('Asia/Taipei', now);
+    const status = todayStatus(items, '2026-12-26', zone, now);
+    assert.equal(status.date, taipeiDate);
+    assert.equal(status.item?.id, taipeiDate === '2026-12-26' ? 'day-one' : 'day-two');
+    assert.equal(localDate(now, 'Asia/Seoul'), seoulDate);
+    assert.deepEqual(todayWallet(tickets, holders, 'synthetic-member', now).map(w => w.id).sort(),
+      [`Asia/Taipei/${taipeiDate}`, `Asia/Seoul/${seoulDate}`].sort());
+    // K02's explicitly zoned ticket must be today in the fixture's zone.
+    const own = tickets.find(w => w.id === `Asia/Taipei/${localDate(now, zone)}`)!;
+    assert.deepEqual(todayWallet([own], holders, 'synthetic-member', now), [own]);
+  }
+});
 test('before first stop and between stops selects next, accepting seconds', () => {
   assert.equal(status('2026-12-25T23:30Z').item?.id, 'a');
   assert.equal(status('2026-12-25T23:30Z').label, '下一站');

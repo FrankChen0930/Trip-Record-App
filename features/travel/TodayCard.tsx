@@ -54,6 +54,7 @@ export function TodayCard({ trip, items, home = false, onSelectDay }: { trip: Tr
   const stays = data ? tonightStays(data.stays, now).filter(s => data.guests.some(g => g.stay_id === s.id && g.member_id === myId)) : [];
   const zone = fixedItineraryZone(declaredStart, now, DESTINATIONS ? destination.query.data?.segments : [], data?.stays, data?.flights);
   const date = localDate(now, zone);
+  const todayZoneLabel = zone === 'UTC' ? zoneCity(zone) : `${zoneCity(zone)}時間`;
   const segments = [...(data?.flights ?? []).filter(f => data?.passengers.some(p => p.segment_id === f.id && p.member_id === myId)).map(f => ({ id: f.id, label: `${f.flight_no ?? '航班'} ${f.dep_airport ?? ''} → ${f.arr_airport ?? ''}`, dep: f.dep_local, arr: f.arr_local, depTz: f.dep_tz, arrTz: f.arr_tz })), ...(data?.transports ?? []).filter(t => t.dep_local && t.dep_tz).map(t => ({ id: t.id, label: `${t.from_station ?? ''} → ${t.to_station ?? ''}`, dep: t.dep_local!, arr: t.arr_local, depTz: t.dep_tz!, arrTz: t.arr_tz }))].filter(s => instant(s.dep, s.depTz) >= now.getTime()).sort((a, b) => instant(a.dep, a.depTz) - instant(b.dep, b.depTz));
   const status = todayStatus(items, trip.start_date, zone, now, DESTINATIONS && (destination.query.data?.day_zero ?? false));
   const next = status.item;
@@ -84,6 +85,7 @@ export function TodayCard({ trip, items, home = false, onSelectDay }: { trip: Tr
         <div className="today-scenery"><Landscape scene={sceneFor(trip.name)} /></div>
         <div className="today-home-copy">
           <h2>{trip.name} · 今天</h2>
+          <p className="ui-muted" title={zone}>行程今天：{date.slice(5).replace('-', '/')} · {todayZoneLabel}</p>
           {query.isPending ? <p role="status">載入旅行資料中…</p> : query.isError ? <div role="alert">旅行資料載入失敗 <Button variant="ghost" onClick={() => query.refetch()}>重試</Button></div> : <>
             <p className="today-home-next" title={`${date} ${next?.start_time ?? ''} ${zone}`}>
               {status.label} {next && `${next.start_time?.slice(0, 5) ?? ''} ${next.location}`}
@@ -110,6 +112,7 @@ export function TodayCard({ trip, items, home = false, onSelectDay }: { trip: Tr
   return (
     <section data-testid="travel-today" className="ui-panel today-board today-trip">
       <h2 className="today-board-title">今天</h2>
+      <p className="ui-muted col-span-full" title={zone}>行程今天：{date.slice(5).replace('-', '/')} · {todayZoneLabel}</p>
       {query.isPending ? <p role="status">載入旅行資料中…</p> : query.isError ? <p role="alert">
         旅行資料載入失敗 <Button onClick={() => query.refetch()}>重試</Button>
       </p> : <>
@@ -128,6 +131,7 @@ export function TodayCard({ trip, items, home = false, onSelectDay }: { trip: Tr
         </section>
         <section className="today-tickets">
           <div className="today-row-head"><Bubble tint="b"><Ticket /></Bubble><h3>今天的票券</h3></div>
+          <p className="ui-muted">依各張票券的使用時區判定今天</p>
           <div className="today-ticket-list">
             {tickets.length ? tickets.map(ticket => <button key={ticket.id} className="today-ticket" onClick={() => setOpened(ticket)} title={`${ticket.use_local} ${ticket.tz}`}>
               <Ticket size={16} aria-hidden="true" />

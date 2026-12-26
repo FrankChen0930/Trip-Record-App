@@ -4,12 +4,18 @@ import { test, expect } from '@playwright/test';
 import { makeFixture, signIn, logout, shot, localStatus, saveMarker, dataSnapshot, preventExternalTraffic } from './support';
 import { sql } from '../../scripts/local/common.mjs';
 import { literal as q, snapshotFingerprint } from '../../scripts/local/verify-support.mjs';
+import { fixedItineraryZone } from '../../features/travel/today-status';
+import { localDate } from '../../features/travel/selection';
 
 test('K01 → K02 → K03 / retained real Korea trip',async({page})=>{
   test.setTimeout(240_000);
   const startedAt=new Date().toISOString(),f=await makeFixture(),s=localStatus();
   const name=`LOCAL 韓國行 ${f.trip.slice(0,8)}`,candidate='合成弘大咖啡',expense='合成韓元晚餐',ticket='合成今日入場券';
-  const date=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Seoul',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+  // A new fixture has no destination segments, stays or flights. Read the same
+  // persisted zone as TodayCard instead of assuming a Korean trip uses Seoul.
+  const fixtureTrip=dataSnapshot(f.trip).trip;
+  const zone=fixedItineraryZone(fixtureTrip.start_timezone,new Date());
+  const date=localDate(new Date(),zone);
   // Fixture setup only. All K01–K03 actions below use the actual browser UI.
   sql(s.DB_URL,`update trips set name=${q(name)},base_currency='KRW',start_date=${q(date)}::date,end_date=${q(date)}::date+3 where id=${q(f.trip)};`);
   await preventExternalTraffic(page);await signIn(page,f.owner);await shot(page,'korea-login');
@@ -36,6 +42,7 @@ test('K01 → K02 → K03 / retained real Korea trip',async({page})=>{
   await test.step('K02 own ticket, today, KRW expense and footprint',async()=>{
     await page.goto(`/trip/${f.trip}/wallet`);await page.getByRole('button',{name:'新增票券',exact:true}).click();
     await page.getByLabel('票券名稱').fill(ticket);await page.getByLabel('票券類別').selectOption('ticket');await page.getByLabel('使用當地時間').fill(date+'T14:00');
+    await page.getByLabel('當地時區',{exact:true}).fill(zone);
     await page.getByLabel('預約狀態').selectOption('reserved');await page.getByRole('button',{name:'儲存票券',exact:true}).click();
     await expect(page.getByRole('region',{name:'我的票券'})).toContainText(ticket);await shot(page,'korea-k02-own-ticket');
     await page.getByRole('button',{name:new RegExp(ticket+'.*查看詳情')}).click();await page.getByRole('button',{name:'編輯自己的私人資料'}).click();

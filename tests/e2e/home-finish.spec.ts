@@ -1,6 +1,9 @@
 import { test, expect, id } from './mock';
 import type { Locator, Page } from '@playwright/test';
 import { expectUnbrokenTransportTimes } from '../helpers/today-card';
+import { todayMidnightTests } from './today-midnight';
+
+todayMidnightTests();
 
 test.use({ phase1: true, member: 21, clockTime: '2026-12-25T23:30:00Z', timezoneId: 'America/Los_Angeles' });
 test.beforeEach(async ({ mock }) => {
