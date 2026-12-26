@@ -1,0 +1,14 @@
+{
+  "candidates": [
+    { "name": "合成松雲步道", "name_local": "합성 솔구름 길", "category": "attraction", "city": "首爾", "cost": { "amount_minor": "0", "currency": "KRW", "unit": "person" }, "status": "unconfirmed" },
+    { "name": "合成月光咖啡", "name_local": "합성 달빛 카페", "category": "cafe", "city": "首爾", "cost": null, "status": "unconfirmed" },
+    { "name": "合成星葉食堂", "name_local": "합성 별잎 식당", "category": "restaurant", "city": "首爾", "cost": { "amount_minor": "15000", "currency": "KRW", "unit": "person" }, "status": "unconfirmed" },
+    { "name": "合成紙舟展館", "city": "首爾", "cost": null, "status": "unconfirmed" },
+    { "name": "合成風鈴書店", "city": "首爾", "cost": null, "status": "unconfirmed" },
+    { "name": "合成雨點花園", "city": "首爾", "cost": null, "status": "unconfirmed" },
+    { "name": "合成晨露茶屋", "city": "首爾", "cost": null, "status": "unconfirmed" },
+    { "name": "合成銀河廣場", "city": "首爾", "cost": null, "status": "unconfirmed" },
+    { "name": "合成星葉食堂", "name_local": "합성 별잎 식당", "category": "restaurant", "city": "首爾", "cost": { "amount_minor": "15000", "currency": "KRW", "unit": "person" }, "status": "unconfirmed" },
+    { "name": "合成雙說法館", "city": "首爾", "cost": null, "status": "unconfirmed", "sources": [{ "title": "合成來源甲", "claim": "週一開放" }, { "title": "合成來源乙", "claim": "週一休館" }] }
+  ]
+}

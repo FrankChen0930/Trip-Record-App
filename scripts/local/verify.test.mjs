@@ -70,3 +70,10 @@ test('trial trip counter import has no service side effects',()=>{
   const r=spawnSync(process.execPath,['--input-type=module','-e',"await import('./scripts/local/count-trial-trips.mjs')"],{encoding:'utf8',timeout:10000});
   assert.equal(r.status,0,r.stderr);assert.equal(r.stdout,'');
 });
+
+test('AI candidate suite lists three real-local scenarios offline',()=>{
+  const r=spawnSync(process.execPath,[join(root,'node_modules/@playwright/test/cli.js'),'test','--config',join(root,'playwright.local.config.ts'),'--list'],{
+    cwd:root,encoding:'utf8',timeout:20000,env:{PATH:process.env.PATH,LOCAL_LAYER:'c',LOCAL_SUITE:'ai-candidates',LOCAL_APP_URL:'http://127.0.0.1:3100'},
+  });
+  assert.equal(r.status,0,r.stderr);assert.match(r.stdout,/Total: 3 tests in 1 file/);assert.match(r.stdout,/ai-candidates\.spec\.ts/);
+});

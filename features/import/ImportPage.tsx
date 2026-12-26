@@ -133,15 +133,18 @@ function ImportItemDetails({ row }: { row: PreviewItem }) {
 export default function ImportPage({ tripId, local = false }: { tripId: string; local?: boolean }) {
   const [identity, setIdentity] = useState('loading');
   useEffect(() => {
-    let active = true;
-    void supabase.auth.getSession().then(({ data }) => { if (active) setIdentity(data.session?.user.id ?? 'signed-out'); });
-    const { data } = supabase.auth.onAuthStateChange((_event, session) => setIdentity(session?.user.id ?? 'signed-out'));
+    let active = true, receivedAuthEvent = false;
+    void supabase.auth.getSession().then(({ data }) => { if (active && !receivedAuthEvent) setIdentity(data.session?.user.id ?? 'signed-out'); });
+    const { data } = supabase.auth.onAuthStateChange((_event, session) => {
+      receivedAuthEvent = true;
+      if (active) setIdentity(session?.user.id ?? 'signed-out');
+    });
     return () => { active = false; data.subscription.unsubscribe(); };
   }, []);
   if (identity === 'loading') return <main className="ui-page"><Notice role="status">正在確認登入狀態…</Notice></main>;
-  return <ImportWorkspace key={`${tripId}:${identity}`} tripId={tripId} local={local} />;
+  return <ImportWorkspace key={`${tripId}:${identity}`} tripId={tripId} local={local} identity={identity} />;
 }
-function ImportWorkspace({ tripId, local }: { tripId: string; local: boolean }) {
+function ImportWorkspace({ tripId, local, identity }: { tripId: string; local: boolean; identity: string }) {
   const [entry, setEntry] = useState<'advanced' | 'conversation'>('advanced');
   const [reply, setReply] = useState('');
   const draft = useRef<CandidateDraft | undefined>(undefined);
@@ -165,12 +168,35 @@ function ImportWorkspace({ tripId, local }: { tripId: string; local: boolean }) 
     if (!local) return undefined;
     const { data, error } = await supabase.auth.getSession();
     if (error || !data.session) throw new Error('請先登入本機合成帳號');
+    if (data.session.user.id !== identity) throw new Error('登入帳號已變更，請重新預覽');
     return data.session.access_token;
-  }, [local]);
+  }, [identity, local]);
   const [text, setText] = useState(''), [preview, setPreview] = useState<Preview>(), [selected, setSelected] = useState<string[]>([]);
   const [atomic, setAtomic] = useState(false), [dialog, setDialog] = useState(false), [receipt, setReceipt] = useState<Receipt>(), [history, setHistory] = useState<Receipt[]>([]);
   const [undoResult, setUndoResult] = useState<UndoPlan>();
   const [error, setError] = useState(''), [message, setMessage] = useState(''), [busy, setBusy] = useState(false);
+  function openConfirmation() {
+    if (!window.history.state?.importConfirm) window.history.pushState({ ...window.history.state, importConfirm: true }, '');
+    setDialog(true);
+  }
+  function closeConfirmation() {
+    setDialog(false);
+    if (window.history.state?.importConfirm) window.history.back();
+  }
+  useEffect(() => {
+    if (!dialog) return;
+    const back = () => setDialog(false);
+    window.addEventListener('popstate', back);
+    return () => window.removeEventListener('popstate', back);
+  }, [dialog]);
+  useEffect(() => () => {
+    if (window.history.state?.importConfirm) {
+      const state = { ...window.history.state };
+      delete state.importConfirm;
+      window.history.replaceState(state, '');
+    }
+  }, []);
+
   useEffect(() => {
     let active = true;
     (async () => historyMock(tripId, await token()))()
@@ -383,6 +409,9 @@ function ImportWorkspace({ tripId, local }: { tripId: string; local: boolean }) 
             <Badge>尚未寫入</Badge>
           </div>
           <p className="ui-muted">相依項必須一併勾選。確認後才會寫入{mode}。</p>
+          {preview.items.some(i => i.item.sources.length > 1) && <Notice tone="warning" data-testid="ai-source-review">
+            來源說法待核對：{preview.items.filter(i => i.item.sources.length > 1).map(i => itemTitle(i.item)).join('、')}。請先核對各來源，App 不會裁定哪個說法正確。
+          </Notice>}
           <div className="import-counts" aria-label="篩選預覽項目">
             <button
               className="ui-chip"
@@ -456,11 +485,11 @@ function ImportWorkspace({ tripId, local }: { tripId: string; local: boolean }) 
             <Button
               disabled={busy || !writable.length}
               icon={<Check aria-hidden="true" />}
-              onClick={() => setDialog(true)}>確認所選項目</Button>
+              onClick={openConfirmation}>確認所選項目</Button>
           </div>
           <Modal
             isOpen={dialog}
-            onClose={() => { if (!busy) setDialog(false); }}
+            onClose={() => { if (!busy) closeConfirmation(); }}
             title="確認本次預覽">
             <p>現在寫入 {mode}：{writable.length} 筆</p>
             <p>目標：目前旅程。重複與拒絕項目不寫入。</p>
@@ -473,7 +502,7 @@ function ImportWorkspace({ tripId, local }: { tripId: string; local: boolean }) 
               <Button
                 variant="secondary"
                 disabled={busy}
-                onClick={() => setDialog(false)}>取消</Button>
+                onClick={closeConfirmation}>取消</Button>
               <Button
                 busy={busy}
                 disabled={busy}
@@ -483,7 +512,7 @@ function ImportWorkspace({ tripId, local }: { tripId: string; local: boolean }) 
                   const result = response.data;
                   setReceipt(result);
                   setHistory(rows => [...rows.filter(r => r.batchId !== result.batchId), result]);
-                  setDialog(false);
+                  closeConfirmation();
                 })}>套用至 {mode}</Button>
             </div>
           </Modal>

@@ -84,3 +84,19 @@ test('stable draft ids retry concurrently once; changed content refuses reuse, n
   const version=adaptCandidateReply(JSON.stringify(changed),'synthetic-trip',{...draft,requestId:'ai-next-version'});
   assert.notEqual(version.request_id,p.request.request_id);
 });
+
+test('every advertised category, currency and cost unit remains accepted by the original contract',()=>{
+  for(const category of placeCategories) assert.equal(validateImport(adapt({candidates:[{name:'合成',category}]})).ok,true);
+  for(const currency of Object.keys(currencyExponents)) for(const unit of ['person','item','night','person_night','group']) {
+    assert.equal(validateImport(adapt({candidates:[{name:'合成',cost:{currency,unit,amount_minor:'0'}}]})).ok,true);
+  }
+});
+test('verified actor, target and revoked grants still bound adapter requests at service time',async()=>{
+  const {actor,auth,service,repo}=setup(),request=adapt(aiSample);
+  await assert.rejects(service.preview({id:'foreign-user'},JSON.stringify(request)),/Permission/);
+  const foreign=structuredClone(request);foreign.target.id='foreign-trip';
+  await assert.rejects(service.preview(actor,JSON.stringify(foreign)),/Permission/);
+  const preview=await service.preview(actor,JSON.stringify(request));auth.enabled=false;
+  await assert.rejects(service.apply(actor,preview,['candidate-1'],preview.hash),/Permission/);
+  assert.equal(repo.rows.size,0);
+});
