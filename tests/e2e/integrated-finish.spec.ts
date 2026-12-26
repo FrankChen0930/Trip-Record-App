@@ -55,13 +55,16 @@ for (const width of [360, 390, 430, 1440]) for (const theme of ['sky', 'postcard
     await page.goto(tripPath);
     await expect(page.getByTestId('travel-today')).toContainText('合成晨間散步');
     await capture(page, 'trip-home', width, theme);
-    await tap(page.getByRole('button', { name: '新增行程', exact: true }));
+    const floatingAdd = page.getByRole('button', { name: '新增行程', exact: true });
+    const add = width < 1024 ? floatingAdd : page.getByRole('button', { name: '新增行程 · 加行程', exact: true });
+    if (width >= 1024) await expect(floatingAdd).toBeHidden();
+    await tap(add);
     let dialog = page.getByRole('dialog');
     await dialog.getByLabel('地點', { exact: true }).fill('合成命中站');
     await hit(dialog.getByRole('button', { name: '儲存行程', exact: true }));
     await page.keyboard.press('Escape');
     await expect(dialog).toHaveCount(0);
-    await expect(page.getByRole('button', { name: '新增行程', exact: true })).toBeFocused();
+    await expect(add).toBeFocused();
     const more = page.getByRole('button', { name: '更多', exact: true });
     await tap(more);
     dialog = page.getByRole('dialog', { name: '更多', exact: true });
