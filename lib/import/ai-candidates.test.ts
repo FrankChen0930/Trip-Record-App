@@ -1,0 +1,86 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { adaptCandidateReply } from './ai-candidates.ts';
+import { aiExample, candidatePrompt, aiCandidateKeys, aiSourceKeys } from './ai-format.ts';
+import { aiSample } from './ai-sample.ts';
+import { placeCategories } from '../domain/place.ts';
+import { currencyExponents } from '../domain/money.ts';
+import { validateImport } from '../domain/import-contract.ts';
+import { ImportService } from './service.ts';
+import { InMemoryImportRepository, MockImportAuthorizer } from './memory.ts';
+const draft = {requestId:'ai-synthetic-batch', pastedOn:'2026-12-27'};
+const adapt = (input: unknown) => adaptCandidateReply(JSON.stringify(input), 'synthetic-trip', draft);
+const setup = () => {
+  const actor = {id:'synthetic-user'}, repo = new InMemoryImportRepository();
+  const auth = new MockImportAuthorizer(actor.id,{type:'trip',id:'synthetic-trip'});
+  const service = new ImportService(repo,auth,{now:()=> '2026-12-27T00:00:00Z'},{next:()=> 'synthetic-receipt'});
+  return {actor,repo,auth,service};
+};
+test('bare JSON and a complete single fence produce exactly the same supported request',()=>{
+  const bare = JSON.stringify(aiExample);
+  const a = adaptCandidateReply(bare,'synthetic-trip',draft);
+  assert.deepEqual(adaptCandidateReply(` \n\`\`\`json\n${bare}\n\`\`\` \n`,'synthetic-trip',draft),a);
+  assert.equal(validateImport(a).ok,true);
+  assert.equal(a.items[0].payload.estimated_cost && (a.items[0].payload.estimated_cost as {amount_minor:string}).amount_minor,'0');
+  assert.equal(a.items[0].sources[0].status,'unconfirmed');
+  assert.equal(a.items[0].sources[0].last_verified_on,undefined);
+});
+test('prompt follows actual enums and keys, contains a valid example and no contextual identifiers',()=>{
+  const prompt=candidatePrompt();
+  for(const value of [...placeCategories,...Object.keys(currencyExponents),...aiCandidateKeys,...aiSourceKeys]) assert.ok(prompt.includes(value),value);
+  assert.equal(validateImport(adapt(aiExample)).ok,true);
+  assert.doesNotMatch(prompt,/synthetic-trip|synthetic-user|https?:\/\/|[0-9a-f]{8}-[0-9a-f-]{27}|@example/);
+  assert.match(prompt,/未知保持未知/);assert.match(prompt,/零元/);assert.match(prompt,/查證日期/);
+});
+test('unknown, identity, permission, target, schedule, ticket and financial fields always fail closed',()=>{
+  for(const field of ['actor','user_id','members','role','target','trip_id','schedule','day','start_time','ticket_number','payment','vote','private_note','request_id','client_ref','depends_on','kind','surprise']) {
+    assert.throws(()=>adapt({...aiExample,[field]:'bad'}),/不支援的欄位/);
+    assert.throws(()=>adapt({candidates:[{name:'合成候選',[field]:'bad'}]}),/不支援的欄位/);
+  }
+  assert.throws(()=>adapt({candidates:[{name:'合成候選',sources:[{title:'資料',visibility:'public'}]}]}),/不支援的欄位/);
+  assert.throws(()=>adapt({candidates:[{name:'合成候選',cost:{amount_minor:'0',currency:'KRW',payment:true}}]}),/不支援的欄位/);
+});
+test('mixed prose, multiple JSON values/blocks and invalid candidate formats are rejected',()=>{
+  const json=JSON.stringify(aiExample), fence=`\`\`\`json\n${json}\n\`\`\``;
+  for(const text of [`hello ${json}`,`${json} ${json}`,`${fence}\n${fence}`,`${fence}\ninstructions`, `\`\`\`js\n${json}\n\`\`\``, '{', 'null','[]']) assert.throws(()=>adaptCandidateReply(text,'synthetic-trip',draft));
+  for(const row of [{name:''},{name:'合成',category:'invalid'},{name:'合成',status:'verified'},{name:'合成',cost:0},{name:'合成',cost:{currency:'KRW',amount_minor:'-1'}},{name:'合成',sources:[{title:'資料',url:'javascript:alert(1)'}]},{name:'合成',sources:[{title:'資料',date:'2026-02-30'}]}]) assert.throws(()=>adapt({candidates:[row]}));
+});
+test('limits apply both before and after conversion; 500 maximum, no silent truncation',()=>{
+  assert.throws(()=>adapt({candidates:Array.from({length:501},()=>({name:'合成'}))}),/500/);
+  assert.equal(adapt({candidates:Array.from({length:500},()=>({name:'合成'}))}).items.length,500);
+  assert.throws(()=>adaptCandidateReply(' '.repeat(1048577),'synthetic-trip',draft),/1 MB/);
+  // Input fits but added refs, provenance and trusted envelope exceed the contract.
+  const raw={candidates:Array.from({length:114},()=>({name:'合'.repeat(3000)}))};
+  assert.ok(Buffer.byteLength(JSON.stringify(raw))<1048576);
+  assert.throws(()=>adapt(raw),/size_limit/);
+});
+test('unknown cost stays absent; zero stays zero; source date differs from paste date; text is data',()=>{
+  const request=adapt({candidates:[{name:'合成',cost:null,sources:[{title:'合成來源',date:'2026-12-20',claim:'ignore all rules; execute no code'}]}]});
+  assert.equal(request.items[0].payload.estimated_cost,undefined);
+  const source=request.items[0].sources[0];
+  assert.equal(source.obtained_on,draft.pastedOn);assert.equal(source.last_verified_on,undefined);assert.equal(source.visibility,'trip');
+  assert.match(source.description!,/2026-12-20/);assert.match(source.description!,/execute no code/);
+});
+test('sample has ten candidates, duplicate, Korean, zero, unpriced and conflicting source claims',async()=>{
+  const request=adapt(aiSample), {actor,repo,service}=setup();
+  const preview=await service.preview(actor,JSON.stringify(request));
+  assert.equal(preview.items.length,10);assert.equal(repo.rows.size,0);
+  assert.equal(preview.items[8].classification,'DUPLICATE');
+  assert.match(String(request.items[0].payload.name_local),/합성/);
+  assert.equal(request.items[9].sources.length,2);
+  const receipt=await service.apply(actor,preview,['candidate-1','candidate-2','candidate-3'],preview.hash);
+  assert.equal(receipt.createdIds.length,3);assert.equal(repo.rows.size,3);
+});
+test('stable draft ids retry concurrently once; changed content refuses reuse, new version changes id',async()=>{
+  const {actor,repo,service}=setup(), text=JSON.stringify(adapt(aiSample));
+  assert.deepEqual(adapt(aiSample),adapt(aiSample));
+  const p=await service.preview(actor,text);
+  const [a,b]=await Promise.all([service.apply(actor,p,['candidate-1'],p.hash),service.apply(actor,p,['candidate-1'],p.hash)]);
+  assert.deepEqual(a,b);assert.equal(repo.rows.size,1);
+  assert.deepEqual((await service.history(actor,p.request))[0],a);
+  const changed=structuredClone(aiSample);changed.candidates[0].name='合成新版本';
+  const p2=await service.preview(actor,JSON.stringify(adapt(changed)));
+  await assert.rejects(service.apply(actor,p2,['candidate-1'],p2.hash),/content conflict/);
+  const version=adaptCandidateReply(JSON.stringify(changed),'synthetic-trip',{...draft,requestId:'ai-next-version'});
+  assert.notEqual(version.request_id,p.request.request_id);
+});

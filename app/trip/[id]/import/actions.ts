@@ -2,6 +2,7 @@
 import { cookies } from 'next/headers';
 import { randomUUID } from 'node:crypto';
 import { AI_IMPORT } from '@/lib/featureFlags';
+import { adaptCandidateReply, type CandidateDraft } from '@/lib/import/ai-candidates';
 import type { ImportRequest } from '@/lib/domain/import-contract';
 import { requireMember } from '@/lib/serverAuth';
 import { createRequestContext } from '@/lib/server/context';
@@ -35,10 +36,11 @@ async function result<T>(operation: () => Promise<T>): Promise<ActionResult<T>> 
   try { return {ok:true,data:await operation()}; }
   catch(error) { return {ok:false,error:error instanceof Error ? error.message : '匯入操作失敗'}; }
 }
-export async function previewMock(tripId: string, text: string, atomic: boolean, token?: string) {
+export async function previewMock(tripId: string, text: string, atomic: boolean, token?: string, draft?: CandidateDraft) {
   return result(async () => {
     if (Buffer.byteLength(text) > 1048576) throw new Error('匯入輸入超過 1 MB');
     const entry = await workspace(tripId, token), {service,actor}=entry;
+    if (draft) text = JSON.stringify(adaptCandidateReply(text, tripId, draft));
     const request = service.parse(text);
     if (request.target.type !== 'trip' || request.target.id !== tripId) throw new Error('目標與目前旅程不同，請修正 JSON target；不會自動改寫目標');
     const preview = await service.preview(actor, text, atomic);
