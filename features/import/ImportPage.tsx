@@ -60,7 +60,9 @@ function friendlyError(error: string) {
   if (/Select dependency/.test(error)) return '請勾選需要的相依項目，不會自動補選。';
   if (/Preview invalidated|VERSION_CONFLICT/.test(error)) return '資料已變更，請返回並重新預覽後再確認。';
   if (/Permission denied|FORBIDDEN/.test(error)) return '目前沒有操作權限，請確認登入與旅程權限。';
-  if (/^[A-Z_]+$/.test(error)) return '操作未完成，請確認登入與資料後重新預覽。';
+  if (/Failed to fetch|NetworkError|Load failed|fetch failed/i.test(error)) return '未收到操作結果，請先查看匯入歷史，確認是否成功後再重試。';
+  if (/unknown_field|invalid_|expected_|_required|size_limit|row_limit/.test(error)) return '格式不符，請檢查欄位與允許值；可複製修正提示後重新整理。';
+  if (!/[\u3400-\u9fff]/.test(error)) return '操作未完成，請確認登入與資料後重新預覽。';
   return error;
 }
 function costLabel(value: unknown) {
@@ -273,7 +275,7 @@ function ImportWorkspace({ tripId, local }: { tripId: string; local: boolean }) 
           <div className="import-actions">
             <Button disabled={busy || !reply.trim()} busy={busy} onClick={() => void run(async () => {
               if (new TextEncoder().encode(reply).length > 1048576) throw new Error('回覆超過 1 MB，請縮短內容');
-              draft.current ??= { requestId: `ai-${crypto.randomUUID()}`, pastedOn: new Date().toISOString().slice(0, 10) };
+              draft.current ??= { requestId: `ai-${crypto.randomUUID()}`, pastedOn: new Date().toLocaleDateString('sv-SE') };
               const response = await previewMock(tripId, reply, false, await token(), draft.current);
               if (!response.ok) throw new Error(response.error);
               setPreview(response.data.preview); setHistory(response.data.history);
