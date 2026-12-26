@@ -117,7 +117,7 @@ export default function TripMasterPage() {
     ? new Date(Date.parse(tripInfo.start_date + 'T00:00:00Z') + (activeDay - (showDayZero ? 0 : 1)) * 86400000).toISOString().slice(0, 10)
     : '';
   const activityItems = currentItems.filter(item => item.item_type === 'activity');
-  const visitedIds = records.data?.visits.flatMap(visit => visit.source_key.startsWith('item:') ? [visit.source_key.slice(5)] : []) ?? [];
+  const visitedIds = records.data?.visits.flatMap(visit => visit.source_key?.startsWith('item:') ? [visit.source_key.slice(5)] : []) ?? [];
   const visitedCount = activityItems.filter(item => visitedIds.includes(item.id)).length;
   const votingEnabled = pretripEnabled && tripInfo?.legacy_eligible === false;
   const todayStay = accommodations.find(stay => stay.day === activeDay);
