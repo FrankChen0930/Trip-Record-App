@@ -1,0 +1,47 @@
+import type { ItineraryItem } from '../../lib/types.ts';
+import { tripDay } from '../../lib/domain/time.ts';
+import { localDate } from './selection.ts';
+import { timeLabel, zoneCity } from './time-label.ts';
+
+type Stop = Pick<ItineraryItem, 'id' | 'day' | 'start_time' | 'end_time' | 'item_type'>;
+export type TodayStatus<T> = {
+  label: '下一站' | '進行中' | '今天的行程已結束' | '今天還沒排行程' | '時間待定';
+  date: string;
+  item?: T;
+  laterDay?: number;
+};
+const clock = (value: string | null) => value && /^([01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/.test(value)
+  ? value.length === 5 ? `${value}:00` : value : null;
+
+/** Fixed trip zone, calendar day and wall clocks; never reads the browser zone.
+ * Windows are [start, end). Without an end, a stop is a point in time.
+ * Untimed stops remain pending after timed stops finish. Tickets are separate.
+ */
+export function todayStatus<T extends Stop>(items: readonly T[], startDate: string, zone: string, now: Date, dayZero = false): TodayStatus<T> {
+  const date = localDate(now, zone);
+  const day = tripDay(startDate, date) - (dayZero ? 1 : 0);
+  const today = items.filter(item => item.day === day && item.item_type !== 'ticket');
+  const base = { date };
+  if (!today.length) return { ...base, label: '今天還沒排行程' };
+  const parts = new Intl.DateTimeFormat('en-GB', { timeZone: zone, hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }).formatToParts(now);
+  const time = ['hour', 'minute', 'second'].map(key => parts.find(p => p.type === key)!.value).join(':');
+  const timed = today.filter(item => clock(item.start_time)).sort((a, b) => clock(a.start_time)!.localeCompare(clock(b.start_time)!) || a.id.localeCompare(b.id));
+  const current = timed.find(item => clock(item.start_time)! <= time && (clock(item.end_time) ?? clock(item.start_time)!) > time);
+  if (current) return { ...base, label: '進行中', item: current };
+  const next = timed.find(item => clock(item.start_time)! >= time);
+  if (next) return { ...base, label: '下一站', item: next };
+  const untimed = today.find(item => !clock(item.start_time));
+  if (untimed) return { ...base, label: '時間待定', item: untimed };
+  const laterDay = items.filter(item => item.day > day && item.item_type !== 'ticket').sort((a, b) => a.day - b.day)[0]?.day;
+  return { ...base, label: '今天的行程已結束', laterDay };
+}
+
+/** These are clock zones, never airport or station names. Preserve supplied clocks. */
+export function todayTransportLabel(dep: string, depZone: string, arr: string | null, arrZone: string | null, today: string) {
+  const tomorrow = new Date(Date.parse(`${today}T00:00:00Z`) + 86400000).toISOString().slice(0, 10);
+  const prefix = dep.slice(0, 10) === today ? '今天' : dep.slice(0, 10) === tomorrow ? '明天' : timeLabel(dep, null).split(' ')[0];
+  const zoneLabel = (zone: string | null) => zone === 'Asia/Seoul' ? '韓國時間' : zone === 'Asia/Taipei' ? '台灣時間' : zone ? `${zoneCity(zone)}時間` : '';
+  const departure = `${timeLabel(dep, null)} ${zoneLabel(depZone)}`;
+  const arrival = `${timeLabel(arr, null, dep.slice(0, 10) !== arr?.slice(0, 10))} ${zoneLabel(arrZone)}`;
+  return `${prefix} · ${departure} → ${arrival}`.trim();
+}

@@ -1,0 +1,48 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { todayStatus, todayTransportLabel } from './today-status.ts';
+
+const stops = [
+  { id: 'a', day: 1, start_time: '09:00:00', end_time: '10:00:00', item_type: 'activity' as const },
+  { id: 'b', day: 1, start_time: '14:00', end_time: '15:00', item_type: 'activity' as const },
+  { id: 'c', day: 3, start_time: '08:00', end_time: null, item_type: 'activity' as const },
+];
+const status = (time: string, items = stops) => todayStatus(items, '2026-12-26', 'Asia/Seoul', new Date(time));
+test('before first stop and between stops selects next, accepting seconds', () => {
+  assert.equal(status('2026-12-25T23:30Z').item?.id, 'a');
+  assert.equal(status('2026-12-25T23:30Z').label, '下一站');
+  assert.equal(status('2026-12-26T02:00Z').item?.id, 'b');
+});
+test('inside a stop window including start is ongoing, end is exclusive', () => {
+  assert.equal(status('2026-12-26T00:00Z').label, '進行中');
+  assert.equal(status('2026-12-26T00:30Z').item?.id, 'a');
+  assert.equal(status('2026-12-26T01:00Z').label, '下一站');
+});
+test('after last stop reports finished with nearest later itinerary day', () => {
+  assert.deepEqual(status('2026-12-26T06:00Z'), { label: '今天的行程已結束', date: '2026-12-26', laterDay: 3 });
+  assert.equal(status('2026-12-26T06:00Z', stops.slice(0, 2)).laterDay, undefined);
+});
+test('empty day and ticket-only day never imply an itinerary', () => {
+  assert.equal(status('2026-12-27T00:00Z').label, '今天還沒排行程');
+  const ticket = { ...stops[0], item_type: 'ticket' as const };
+  assert.equal(todayStatus([ticket], '2026-12-26', 'Asia/Seoul', new Date('2026-12-26T00:00Z')).label, '今天還沒排行程');
+});
+test('untimed stops stay unknown, including after timed stops finish', () => {
+  const untimed = { ...stops[0], id: 'unknown', start_time: null, end_time: null };
+  assert.equal(status('2026-12-26T07:00Z', [untimed]).label, '時間待定');
+  assert.equal(status('2026-12-26T07:00Z', [...stops, untimed]).item?.id, 'unknown');
+});
+test('fixed trip zone crosses midnight independently of browser TZ; Day 0 mapping', () => {
+  const previous = process.env.TZ;
+  try {
+    process.env.TZ = 'America/Los_Angeles';
+    assert.equal(status('2026-12-25T23:30Z').date, '2026-12-26');
+    assert.equal(status('2026-12-25T23:30Z').label, '下一站');
+    assert.equal(todayStatus(stops.map(s => ({ ...s, day: s.day - 1 })), '2026-12-26', 'Asia/Seoul', new Date('2026-12-25T23:30Z'), true).item?.id, 'a');
+  } finally { if (previous === undefined) delete process.env.TZ; else process.env.TZ = previous; }
+});
+test('cross-day transport names the day and explicitly labels clock zones', () => {
+  assert.equal(todayTransportLabel('2026-12-30T18:00', 'Asia/Seoul', '2026-12-30T19:40', 'Asia/Taipei', '2026-12-26'), '12/30 · 12/30 18:00 韓國時間 → 19:40 台灣時間');
+  assert.match(todayTransportLabel('2026-12-27T18:00', 'Asia/Seoul', null, null, '2026-12-26'), /^明天 ·/);
+  assert.match(todayTransportLabel('2026-12-26T18:00', 'Asia/Seoul', '2026-12-27T01:00', 'Asia/Taipei', '2026-12-26'), /^今天 ·.*12\/27 01:00 台灣時間$/);
+});

@@ -12,15 +12,16 @@ import '@/features/itinerary/components/today.css';
 import { Button } from '@/components/ui/Button';
 import { useCurrentMember } from '@/features/members/hooks/useCurrentMember';
 import type { Trip, ItineraryItem } from '@/lib/types';
-import { todayWallet, tonightStays, localDate, instant, safeTravelUrl, nextItinerary } from './selection';
+import { todayWallet, tonightStays, localDate, instant, safeTravelUrl } from './selection';
+import { todayStatus, todayTransportLabel } from './today-status';
 import { useTravel } from './hooks';
 import { isTimeZone } from '@/lib/domain/time';
 import { categories, type Wallet } from './types';
 import { TravelDetails } from './TravelDetails';
-import { timeLabel, travelTimeLabel, zoneCity } from './time-label';
+import { timeLabel, zoneCity } from './time-label';
 import './travel.css';
 export const categoryIcons = { flight: '✈️', lodging: '🏨', transport: '🚆', ticket: '🎟️', experience: '✨', restaurant: '🍴', rental: '🚗', internet: '📶', insurance: '🛡️', other: '📎' };
-export function TodayCard({ trip, items, home = false }: { trip: Trip; items: ItineraryItem[]; home?: boolean; }) {
+export function TodayCard({ trip, items, home = false, onSelectDay }: { trip: Trip; items: ItineraryItem[]; home?: boolean; onSelectDay?: (day: number) => void }) {
   const destination = useDestinations(trip.id);
   const query = useTravel(trip.id);
   const { myId } = useCurrentMember();
@@ -35,8 +36,8 @@ export function TodayCard({ trip, items, home = false }: { trip: Trip; items: It
   const deviceTz = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const declaredStart = 'start_timezone' in trip ? String(trip.start_timezone) : '';
   const declaredEnd = 'end_timezone' in trip ? String(trip.end_timezone) : '';
-  const startZone = isTimeZone(declaredStart) ? declaredStart : sortedFlights[0]?.dep_tz ?? deviceTz;
-  const endZone = isTimeZone(declaredEnd) ? declaredEnd : sortedFlights.at(-1)?.arr_tz ?? deviceTz;
+  const startZone = isTimeZone(declaredStart) ? declaredStart : sortedFlights[0]?.dep_tz ?? 'Asia/Taipei';
+  const endZone = isTimeZone(declaredEnd) ? declaredEnd : sortedFlights.at(-1)?.arr_tz ?? startZone;
   const manual = 'manual_lifecycle' in trip ? trip.manual_lifecycle : null;
   const lifecycle = manual ?? ('lifecycle' in trip ? trip.lifecycle : null);
   const locked = lifecycle === 'completed' || lifecycle === 'archived';
@@ -52,18 +53,18 @@ export function TodayCard({ trip, items, home = false }: { trip: Trip; items: It
   </section>;
   const stays = data ? tonightStays(data.stays, now).filter(s => data.guests.some(g => g.stay_id === s.id && g.member_id === myId)) : [];
   const localSegment = DESTINATIONS ? destination.query.data?.segments.findLast(s => { const date = localDate(now, s.timezone); return s.start_date <= date && date <= s.end_date; }) : undefined;
-  const zone = localSegment?.timezone ?? (home ? tickets[0]?.tz : null) ?? stays[0]?.tz ?? sortedFlights.filter(f => instant(f.arr_local, f.arr_tz) <= now.getTime()).at(-1)?.arr_tz ?? startZone;
+  const zone = localSegment?.timezone ?? startZone;
   const date = localDate(now, zone);
   const segments = [...(data?.flights ?? []).filter(f => data?.passengers.some(p => p.segment_id === f.id && p.member_id === myId)).map(f => ({ id: f.id, label: `${f.flight_no ?? '航班'} ${f.dep_airport ?? ''} → ${f.arr_airport ?? ''}`, dep: f.dep_local, arr: f.arr_local, depTz: f.dep_tz, arrTz: f.arr_tz })), ...(data?.transports ?? []).filter(t => t.dep_local && t.dep_tz).map(t => ({ id: t.id, label: `${t.from_station ?? ''} → ${t.to_station ?? ''}`, dep: t.dep_local!, arr: t.arr_local, depTz: t.dep_tz!, arrTz: t.arr_tz }))].filter(s => instant(s.dep, s.depTz) >= now.getTime()).sort((a, b) => instant(a.dep, a.depTz) - instant(b.dep, b.depTz));
-  const next = nextItinerary(items, trip.start_date, zone, now, DESTINATIONS && (destination.query.data?.day_zero ?? false));
+  const status = todayStatus(items, trip.start_date, zone, now, DESTINATIONS && (destination.query.data?.day_zero ?? false));
+  const next = status.item;
   const nextLinks = next?.map_url ? (() => {
     try {
       const value = next.map_url.startsWith('[') ? JSON.parse(next.map_url)[0]?.url : next.map_url;
       return safeTravelUrl(value);
     } catch { return null; }
   })() : null;
-  const knownZone = localSegment?.timezone ?? stays[0]?.tz ?? sortedFlights.filter(f => instant(f.arr_local, f.arr_tz) <= now.getTime()).at(-1)?.arr_tz ?? (isTimeZone(declaredStart) ? declaredStart : sortedFlights[0]?.dep_tz);
-  const minutes = next?.start_time && knownZone ? Math.round((instant(`${date}T${next.start_time}`, knownZone) - now.getTime()) / 60000) : null;
+  const minutes = status.label === '下一站' && next?.start_time ? Math.round((instant(`${date}T${next.start_time}`, zone) - now.getTime()) / 60000) : null;
   const relative = minutes !== null && minutes >= 0 ? minutes >= 60 ? `還有 ${Math.floor(minutes / 60)} 小時${minutes % 60 ? ` ${minutes % 60} 分鐘` : ''}` : `還有 ${minutes} 分鐘` : null;
   const detail = opened && <TravelDetails
     kind="wallet_item"
@@ -74,7 +75,7 @@ export function TodayCard({ trip, items, home = false }: { trip: Trip; items: It
   />;
   const segment = segments[0];
   const fullSegmentTime = segment ? `${segment.dep} ${segment.depTz} → ${segment.arr ?? '時間未定'} ${segment.arrTz ?? ''}` : '';
-  const segmentLabel = segment ? travelTimeLabel(segment.dep, segment.depTz, segment.arr, segment.arrTz) : '';
+  const segmentLabel = segment ? todayTransportLabel(segment.dep, segment.depTz, segment.arr, segment.arrTz, date) : '';
   if (home) {
     return (
       <section data-testid="travel-today" className="ui-panel today-home">
@@ -82,9 +83,10 @@ export function TodayCard({ trip, items, home = false }: { trip: Trip; items: It
         <div className="today-home-copy">
           <h2>{trip.name} · 今天</h2>
           {query.isPending ? <p role="status">載入旅行資料中…</p> : query.isError ? <div role="alert">旅行資料載入失敗 <Button variant="ghost" onClick={() => query.refetch()}>重試</Button></div> : <>
-            {next ? <p className="today-home-next" title={`${date} ${next.start_time ?? ''} ${zone}`}>
-              下一站 {timeLabel(`${date}T${next.start_time ?? ''}`, null, false)} {next.location}
-            </p> : tickets[0] ? <button className="today-home-ticket" onClick={() => setOpened(tickets[0])} title={`${tickets[0].use_local} ${tickets[0].tz}`}>
+            <p className="today-home-next" title={`${date} ${next?.start_time ?? ''} ${zone}`}>
+              {status.label} {next && `${next.start_time?.slice(0, 5) ?? ''} ${next.location}`}
+            </p>
+            {tickets[0] ? <button className="today-home-ticket" onClick={() => setOpened(tickets[0])} title={`${tickets[0].use_local} ${tickets[0].tz}`}>
               <Ticket size={16} aria-hidden="true" />
               <span>{timeLabel(tickets[0].use_local, tickets[0].tz, false)} {tickets[0].title}</span>
               <strong>開啟</strong>
@@ -112,10 +114,13 @@ export function TodayCard({ trip, items, home = false }: { trip: Trip; items: It
         <section className="today-next">
           <div className="today-next-art"><PlaceArt place={placeFor(next?.item_type, next?.location)} /></div>
           <div className="today-next-copy">
-            <h3>下一個行程</h3>
-            <p className="today-next-name">{next ? `${next.start_time?.slice(0, 5) ?? '時間未定'} ${next.location}` : '今天沒有待開始的行程'}</p>
+            <h3>{status.label}</h3>
+            <p className="today-next-name">{next ? `${next.start_time?.slice(0, 5) ?? ''} ${next.location}` : status.label}</p>
             {relative && <p className="today-relative">{relative}</p>}
-            {!next && <Link className="ui-btn ui-btn-soft" href={`/trip/${trip.id}/plan`}>去規劃</Link>}
+            {status.laterDay !== undefined && (onSelectDay
+              ? <Button variant="soft" onClick={() => onSelectDay(status.laterDay!)}>看 Day {status.laterDay} 行程</Button>
+              : <Link className="ui-btn ui-btn-soft" href={`/trip/${trip.id}?day=${status.laterDay}`}>看 Day {status.laterDay} 行程</Link>)}
+            {status.label === '今天還沒排行程' && <Link className="ui-btn ui-btn-soft" href={`/trip/${trip.id}/plan`}>去規劃</Link>}
             {nextLinks && <a href={nextLinks} target="_blank" rel="noreferrer" className="ui-btn ui-btn-soft"><Navigation aria-hidden="true" />導航</a>}
           </div>
         </section>
@@ -145,7 +150,7 @@ export function TodayCard({ trip, items, home = false }: { trip: Trip; items: It
       </>}
       {deviceTz !== zone && <Disclosure summary="時區說明" className="today-zone">
         <p>{date} · {zoneCity(zone)}（{zone}）</p>
-        <p>行程時區依住宿／航段推定，請核對。</p>
+        <p>行程使用旅程固定時區；多城市旅程使用當日目的地時區。未設定時沿用出發航段時區，舊旅程預設台灣時間。</p>
       </Disclosure>}
       {detail}
     </section>
