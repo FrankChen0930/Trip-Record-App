@@ -25,7 +25,7 @@ test('AI import: preview writes nothing, confirm, persistence, replay and protec
   await preview();await expect(page.getByRole('heading',{name:'匯入預覽',exact:true})).toBeVisible();expect(count(candidates)).toBe(2);
   // Someone else votes on one candidate: undo must keep it and say why.
   await logout(page);await signIn(page,f.member);await page.goto(`/trip/${f.trip}/plan`);
-  await page.getByLabel('合成聖水咖啡 我的意見').selectOption('3');await expect.poll(()=>count(`select count(*) from candidate_votes where trip_id=${t};`)).toBe(1);await shot(page,'import-candidates');
+  await page.getByRole('radiogroup',{name:'合成聖水咖啡 我的意見'}).getByRole('radio',{name:'必去',exact:true}).click();await expect.poll(()=>count(`select count(*) from candidate_votes where trip_id=${t};`)).toBe(1);await shot(page,'import-candidates');
   await logout(page);await signIn(page,f.owner);await page.goto(`/trip/${f.trip}/import`);
   await page.getByRole('button',{name:'查看收據'}).first().click();await page.getByRole('button',{name:'撤銷批次'}).click();
   await expect(page.getByRole('heading',{name:'未撤銷的項目',exact:true})).toBeVisible();await shot(page,'import-undo');

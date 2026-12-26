@@ -1,5 +1,5 @@
 import {expect,type Page} from '@playwright/test';
-export async function openPreferences(page:Page){await page.getByText('旅遊偏好設定',{exact:true}).click();}
+export async function openPreferences(page:Page){await page.getByRole('button',{name:'設定',exact:true}).click();await page.getByText('旅遊偏好設定',{exact:true}).click();}
 export async function preferencesFlow(page:Page,trip:string,relogin:()=>Promise<void>){
  await page.goto(`/trip/${trip}/plan`);await openPreferences(page);
  await page.getByRole('button',{name:'編輯個人預設',exact:true}).click();

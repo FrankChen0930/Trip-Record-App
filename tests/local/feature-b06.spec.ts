@@ -13,5 +13,6 @@ test('B06 real stack: destinations and Day 0 survive reload and fresh GoTrue log
  expect(stored.day_zero).toBe(true);expect(stored.segments.map((d:{city:string})=>d.city)).toEqual(['首爾','東京']);expect(stored.undated).toBe(1);expect(stored.currency).toBe('JPY');
  // Independent participant login reads the same shared calendar setting.
  await logout(page);await signIn(page,f.member);await page.goto(`/trip/${f.trip}/plan`);
+ await page.getByRole('button',{name:'設定',exact:true}).click();
  await expect(page.getByLabel('從 Day 0 開始計算',{exact:true})).toBeChecked();
 });

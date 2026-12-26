@@ -1,4 +1,4 @@
-export const DEFAULT_PANEL_SIZES = { map: 2 / 3, bucket: 256, mobile: 38 };
+export const DEFAULT_PANEL_SIZES = { map: 0.28, bucket: 360, mobile: 38 };
 export const DIVIDERS_WIDTH = 24;
 export const MIN_DESKTOP_WIDTH = (320 + 200 + DIVIDERS_WIDTH) / 0.75;
 export type PanelSizes = typeof DEFAULT_PANEL_SIZES;

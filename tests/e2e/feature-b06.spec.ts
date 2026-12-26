@@ -1,3 +1,4 @@
+import { selectPlanDestination } from '../helpers/plan-controls';
 import {test,expect,id} from './mock';
 import {destinationsFlow} from '../helpers/destinations-flow';
 test.use({phase1:true,member:21});
@@ -11,7 +12,8 @@ test('B06 destinations, currency defaults, shared Day 0 and undated time persist
  expect(mock.tables.trip_bucket_list.find(c=>c.title==='B06 未定散步')).toMatchObject({price_currency:'JPY'});
  expect(mock.tables.trip_itinerary.find(i=>i.location==='B06 未定散步')).toMatchObject({start_time:null});
  // Search defaults use the selected segment's language and centre, without external traffic.
- await page.goto(`/trip/${trip.id}/plan`);await page.getByLabel('目前目的地',{exact:true}).selectOption('1');
+ await page.goto(`/trip/${trip.id}/plan`);await selectPlanDestination(page,'1');
+ const mapTab=page.getByRole('tab',{name:'地圖',exact:true});if(await mapTab.isVisible())await mapTab.click();
  await page.getByPlaceholder('搜尋地點加入備選池…').fill('咖啡');
  await page.getByRole('button',{name:'搜尋',exact:true}).click();
  await expect.poll(()=>mock.writes.find(w=>w.table==='places'&&w.query.endsWith('/search'))?.body).toMatchObject({language:'ja',query:'咖啡'});

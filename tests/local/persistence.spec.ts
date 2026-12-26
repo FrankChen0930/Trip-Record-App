@@ -16,7 +16,7 @@ test('same retained Korea rows survive an independently restarted stack',async({
   expect(snapshot.expenses.find((e:{item_name:string})=>e.item_name===m.expense)).toMatchObject({currency:'KRW',amount_minor:12000});
   await preventExternalTraffic(page);await installPasswordSession(page,await resumeSession(m));
   await expect(page.locator(`[data-trip-card="${m.trip}"]`)).toBeVisible();await shot(page,'persistence-trips');
-  await page.goto(`/trip/${m.trip}/plan`);await expect(page.getByLabel('目前方案')).toContainText('B（正式）');await shot(page,'persistence-plan');
+  await page.goto(`/trip/${m.trip}/plan`);await expect(page.getByRole('group',{name:'目前方案',exact:true}).getByRole('button',{pressed:true})).toHaveAccessibleName(/B（正式）/);await shot(page,'persistence-plan');
   await page.goto(`/trip/${m.trip}/wallet`);await expect(page.getByRole('region',{name:'我的票券'})).toContainText(m.ticket);await shot(page,'persistence-ticket');
   await page.goto(`/trip/${m.trip}/expense`);await expect(page.getByRole('heading',{name:m.expense,exact:true})).toBeVisible();await expect(page.getByRole('region',{name:'多幣別結算'})).toContainText('目前帳目已平清');await shot(page,'persistence-expenses');
   await page.goto(`/trip/${m.trip}`);await expect(page.getByRole('region',{name:'實際造訪'})).toContainText('1 處地點 · 1 次造訪');await shot(page,'persistence-footprint');

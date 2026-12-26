@@ -18,7 +18,7 @@ function load(path: string, dependencies: Record<string, unknown> = {}) {
   const compiled = ts.transpileModule(readFileSync(path, 'utf8'), { compilerOptions: {
     module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX,
   } }).outputText;
-  new Function('require', 'exports', 'requestAnimationFrame', 'cancelAnimationFrame', 'localStorage', compiled)((name: string) => {
+  new Function('require', 'exports', 'requestAnimationFrame', 'cancelAnimationFrame', 'localStorage', 'window', compiled)((name: string) => {
     if (name==='@/lib/featureFlags') return {DESTINATIONS:false,PREFERENCES:false};
     if (name==='@/features/preferences/PreferencesPanel') return {PreferencesPanel:()=>null};
     if (name==='@/features/destinations/hooks') return {useDestinations:()=>({query:{data:undefined}})};
@@ -26,7 +26,7 @@ function load(path: string, dependencies: Record<string, unknown> = {}) {
     if (name === 'react/jsx-runtime') return { jsx, jsxs: jsx };
     if (name in dependencies) return dependencies[name];
     throw new Error(`Unexpected dependency ${name}`);
-  }, exports, (callback: () => void) => setTimeout(callback, 0), clearTimeout, { getItem: () => null });
+  }, exports, (callback: () => void) => setTimeout(callback, 0), clearTimeout, { getItem: () => null }, { location: { hash: '' }, addEventListener() {}, removeEventListener() {} });
   return exports;
 }
 function deferred() {
@@ -43,7 +43,8 @@ function renderPage(fn: () => Element) {
   while (typeof tree.type === 'function') tree = tree.type(tree.props);
   return tree;
 }
-function host() {
+function host(assertRenderIsPure = false) {
+  let rendering = false;
   const slots: unknown[] = [];
   const effects = new Map<number, { deps?: unknown[]; cleanup?: () => void }>();
   let index = 0;
@@ -53,7 +54,7 @@ function host() {
     useState(value: unknown) {
       const slot = index++;
       if (!(slot in slots)) slots[slot] = value;
-      return [slots[slot], (next: unknown) => { slots[slot] = typeof next === "function" ? next(slots[slot]) : next; }];
+      return [slots[slot], (next: unknown) => { if (assertRenderIsPure) assert.equal(rendering, false, 'PlanPage must not update state while rendering'); slots[slot] = typeof next === "function" ? next(slots[slot]) : next; }];
     },
     useRef(value: unknown) {
       const slot = index++;
@@ -71,8 +72,14 @@ function host() {
   return {
     react,
     render(fn: () => Element) {
-      index = 0; renderPage(fn); pending.splice(0).forEach(effect => effect());
-      index = 0; const tree = renderPage(fn); pending.splice(0).forEach(effect => effect()); return tree;
+      const renderOnce = () => {
+        index = 0;
+        rendering = true;
+        try { return renderPage(fn); }
+        finally { rendering = false; }
+      };
+      renderOnce(); pending.splice(0).forEach(effect => effect());
+      const tree = renderOnce(); pending.splice(0).forEach(effect => effect()); return tree;
     },
     unmount() { effects.forEach(effect => effect.cleanup?.()); },
   };
@@ -181,7 +188,7 @@ test('R11 queue allows independent days; failure remains retryable; reset cancel
 });
 
 test('R11 actual PlanPage keeps cached accommodation editors mounted and disables writes on background error', async () => {
-  const state = host();
+  const state = host(true);
   let cellState = host();
   let activeHost = state;
   const react = {
@@ -196,6 +203,10 @@ test('R11 actual PlanPage keeps cached accommodation editors mounted and disable
   const noop = () => {};
   const mutations = new Proxy({}, { get: () => () => ({ mutate: () => assert.fail('writes disabled'), mutateAsync: () => assert.fail('writes disabled') }) });
   const page = load('app/trip/[id]/plan/page.tsx', {
+    '@/features/plan/plan.css': {},
+    '@/components/scene/PlaceArt': {},
+    '@/lib/scene': {},
+    '@/components/ui/Button': {},
     react,
     'next/navigation': { useParams: () => ({ id: 'demo-trip' }), useRouter: () => ({ push: noop }) },
     '@/features/plan/hooks/usePlanData': { usePlanData: () => ({ data, error: failed ? new Error("Synthetic failure") : null, isError: failed, isPending: false, refetch: noop }) },

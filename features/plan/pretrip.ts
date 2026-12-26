@@ -1,6 +1,6 @@
 import { summarizeVotes, type VoteLevel } from '../../lib/domain/voting.ts';
 export const candidateCategories = {
- spot: '景點', restaurant: '餐廳', cafe: '咖啡與甜點', shopping: '購物', accommodation: '住宿',
+ spot: '景點', attraction: '景點', restaurant: '餐廳', cafe: '咖啡與甜點', shopping: '購物', accommodation: '住宿',
  entertainment: '娛樂', nightlife: '夜生活', transport: '交通', amenity: '生活機能', medical: '緊急醫療', other: '其他',
 } as const;
 export const intentions = { discuss: '待討論', want: '想去', must: '必去', backup: '備案', rejected: '不考慮' } as const;

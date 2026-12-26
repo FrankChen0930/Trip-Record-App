@@ -1,3 +1,4 @@
+import { showBoard, showCandidates } from '../helpers/plan-controls';
 import { test, expect, id } from './mock';
 import { installSessionTaskClock, advanceSessionTasks, expectPendingSessionTasks } from './sessionTaskClock';
 for (const target of ['trip_itinerary','trip_accommodations','trip_bucket_list']) {
@@ -6,12 +7,13 @@ for (const target of ['trip_itinerary','trip_accommodations','trip_bucket_list']
     await page.route(`**/rest/v1/${target}*`, route => failed && route.request().method() === 'GET'
       ? route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ message: 'Synthetic read failure' }) })
       : route.fallback());
-    await page.goto(`/trip/${id(41)}/plan`);
+    await page.goto(`/trip/${id(41)}/plan`);await showBoard(page);
     await expect(page.getByRole('alert').filter({ hasText: '規劃資料載入失敗' }).locator('p')).toHaveText('規劃資料載入失敗，請重試');
     await expect(page.getByTitle('手動新增', { exact: true })).toHaveCount(0);
     failed = false;
     await page.getByRole('button', { name: '重試', exact: true }).click();
     await expect(page.getByTitle('手動新增', { exact: true })).toBeVisible();
+    await showBoard(page);
     await expect(page.getByText('Synthetic Korea restaurant', { exact: true })).toBeVisible();
   });
 }
@@ -57,7 +59,7 @@ test('RC8 journal late save refetch preserves newer dirty draft',async({page,moc
   await expect(editor).toHaveValue('Demo draft v2');
 });
 test('RC8 accommodation editing survives a remote refetch',async({page,mock})=>{
-  await page.goto(`/trip/${id(41)}/plan`);
+  await page.goto(`/trip/${id(41)}/plan`);await showBoard(page);
   const cell=page.locator('div.border-b.border-r').filter({has:page.getByRole('heading',{name:'Synthetic Korea hotel',exact:true})});
   await expect(cell).toBeVisible();
   await cell.getByRole('button').click();
@@ -65,9 +67,9 @@ test('RC8 accommodation editing survives a remote refetch',async({page,mock})=>{
   const stay=mock.tables.trip_accommodations.find(r=>r.trip_id===id(41))!;
   stay.name='Demo remote stay';
   const refetched=page.waitForResponse(response=>response.request().method()==='GET'&&response.url().includes('/rest/v1/trip_accommodations'));
-  await page.getByTitle('手動新增', { exact: true }).click();
+  await showCandidates(page);await page.getByTitle('手動新增', { exact: true }).click();
   await page.getByPlaceholder('名稱 (例如: 春水堂)').fill('Demo refetch bucket');
-  await page.locator('.modal-content').getByRole('button', { name: '新增', exact: true }).click();
+  await page.locator('.modal-content').getByRole('button', { name: '新增', exact: true }).click();await showBoard(page);
   await refetched;
   await expect(page.getByPlaceholder('住宿名稱').first()).toHaveValue('Demo unsaved stay');
 });
@@ -77,20 +79,20 @@ test('R11 dirty accommodation survives background error and retry; writes stay d
   await page.route('**/rest/v1/trip_accommodations*', route => failed && route.request().method() === 'GET'
     ? route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ message: 'Synthetic background failure' }) })
     : route.fallback());
-  await page.goto(`/trip/${id(41)}/plan`);
+  await page.goto(`/trip/${id(41)}/plan`);await showBoard(page);
   const cell = page.locator('div.border-b.border-r').filter({ has: page.getByRole('heading', { name: 'Synthetic Korea hotel', exact: true }) });
   await cell.getByRole('button').click();
   const editor = page.getByPlaceholder('住宿名稱').first();
   await editor.fill('Demo stay draft through error');
   failed = true;
-  await page.getByTitle('手動新增', { exact: true }).click();
+  await showCandidates(page);await page.getByTitle('手動新增', { exact: true }).click();
   await page.getByPlaceholder('名稱 (例如: 春水堂)').fill('Demo trigger background error');
-  await page.locator('.modal-content').getByRole('button', { name: '新增', exact: true }).click();
+  await page.locator('.modal-content').getByRole('button', { name: '新增', exact: true }).click();await showBoard(page);
   await expect(page.getByRole('alert').filter({ hasText: '規劃資料更新失敗' })).toContainText('規劃資料更新失敗');
   await expect(page.locator('.modal-overlay')).toHaveCount(0);
   await expect(editor).toHaveValue('Demo stay draft through error');
   await expect(editor).toBeDisabled();
-  await expect(page.getByTitle('手動新增', { exact: true })).toBeDisabled();
+  await showCandidates(page);await expect(page.getByTitle('手動新增', { exact: true })).toBeDisabled();await showBoard(page);
   await expect(editor.locator('..').getByRole('button', { name: '儲存', exact: true })).toBeDisabled();
   expect(mock.writes.filter(w => w.table === 'trip_accommodations')).toHaveLength(0);
   failed = false;

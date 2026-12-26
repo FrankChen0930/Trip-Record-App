@@ -32,8 +32,8 @@ test('方向鍵每次 2%，Home / End 與超界步進', () => {
 });
 
 test('儲存值驗證、損壞 JSON 及非有限值回復預設', () => {
-  assert.deepEqual(readPanelSizes('{'), { map: 2 / 3, bucket: 256, mobile: 38 });
-  assert.deepEqual(readPanelSizes('{"map":null,"bucket":"300","mobile":999}'), { map: 2 / 3, bucket: 256, mobile: 70 });
+  assert.deepEqual(readPanelSizes('{'), { map: 0.28, bucket: 360, mobile: 38 });
+  assert.deepEqual(readPanelSizes('{"map":null,"bucket":"300","mobile":999}'), { map: 0.28, bucket: 360, mobile: 70 });
   assert.deepEqual(readPanelSizes('{"map":0.5,"bucket":300,"mobile":30}'), { map: 0.5, bucket: 300, mobile: 30 });
 });
 
@@ -45,4 +45,12 @@ test('備選池方向鍵隨分隔線移動，Home / End 仍取尺寸最小／最
   assert.equal(stepSize(256, 'Home', 200, 420, 24, true), 200);
   assert.equal(stepSize(256, 'End', 200, 420, 24, true), 420);
   assert.equal(stepSize(256, 'Tab', 200, 420, 24, true), null);
+});
+
+test('new default makes room for two board days while preserving saved candidate widths', () => {
+  const defaults = readPanelSizes(null);
+  assert.ok(defaults.bucket >= 340);
+  const sizes = clampDesktop(defaults, 1440);
+  assert.ok(1440 - sizes.map * 1440 - sizes.bucket - 24 >= 80 + 192 * 2 + 24);
+  assert.equal(readPanelSizes('{"bucket":256}').bucket, 256);
 });

@@ -1,4 +1,5 @@
 import { expenseEntry, openExpense } from '../helpers/expense-entry';
+import { openPlanManagement, placeCandidate, choosePlan } from '../helpers/plan-controls';
 import { test, expect } from '@playwright/test';
 import { makeFixture, signIn, logout, shot, localStatus, saveMarker, dataSnapshot, preventExternalTraffic } from './support';
 import { sql } from '../../scripts/local/common.mjs';
@@ -14,22 +15,22 @@ test('K01 → K02 → K03 / retained real Korea trip',async({page})=>{
   await preventExternalTraffic(page);await signIn(page,f.owner);await shot(page,'korea-login');
   await test.step('K01 candidates, votes, independent plans and choosing',async()=>{
     await page.goto(`/trip/${f.trip}/plan`);const panel=page.getByRole('region',{name:'候選與方案'});
-    await panel.getByLabel('新方案名稱').fill('A');await panel.getByRole('button',{name:'建立方案',exact:true}).click();
-    await expect(panel.getByLabel('目前方案')).toContainText('A（正式）');await shot(page,'korea-k01-plan-a');
+    await openPlanManagement(page.getByRole('region',{name:'候選與方案'}));await panel.getByLabel('新方案名稱').fill('A');await panel.getByRole('button',{name:'建立方案',exact:true}).click();
+    await expect(panel.getByRole('group',{name:'目前方案',exact:true}).getByRole('button',{pressed:true})).toHaveAccessibleName(/A（正式）/);await shot(page,'korea-k01-plan-a');
     await panel.getByRole('button',{name:'新增候選',exact:true}).click();await page.getByLabel('候選名稱',{exact:true}).fill(candidate);
-    await page.getByLabel('候選分類').selectOption('cafe');await page.getByLabel('預估價格',{exact:true}).fill('0');
+    await page.getByRole('radiogroup',{name:'候選分類'}).getByRole('radio',{name:'咖啡與甜點',exact:true}).click();await page.getByLabel('預估價格',{exact:true}).fill('0');
     await page.getByRole('button',{name:'儲存候選',exact:true}).click();
     const card=panel.getByTestId(/^candidate-/);await expect(card).toContainText(candidate);await shot(page,'korea-k01-candidate');
-    await card.getByLabel(`${candidate} 我的意見`).selectOption('3');await expect(card).toContainText('已投 1／2');await shot(page,'korea-k01-vote');
+    await card.getByRole('radiogroup',{name:`${candidate} 我的意見`}).getByRole('radio',{name:'必去',exact:true}).click();await expect(card).toContainText('已投 1／2');await shot(page,'korea-k01-vote');
     await logout(page);await signIn(page,f.member);await page.goto(`/trip/${f.trip}/plan`);
-    await card.getByLabel(`${candidate} 我的意見`).selectOption('0');await expect(card).toContainText('已投 2／2');
+    await card.getByRole('radiogroup',{name:`${candidate} 我的意見`}).getByRole('radio',{name:'都可以',exact:true}).click();await expect(card).toContainText('已投 2／2');
     await logout(page);await signIn(page,f.owner);await page.goto(`/trip/${f.trip}/plan`);
-    await panel.getByLabel('顯示已安排').check();await card.getByRole('button',{name:'安排至此方案'}).click();await expect(card).toContainText('已安排 1 次');
-    await panel.getByLabel('新方案名稱').fill('B');await panel.getByRole('button',{name:'建立方案',exact:true}).click();
-    await card.getByRole('button',{name:'安排至此方案'}).click();await expect(card).toContainText('已安排 1 次');await shot(page,'korea-k01-two-plans');
-    await panel.getByRole('button',{name:'比較方案'}).click();await page.getByRole('button',{name:'選用 B',exact:true}).click();
-    await expect(panel.getByLabel('目前方案')).toContainText('B（正式）');await shot(page,'korea-k01-choose');
-    await page.reload();await expect(panel.getByLabel('目前方案')).toContainText('B（正式）');
+    await panel.getByLabel('顯示已安排').check();await placeCandidate(page,card);await expect(card).toContainText('已安排 1 次');
+    await openPlanManagement(page.getByRole('region',{name:'候選與方案'}));await panel.getByLabel('新方案名稱').fill('B');await panel.getByRole('button',{name:'建立方案',exact:true}).click();
+    await placeCandidate(page,card);await expect(card).toContainText('已安排 1 次');await shot(page,'korea-k01-two-plans');
+    await panel.getByRole('button',{name:'比較方案'}).click();await choosePlan(page,'B');
+    await expect(panel.getByRole('group',{name:'目前方案',exact:true}).getByRole('button',{pressed:true})).toHaveAccessibleName(/B（正式）/);await shot(page,'korea-k01-choose');
+    await page.reload();await expect(panel.getByRole('group',{name:'目前方案',exact:true}).getByRole('button',{pressed:true})).toHaveAccessibleName(/B（正式）/);
     const snap=dataSnapshot(f.trip);expect(snap.plans).toHaveLength(2);expect(snap.votes).toHaveLength(2);expect(snap.candidates).toHaveLength(1);
   });
   await test.step('K02 own ticket, today, KRW expense and footprint',async()=>{

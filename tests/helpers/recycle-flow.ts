@@ -1,33 +1,34 @@
+import { openPlanManagement, placeCandidate, choosePlan } from './plan-controls';
 import {expect,type Page} from '@playwright/test';
 // Shared UI contract: both mock and real-stack suites perform the same actions.
 export async function recycleFlow(page:Page,trip:string,relogin:()=>Promise<void>) {
  await page.goto(`/trip/${trip}/plan`);
  const panel=page.getByRole('region',{name:'候選與方案'});
- await panel.getByLabel('新方案名稱').fill('C08 A');await panel.getByRole('button',{name:'建立方案',exact:true}).click();
- await expect(panel.getByLabel('目前方案')).toContainText('C08 A（正式）');
+ await openPlanManagement(page.getByRole('region',{name:'候選與方案'}));await panel.getByLabel('新方案名稱').fill('C08 A');await panel.getByRole('button',{name:'建立方案',exact:true}).click();
+ await expect(panel.getByRole('group',{name:'目前方案',exact:true}).getByRole('button',{pressed:true})).toHaveAccessibleName(/C08 A（正式）/);
  await panel.getByRole('button',{name:'新增候選',exact:true}).click();
- await page.getByLabel('候選名稱',{exact:true}).fill('C08 復原咖啡');await page.getByLabel('候選分類').selectOption('cafe');
+ await page.getByLabel('候選名稱',{exact:true}).fill('C08 復原咖啡');await page.getByRole('radiogroup',{name:'候選分類'}).getByRole('radio',{name:'咖啡與甜點',exact:true}).click();
  await page.getByRole('button',{name:'儲存候選',exact:true}).click();
  const card=panel.getByTestId(/^candidate-/).filter({hasText:'C08 復原咖啡'});
- await card.getByRole('button',{name:'刪除候選 C08 復原咖啡',exact:true}).click();await expect(card).toHaveCount(0);
+ await card.getByText('更多',{exact:true}).click();await card.getByRole('button',{name:'刪除候選 C08 復原咖啡：移至回收桶',exact:true}).click();await expect(card).toHaveCount(0);
  await page.getByRole('button').filter({has:page.locator('svg.lucide-menu')}).click();
  await page.getByRole('link',{name:'回收桶與版本',exact:true}).click();
  await expect(page.getByText('復原期限：',{exact:false})).toBeVisible();await page.reload();
  await page.getByRole('button',{name:'復原 C08 復原咖啡',exact:true}).click();await expect(page.getByText('回收桶目前是空的')).toBeVisible();
  await relogin();await page.goto(`/trip/${trip}/plan`);await expect(card).toBeVisible();
- await card.getByRole('button',{name:'安排至此方案',exact:true}).click();
+ await placeCandidate(page,card);
  await panel.getByLabel('顯示已安排').check();await expect(card).toContainText('已安排 1 次');
  await panel.getByRole('button',{name:'移除此安排',exact:true}).click();await expect(card).not.toContainText('已安排');
  await page.goto(`/trip/${trip}/recycle`);await page.getByRole('button',{name:'復原 C08 復原咖啡',exact:true}).click();await expect(page.getByText('回收桶目前是空的')).toBeVisible();
  await page.goto(`/trip/${trip}/plan`);await panel.getByLabel('顯示已安排').check();await expect(card).toContainText('已安排 1 次');
- await panel.getByLabel('新方案名稱').fill('C08 B');await panel.getByRole('button',{name:'建立方案',exact:true}).click();
- await expect(panel.getByLabel('目前方案')).toContainText('C08 B');await panel.getByRole('button',{name:'比較方案',exact:true}).click();
- await page.getByRole('button',{name:'選用 C08 B',exact:true}).click();await expect(panel.getByLabel('目前方案')).toContainText('C08 B（正式）');
+ await openPlanManagement(page.getByRole('region',{name:'候選與方案'}));await panel.getByLabel('新方案名稱').fill('C08 B');await panel.getByRole('button',{name:'建立方案',exact:true}).click();
+ await expect(panel.getByRole('group',{name:'目前方案',exact:true}).getByRole('button',{pressed:true})).toHaveAccessibleName(/C08 B/);await panel.getByRole('button',{name:'比較方案',exact:true}).click();
+ await choosePlan(page,'C08 B');await expect(panel.getByRole('group',{name:'目前方案',exact:true}).getByRole('button',{pressed:true})).toHaveAccessibleName(/C08 B（正式）/);
  await page.goto(`/trip/${trip}/recycle`);await page.getByRole('button',{name:/^復原版本 /}).first().click();
  await page.getByRole('button',{name:'確認復原',exact:true}).click();await expect(page.getByRole('dialog')).toHaveCount(0);
  await expect(page.getByText('復原版本',{exact:false}).first()).toBeVisible();
  await relogin();await page.goto(`/trip/${trip}/plan`);await panel.getByLabel('顯示已安排').check();
- await expect(panel.getByLabel('目前方案')).toContainText('復原');await expect(card).toContainText('已安排 1 次');
+ await expect(panel.getByRole('group',{name:'目前方案',exact:true}).getByRole('button',{pressed:true})).toHaveAccessibleName(/復原/);await expect(card).toContainText('已安排 1 次');
 }
 
 export async function recyclePersonalRows(page:Page,trip:string,relogin:()=>Promise<void>) {

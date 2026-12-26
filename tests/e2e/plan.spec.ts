@@ -1,3 +1,4 @@
+import { showBoard } from '../helpers/plan-controls';
 import { test, expect, id } from './mock';
 import type { Locator, Page } from '@playwright/test';
 async function drag(page: Page, source: Locator, target: Locator) {
@@ -25,6 +26,7 @@ test.describe('MOCK BACKEND — planning board', () => {
     await page.locator('.modal-content').getByRole('button', { name: '新增', exact: true }).click();
     await expect(page.getByText('Synthetic browser bucket', { exact: true })).toBeVisible();
     expect(mock.writes.find(w => w.table === 'trip_bucket_list' && w.method === 'POST')?.body).toEqual([expect.objectContaining({ trip_id: id(41), category: 'attraction', title: 'Synthetic browser bucket' })]);
+    await showBoard(page);
     await page.getByText('Synthetic Korea restaurant', { exact: true }).click();
     await page.locator('.modal-content input[type=time]').fill('13:00');
     await page.locator('.modal-content').getByRole('button', { name: '儲存', exact: true }).click();
@@ -36,10 +38,10 @@ test.describe('MOCK BACKEND — planning board', () => {
     test.skip(info.project.name !== 'desktop-chromium', 'Mouse drag baseline on desktop; mobile plan add/edit covered separately, touch drag unverified');
     await page.goto(`/trip/${id(41)}/plan`);
     const source = page.getByRole('button').filter({ hasText: 'Synthetic palace' }).filter({ has: page.getByRole('heading', { name: /Synthetic palace/ }) });
-    // Existing grid has no accessible cell names: scope exact known empty day-one rows.
-    const cells = page.locator('div.h-28.group');
+    // Identify drop targets by day and time, independently of row height.
+    const cells = page.locator('[data-slot-day="1"]');
     await expect(source).toBeVisible();
-    await drag(page, source, cells.nth(1));
+    await drag(page, source, cells.filter({has:page.getByRole('button',{name:'新增 Day 1 07:30 行程',exact:true})}));
     await expect.poll(() => mock.writes.filter(w => w.table === 'trip_bucket_list' && w.method === 'DELETE').length).toBe(1);
     const inserted = mock.writes.find(w => w.table === 'trip_itinerary' && w.method === 'POST');
     expect(inserted?.body).toEqual([expect.objectContaining({ trip_id: id(41), day: 1, start_time: '07:30', location: 'Synthetic palace', lat: 37.58, lng: 126.97, transport_type: '大眾運輸' })]);
@@ -50,7 +52,7 @@ test.describe('MOCK BACKEND — planning board', () => {
     const insertedRow = mock.tables.trip_itinerary.find(row => row.location === 'Synthetic palace')!;
     const card = page.getByRole('button').filter({ has: page.getByRole('heading', { name: /^Synthetic palace/ }) });
     await expect(card).toBeVisible();
-    await drag(page, card, cells.nth(2));
+    await drag(page, card, cells.filter({has:page.getByRole('button',{name:'新增 Day 1 08:00 行程',exact:true})}));
     await expect.poll(() => mock.writes.filter(w => w.table === 'trip_itinerary' && w.method === 'PATCH').length).toBe(1);
     const moved = mock.writes.find(w => w.table === 'trip_itinerary' && w.method === 'PATCH')!;
     expect(moved.query).toContain(`id=eq.${insertedRow.id}`);
@@ -72,6 +74,7 @@ for (const table of ['trip_itinerary', 'trip_accommodations', 'trip_bucket_list'
     await expect(page.getByTitle('手動新增', { exact: true })).toHaveCount(0);
     failed = false;
     await page.getByRole('button', { name: '重試', exact: true }).click();
+    await showBoard(page);
     await expect(page.getByText('Synthetic Korea restaurant', { exact: true })).toBeVisible();
     await expect(page.getByRole('alert', { name: '載入錯誤' })).toHaveCount(0);
   });
@@ -97,7 +100,7 @@ test.describe('R13 flag-off placement on a new trip', () => {
     await expect(page.getByRole('region', { name: '候選與方案' })).toHaveCount(0);
     const source = page.getByRole('button').filter({ hasText: 'Synthetic palace' }).filter({ has: page.getByRole('heading', { name: /Synthetic palace/ }) });
     await expect(source).toBeVisible();
-    await drag(page, source, page.locator('div.h-28.group').nth(1));
+    await drag(page, source, page.locator('[data-slot-day="1"][data-slot-time="07:30"]'));
     await expect(page.getByText('行程已建立', { exact: true })).toBeVisible();
     const placement = mock.tables.trip_itinerary.find(i => i.candidate_id === candidate.id)!;
     expect(placement).toMatchObject({ plan_id: trip.active_plan_id, day: 1, start_time: '07:30', location: candidate.title });
