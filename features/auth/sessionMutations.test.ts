@@ -15,6 +15,7 @@ function load(path: string, dependencies: Record<string, unknown> = {}) {
   const source = ts.transpileModule(readFileSync(path, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX } }).outputText;
   const exports: Record<string, (...args: unknown[]) => unknown> = {};
   new Function('require', 'exports', 'process', source)((name: string) => {
+    if (name === 'lucide-react' || name === '@/components/ui') return dependencies[name] ?? {};
     if (name === '@/lib/featureFlags') return { RECYCLE_BIN: false };
     if (name.includes('sessionBoundary')) return boundary;
     if (name === '@/lib/mutationResult') return { requireMutationRows };
@@ -264,8 +265,17 @@ test('Phase 1 management roster cannot issue its next read after switching accou
     './hooks': { membershipEnabled: true, useMembership: () => ({ data: { id: 'demo-member', platformRole: 'owner' } }) },
     './model': { canManage: () => true }, './ui': {}, './Invitations': {}, './Approvals': {},
   });
-  const tree = loaded.default() as { props: { children: { type: (props: unknown) => unknown; props: unknown } } };
-  tree.props.children.type(tree.props.children.props);
+  type Element = { type?: ((props: unknown) => unknown) & { name: string }; props?: { children?: unknown } };
+  const findRoster = (node: unknown): Element | undefined => {
+    if (Array.isArray(node)) return node.map(findRoster).find(Boolean);
+    if (!node || typeof node !== 'object') return;
+    const element = node as Element;
+    if (element.type?.name === 'Roster') return element;
+    return findRoster(element.props?.children);
+  };
+  const roster = findRoster(loaded.default());
+  assert.ok(roster?.type);
+  roster.type(roster.props);
   const pending = queries[0].queryFn();
   identity('SIGNED_IN', 'demo-b'); members.resolve([]);
   await assert.rejects(pending, boundary.SessionChangedError); assert.equal(groups, 0);

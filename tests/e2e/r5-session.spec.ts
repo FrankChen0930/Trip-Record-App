@@ -144,8 +144,8 @@ test.describe('RC8 journal timer', () => {
     await page.goto(`/trip/${id(41)}/journal`);
     await expect(page.locator('.journal-editor')).toHaveValue('Synthetic Korea planning journal');
     await page.locator('.journal-editor').fill('Demo day one draft');
-    await page.getByRole('button', { name: /^D2/ }).click();
-    await expect(page.getByRole('heading', { name: 'Day 2', exact: true })).toBeVisible();
+    await page.getByRole('button', { name: /^第 2 天/ }).click();
+    await expect(page.getByRole('heading', { name: 'Day 2 第 2 天', exact: true })).toBeVisible();
     await expect(page.locator('.journal-editor')).toHaveValue('');
     await expect.poll(() => mock.writes.filter(write => write.table === 'trip_journals').length).toBe(1);
     await page.locator('.journal-editor').fill('Demo unmounted draft');

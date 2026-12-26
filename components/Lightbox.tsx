@@ -1,16 +1,33 @@
 'use client';
 
-import { useEffect, useState, useCallback } from 'react';
+import { X, ChevronLeft, ChevronRight } from 'lucide-react';
+import { PlaceArt } from '@/components/scene/PlaceArt';
+import { useEffect, useState, useCallback, useRef } from 'react';
 
 function Media({ image }: { image: { url: string; version?: number; caption?: string; isVideo?: boolean; failed?: boolean; refresh?: () => Promise<boolean> } }) {
   const [failed, setFailed] = useState(false);
   const recover = async () => { if (!await image.refresh?.()) setFailed(true); };
-  if (failed || image.failed) return <p role="alert">無法載入媒體</p>;
+  if (failed || image.failed) return <div role="alert" className="ui-empty">
+    <PlaceArt place="sea" />
+    <p>無法載入媒體</p>
+  </div>;
   if (!image.url) return <p role="status">載入媒體中…</p>;
   return image.isVideo
-    ? <video key={image.version} src={image.url} controls autoPlay playsInline onError={() => void recover()} className="lightbox-image" />
+    ? <video
+      key={image.version}
+      src={image.url}
+      controls
+      autoPlay
+      playsInline
+      onError={() => void recover()}
+      className="lightbox-image" />
     // eslint-disable-next-line @next/next/no-img-element
-    : <img key={image.version} src={image.url} alt={image.caption || 'Photo'} onError={() => void recover()} className="lightbox-image" />;
+    : <img
+      key={image.version}
+      src={image.url}
+      alt={image.caption || '旅程照片'}
+      onError={() => void recover()}
+      className="lightbox-image" />;
 }
 
 interface LightboxProps {
@@ -25,14 +42,22 @@ export default function Lightbox(props: LightboxProps) {
 }
 
 function OpenLightbox({ images, currentIndex, onClose }: LightboxProps) {
+  const panel = useRef<HTMLDivElement>(null);
+  const closeButton = useRef<HTMLButtonElement>(null);
   const [index, setIndex] = useState(currentIndex);
   const [isAnimating, setIsAnimating] = useState(false);
 
   useEffect(() => {
     const frame = requestAnimationFrame(() => setIsAnimating(true));
     const previous = document.body.style.overflow;
+    const opener = document.activeElement as HTMLElement | null;
+    closeButton.current?.focus();
     document.body.style.overflow = 'hidden';
-    return () => { cancelAnimationFrame(frame); document.body.style.overflow = previous; };
+    return () => {
+      cancelAnimationFrame(frame);
+      document.body.style.overflow = previous;
+      if (opener?.isConnected) opener.focus();
+    };
   }, []);
 
   const goNext = useCallback(() => {
@@ -45,6 +70,15 @@ function OpenLightbox({ images, currentIndex, onClose }: LightboxProps) {
 
   useEffect(() => {
     const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Tab' && panel.current) {
+        const controls = [...panel.current.querySelectorAll<HTMLElement>('button,video[controls]')];
+        const first = controls[0], last = controls.at(-1);
+        if (e.shiftKey ? document.activeElement === first : document.activeElement === last) {
+          e.preventDefault();
+          (e.shiftKey ? last : first)?.focus();
+        }
+      }
+      if (['Escape', 'ArrowRight', 'ArrowLeft'].includes(e.key)) e.preventDefault();
       if (e.key === 'Escape') onClose();
       if (e.key === 'ArrowRight') goNext();
       if (e.key === 'ArrowLeft') goPrev();
@@ -55,23 +89,42 @@ function OpenLightbox({ images, currentIndex, onClose }: LightboxProps) {
 
 
   return (
-    <div className={`lightbox-overlay ${isAnimating ? 'lightbox-visible' : ''}`} onClick={onClose}>
-      <button className="lightbox-close" onClick={onClose}>✕</button>
+    <div
+      ref={panel}
+      role="dialog"
+      aria-modal="true"
+      aria-label="相片檢視器"
+      className={`lightbox-overlay ${isAnimating ? 'lightbox-visible' : ''}`}
+      onClick={onClose}>
+      <button
+        ref={closeButton}
+        type="button"
+        aria-label="關閉相片"
+        className="lightbox-close min-h-11 min-w-11"
+        onClick={onClose}><X aria-hidden="true" /></button>
 
-      <button className="lightbox-nav lightbox-prev" onClick={(e) => { e.stopPropagation(); goPrev(); }}>
-        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><polyline points="15 18 9 12 15 6" /></svg>
+      <button
+        type="button"
+        aria-label="上一張"
+        className="lightbox-nav lightbox-prev min-h-11 min-w-11"
+        onClick={(e) => { e.stopPropagation(); goPrev(); }}>
+        <ChevronLeft aria-hidden="true" />
       </button>
 
       <div className="lightbox-image-wrapper" onClick={(e) => e.stopPropagation()}>
         {images[index] && <Media key={index} image={images[index]} />}
-        <div className="lightbox-caption">
+        <div className="lightbox-caption" aria-live="polite">
           <span>{index + 1} / {images.length}</span>
           {images[index]?.caption && <span className="ml-4 opacity-70">{images[index].caption}</span>}
         </div>
       </div>
 
-      <button className="lightbox-nav lightbox-next" onClick={(e) => { e.stopPropagation(); goNext(); }}>
-        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><polyline points="9 18 15 12 9 6" /></svg>
+      <button
+        type="button"
+        aria-label="下一張"
+        className="lightbox-nav lightbox-next min-h-11 min-w-11"
+        onClick={(e) => { e.stopPropagation(); goNext(); }}>
+        <ChevronRight aria-hidden="true" />
       </button>
     </div>
   );

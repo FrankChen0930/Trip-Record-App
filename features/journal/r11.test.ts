@@ -19,6 +19,9 @@ function load(path: string, dependencies: Record<string, unknown> = {}) {
     module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX,
   } }).outputText;
   new Function('require', 'exports', 'requestAnimationFrame', 'cancelAnimationFrame', 'localStorage', 'window', compiled)((name: string) => {
+    if (name.endsWith('.css')) return {};
+    if (name==='@/components/ui' || name==='lucide-react') return {};
+    if (name==='@/lib/scene') return {sceneFor:()=> 'coast'};
     if (name==='@/lib/featureFlags') return {DESTINATIONS:false,PREFERENCES:false};
     if (name==='@/features/preferences/PreferencesPanel') return {PreferencesPanel:()=>null};
     if (name==='@/features/destinations/hooks') return {useDestinations:()=>({query:{data:undefined}})};
@@ -107,7 +110,7 @@ function journalPage(drafts: ReturnType<typeof load>) {
   const render = () => elements(state.render(page.default));
   const editor = () => render().find(el => el.type === 'textarea')!;
   const type = (text: string) => (editor().props.onChange as (e: unknown) => void)({ target: { value: text } });
-  const day = (n: number) => (render().find(el => el.type === 'button' && elements(el).some(child => child.type === 'span' && JSON.stringify(child.props.children) === JSON.stringify(['D', n])))!.props.onClick as () => void)();
+  const day = (n: number) => (render().find(el => el.type === 'button' && el.props['aria-label'] === `第 ${n} 天`)!.props.onClick as () => void)();
   return { ...state, render, editor, type, day, saves };
 }
 

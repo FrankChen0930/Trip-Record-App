@@ -19,20 +19,24 @@ test.describe('MOCK BACKEND — photo index and isolated object storage', () => 
     await expect(page.locator('img[src*="mock-media"]').first()).toBeVisible();
     await expect(page.getByPlaceholder('貼上外部相簿連結...')).toHaveCount(0);
     await expect(page.locator('input[type=file]')).toHaveCount(0);
-    await expect(page.getByText(/^Day 0 ·/).first()).toBeVisible();
+    await expect(page.getByText(/^第 0 天 ·/).first()).toBeVisible();
   });
   });
-  test('P2-4 — upload bar must not overlap BottomTabs (mobile emulation)', async ({ page }, info) => {
+  test('P2-4 — collapsed album link card stays in document flow and clears BottomTabs (mobile emulation)', async ({ page }, info) => {
     test.skip(info.project.name === 'desktop-chromium', 'Mobile-only geometry expectation; desktop has no BottomTabs');
     await page.goto(`/trip/${id(41)}/photos`);
     const input = page.getByPlaceholder('貼上外部相簿連結...');
+    await expect(input).toBeHidden();
+    await page.getByText('貼上相簿連結', { exact: true }).click();
     await expect(input).toBeVisible();
-    const bar = input.locator('xpath=ancestor::div[contains(@class,"fixed")]');
+    const bar = page.locator('.photo-upload-bar');
+    expect(await bar.evaluate(element => getComputedStyle(element).position)).toBe('static');
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
     const tabs = page.locator('.btm-tabs');
     await expect(tabs).toBeVisible();
     const barRect = await bar.boundingBox(), tabsRect = await tabs.boundingBox();
     expect(barRect).not.toBeNull(); expect(tabsRect).not.toBeNull();
-    expect(barRect!.y + barRect!.height, 'Entire upload bar must sit above navigation').toBeLessThanOrEqual(tabsRect!.y);
+    expect(barRect!.y + barRect!.height, 'Album link card must scroll clear of navigation').toBeLessThanOrEqual(tabsRect!.y);
   });
 });
 

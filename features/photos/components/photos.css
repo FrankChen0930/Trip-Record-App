@@ -1,0 +1,23 @@
+.photo-page { color: var(--color-ink); }
+.photo-page .ui-page { padding-bottom: calc(var(--bottom-tabs-height, 60px) + 40px + env(safe-area-inset-bottom)); }
+.photo-toolbar { display: flex; gap: 12px; justify-content: space-between; align-items: center; margin: 16px 0; }
+.photo-days { position: sticky; top: 0; z-index: 20; padding: 12px 0; background: var(--color-bg-page); }
+.photo-day-group { margin-top: 18px; }
+.photo-day-group h2 { font-weight: 800; font-size: 20px; }
+.photo-upload-bar { margin-top: 20px; }
+.photo-link-form { display: flex; gap: 8px; }
+.photo-link-form .ui-input { flex: 1; min-width: 0; }
+.photo-link-form .ui-btn { flex: none; padding-inline: 10px; }
+.photo-upload-list { display: grid; gap: 8px; }
+.photo-upload-list li { display: flex; align-items: center; gap: 10px; min-height: 44px; border-bottom: 1px solid var(--color-border-hairline); font-size: 14px; }
+.photo-upload-list li > span { flex: 1; overflow-wrap: anywhere; min-width: 0; }
+.photo-upload-list svg { width: 18px; height: 18px; flex: none; color: var(--color-primary-strong); }
+.lightbox-close, .lightbox-nav { min-width: 44px; min-height: 44px; }
+.lightbox-caption { overflow-wrap: anywhere; }
+.photo-page { --color-primary: var(--color-action); --color-on-primary: var(--color-on-action); }
+[data-app-theme="postcard"] .photo-page { --color-primary-strong: var(--tint-b-ink); }
+.lightbox-caption { color: var(--color-on-tooltip); background: var(--color-tooltip); padding: 8px 12px; border-radius: 12px; }
+@media (max-width: 640px) { .lightbox-prev { left: 8px; } .lightbox-next { right: 8px; } }
+@media (prefers-reduced-motion: reduce) { .lightbox-overlay, .lightbox-nav { transition: none; } }
+.photo-page { --color-ink-muted: color-mix(in srgb, var(--color-ink) 78%, var(--color-surface)); }
+.photo-page .ui-page-head::after { background: var(--scene-shade), var(--color-overlay); }

@@ -144,9 +144,9 @@ test('R11 day-switch save failure restores the original journal and supports ret
   const editor = page.locator('.journal-editor');
   await expect(editor).toHaveValue('Synthetic Korea planning journal');
   await editor.fill('Demo recoverable day one');
-  await page.getByRole('button', { name: /^D2/ }).click();
+  await page.getByRole('button', { name: /^第 2 天/ }).click();
   await expect(page.locator('.toast-container')).toContainText('自動儲存失敗');
-  await page.getByRole('button', { name: /^D1/ }).click();
+  await page.getByRole('button', { name: /^第 1 天/ }).click();
   await expect(editor).toHaveValue('Demo recoverable day one');
   failed = false;
   await page.getByRole('button', { name: '重試儲存', exact: true }).click();

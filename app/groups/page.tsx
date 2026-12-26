@@ -6,6 +6,8 @@ import { ManagementEntry } from '@/features/management/Entry';
 import { membershipEnabled } from '@/features/management/hooks';
 import '@/features/management/style.css';
 
+import { AvatarStack, EmptyState, IconButton, PageHead } from '@/components/ui';
+import { Menu, Pencil, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import Sidebar from '@/components/Sidebar';
 import BottomTabs from '@/components/BottomTabs';
@@ -110,37 +112,35 @@ export default function GroupsPage() {
   const colorOptions = ['#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#ec4899', '#06b6d4', '#f97316'];
 
   return (
-    <div className="min-h-screen relative font-sans" style={{ background: 'transparent', color: 'var(--color-ink)' }}>
-      <Sidebar isOpen={isSidebarOpen} onClose={() => setSidebarOpen(false)} currentPage="groups" />
+    <div
+      className="b2-page min-h-screen relative font-sans"
+      style={{ background: 'transparent', color: 'var(--color-ink)' }}>
+      <Sidebar
+        isOpen={isSidebarOpen}
+        onClose={() => setSidebarOpen(false)}
+        currentPage="groups" />
 
-      <div className="px-4 py-4 border-b border-[var(--color-border-hairline)] flex items-center bg-surface/90 backdrop-blur-lg sticky top-0 z-30">
-        <button onClick={() => setSidebarOpen(true)} className="sidebar-hamburger p-2.5 hover:bg-[var(--color-primary-soft)] rounded-xl transition-colors">☰</button>
-        <h1 className="ml-4 font-bold text-lg tracking-tight">身分組管理</h1>
-      </div>
-
-      <div className="max-w-xl mx-auto p-6 space-y-6 page-content-mobile">
-        <div className="flex justify-between items-end mb-4">
-          <div>
-            <h2 className="text-3xl font-black tracking-tighter italic">GROUPS</h2>
-            <p className="text-xs text-[var(--color-ink-muted)] font-bold uppercase tracking-[0.3em]">Discord-style role system</p>
-          </div>
-        </div>
-
+      <main className="ui-page max-w-3xl space-y-6">
+        <PageHead
+          scene="coast"
+          title="身分組管理"
+          actions={<IconButton
+            label="開啟選單"
+            className="ui-glass"
+            onClick={() => setSidebarOpen(true)}><Menu aria-hidden="true" /></IconButton>}>家人、好友，每一圈都有旅行的理由。</PageHead>
         {(groupsError || membersError || gmError) ? <QueryError error={groupsError || membersError || gmError} message="群組或成員名冊載入失敗，請重新整理後再試。" /> : loading ? (
           <div className="text-center py-16" style={{ color: 'var(--color-ink-muted)' }}>載入中...</div>
         ) : groups.length === 0 ? (
-          <div className="empty-state">
-            <div className="empty-state-icon">🏷️</div>
-            <h3 className="text-lg font-bold mb-2" style={{ color: 'var(--color-ink-muted)' }}>{isAdmin ? '還沒有群組' : '你還沒有加入任何身分組'}</h3>
-            <p className="text-sm mb-6" style={{ color: 'var(--color-ink-muted)' }}>{isAdmin ? '建立群組來分隔不同旅行團體的內容！' : '請聯絡管理員將你加入身分組'}</p>
-          </div>
+          <EmptyState place="park" title={isAdmin ? '還沒有群組' : '你還沒有加入任何身分組'}>{isAdmin ? '建立群組來分隔不同旅行團體的內容！' : '請聯絡管理員將你加入身分組'}</EmptyState>
         ) : (
           <div className="space-y-4">
             {groups.map(group => {
               const gMembers = getGroupMembers(group.id);
               const isManaging = managingGroupId === group.id;
               return (
-                <div key={group.id} className="bg-surface rounded-xl shadow-sm border border-[var(--color-border-hairline)] overflow-hidden card-hover">
+                <div
+                  key={group.id}
+                  className="bg-surface rounded-xl shadow-sm border border-[var(--color-border-hairline)] overflow-hidden card-hover">
                   <div className="p-5">
                     <div className="flex items-center justify-between mb-3">
                       <div className="flex items-center gap-3">
@@ -148,29 +148,40 @@ export default function GroupsPage() {
                         <div>
                           <h3 className="font-bold text-lg">{group.name}</h3>
                           <p className="text-xs text-[var(--color-ink-muted)]">{gMembers.length} 位成員</p>
+                          <AvatarStack people={gMembers.map(member => ({ id: member.id, name: member.nickname }))} size={28} />
                         </div>
                       </div>
                       <div className="flex items-center gap-2">
                         <div className="w-4 h-4 rounded-full" style={{ backgroundColor: group.color }} />
                         {isAdmin && !membershipEnabled && (
                           <>
-                            <button onClick={() => openEditModal(group)} className="w-8 h-8 rounded-xl flex items-center justify-center text-[var(--color-ink-muted)] hover:text-[var(--color-primary-strong)] hover:bg-[var(--color-primary-soft)] transition-all">✎</button>
-                            <button onClick={() => handleDeleteGroup(group.id, group.name)} className="w-8 h-8 rounded-xl flex items-center justify-center text-[var(--color-ink-muted)] hover:text-red-500 hover:bg-red-50 transition-all">✕</button>
+                            <button
+                              aria-label={`編輯 ${group.name}`}
+                              onClick={() => openEditModal(group)}
+                              className="min-w-11 min-h-11 rounded-xl flex items-center justify-center text-[var(--color-ink-muted)] hover:text-[var(--color-primary-strong)] hover:bg-[var(--color-primary-soft)] transition-all"><Pencil aria-hidden="true" className="h-4 w-4" /></button>
+                            <button
+                              aria-label={`刪除 ${group.name}`}
+                              onClick={() => handleDeleteGroup(group.id, group.name)}
+                              className="min-w-11 min-h-11 rounded-xl flex items-center justify-center text-[var(--color-ink-muted)] hover:text-red-500 hover:bg-red-50 transition-all"><Trash2 aria-hidden="true" className="h-4 w-4" /></button>
                           </>
                         )}
                       </div>
                     </div>
-
                     {/* 成員頭像列 */}
                     <div className="flex items-center gap-1 flex-wrap">
                       {gMembers.map(m => (
-                        <span key={m.id} className="group-tag" style={{ backgroundColor: group.color + '20', color: `color-mix(in srgb, ${group.color} 65%, var(--color-ink))` }}>
+                        <span
+                          key={m.id}
+                          className="group-tag"
+                          style={{ backgroundColor: group.color + '20', color: `color-mix(in srgb, ${group.color} 65%, var(--color-ink))` }}>
                           {m.nickname}
                         </span>
                       ))}
                       {isAdmin && !membershipEnabled && (
                         <button
+
                           onClick={() => setManagingGroupId(isManaging ? null : group.id)}
+
                           className="text-xs text-[var(--color-ink-muted)] px-2 py-1 rounded-lg hover:bg-[var(--color-primary-soft)] transition-colors font-bold"
                         >
                           {isManaging ? '收合' : '+ 管理成員'}
@@ -178,7 +189,6 @@ export default function GroupsPage() {
                       )}
                     </div>
                   </div>
-
                   {/* 成員管理展開 */}
                   {isManaging && (
                     <div className="border-t border-[var(--color-border-hairline)] p-4 bg-[var(--color-bg-page)]">
@@ -188,13 +198,18 @@ export default function GroupsPage() {
                           const isIn = groupMembers.some(gm => gm.group_id === group.id && gm.member_id === m.id);
                           return (
                             <button
+
                               key={m.id}
+
+                              aria-pressed={isIn}
+
                               onClick={() => toggleMember(group.id, m.id)}
-                              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
-                                isIn
+
+                              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${isIn
                                   ? 'text-white shadow-md scale-105'
                                   : 'bg-[var(--color-surface-muted)] text-[var(--color-ink-muted)] hover:bg-[var(--color-surface-hover)]'
-                              }`}
+                                }`}
+
                               style={isIn ? { backgroundColor: group.color } : {}}
                             >
                               {isIn ? '✓ ' : ''}{m.nickname}
@@ -209,32 +224,44 @@ export default function GroupsPage() {
             })}
           </div>
         )}
-
         {/* 建立群組限管理員（p9） */}
         {isAdmin && !membershipEnabled && (
           <button
+
             onClick={() => { closeModal(); setModalOpen(true); }}
+
             className="w-full border-2 border-dashed border-[var(--color-border-strong)] py-4 rounded-xl text-sm text-[var(--color-ink-muted)] hover:bg-[var(--color-primary-soft)] hover:border-[var(--color-primary)] hover:text-[var(--color-primary-strong)] transition-all font-medium"
           >
             + 建立新群組
           </button>
         )}
-      </div>
-
+      </main>
       {/* 新增/編輯 Modal */}
-      <Modal isOpen={isModalOpen} onClose={closeModal} title={editingGroup ? '編輯群組' : '建立新群組'}>
+      <Modal
+        isOpen={isModalOpen}
+        onClose={closeModal}
+        title={editingGroup ? '編輯群組' : '建立新群組'}>
         <form onSubmit={handleSaveGroup}>
           <div className="space-y-5">
             <div>
               <label className="text-xs text-[var(--color-ink-muted)] font-bold ml-1 mb-2 block">群組名稱</label>
-              <input value={groupName} onChange={e => setGroupName(e.target.value)} className="w-full bg-[var(--color-bg-page)] border-none p-4 rounded-xl outline-none font-bold focus:ring-2 focus:ring-[var(--color-primary)] transition-all" placeholder="例：家庭、大學好友" />
+              <input
+                value={groupName}
+                onChange={e => setGroupName(e.target.value)}
+                className="w-full bg-[var(--color-bg-page)] border-none p-4 rounded-xl outline-none font-bold focus:ring-2 focus:ring-[var(--color-primary)] transition-all"
+                placeholder="例：家庭、大學好友" />
             </div>
             <div>
               <label className="text-xs text-[var(--color-ink-muted)] font-bold ml-1 mb-2 block">圖標</label>
               <div className="flex flex-wrap gap-2">
                 {iconOptions.map(icon => (
-                  <button key={icon} type="button" onClick={() => setGroupIcon(icon)}
-                    className={`w-10 h-10 rounded-xl text-xl flex items-center justify-center transition-all ${groupIcon === icon ? 'bg-[var(--color-primary-soft)] ring-2 ring-[var(--color-primary)] shadow-md scale-110' : 'bg-[var(--color-surface-muted)] hover:bg-[var(--color-surface-hover)]'}`}
+                  <button
+                    key={icon}
+                    type="button"
+                    aria-pressed={groupIcon === icon}
+                    onClick={() => setGroupIcon(icon)}
+
+                    className={`w-11 h-11 rounded-xl text-xl flex items-center justify-center transition-all ${groupIcon === icon ? 'bg-[var(--color-primary-soft)] ring-2 ring-[var(--color-primary)] shadow-md scale-110' : 'bg-[var(--color-surface-muted)] hover:bg-[var(--color-surface-hover)]'}`}
                   >{icon}</button>
                 ))}
               </div>
@@ -243,8 +270,15 @@ export default function GroupsPage() {
               <label className="text-xs text-[var(--color-ink-muted)] font-bold ml-1 mb-2 block">標籤顏色</label>
               <div className="flex flex-wrap gap-2">
                 {colorOptions.map(c => (
-                  <button key={c} type="button" onClick={() => setGroupColor(c)}
-                    className={`w-8 h-8 rounded-full transition-all ${groupColor === c ? 'scale-125 ring-2 ring-offset-2 ring-[var(--color-primary)]' : 'hover:scale-110'}`}
+                  <button
+                    key={c}
+                    type="button"
+                    aria-label={`標籤顏色 ${c}`}
+                    aria-pressed={groupColor === c}
+                    onClick={() => setGroupColor(c)}
+
+                    className={`w-11 h-11 rounded-full transition-all ${groupColor === c ? 'scale-125 ring-2 ring-offset-2 ring-[var(--color-primary)]' : 'hover:scale-110'}`}
+
                     style={{ backgroundColor: c }}
                   />
                 ))}
@@ -252,13 +286,19 @@ export default function GroupsPage() {
             </div>
           </div>
           <div className="flex gap-3 mt-8">
-            <button type="button" onClick={closeModal} className="flex-1 py-4 bg-[var(--color-surface-muted)] text-[var(--color-ink)] rounded-xl font-bold hover:bg-[var(--color-surface-hover)] transition-colors">取消</button>
-            <button type="submit" className="flex-1 py-4 bg-[var(--color-primary)] text-on-primary rounded-xl font-bold active:scale-95 transition-all hover:bg-[var(--color-primary-strong)]">{editingGroup ? '儲存' : '建立'}</button>
+            <button
+              type="button"
+              onClick={closeModal}
+              className="flex-1 py-4 bg-[var(--color-surface-muted)] text-[var(--color-ink)] rounded-xl font-bold hover:bg-[var(--color-surface-hover)] transition-colors">取消</button>
+            <button
+              type="submit"
+              className="flex-1 py-4 bg-[var(--color-primary)] text-on-primary rounded-xl font-bold active:scale-95 transition-all hover:bg-[var(--color-primary-strong)]">{editingGroup ? '儲存' : '建立'}</button>
           </div>
         </form>
       </Modal>
-
-      {membershipEnabled && <div className="max-w-xl mx-auto px-6 pb-28"><ManagementEntry /></div>}
+      {membershipEnabled && <div className="max-w-xl mx-auto px-6 pb-28">
+        <ManagementEntry />
+      </div>}
       <BottomTabs />
     </div>
   );

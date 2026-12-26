@@ -2,20 +2,18 @@
 
 // ===== 基礎 Skeleton 元件 =====
 export function SkeletonBlock({ className = '' }: { className?: string }) {
-  return <div className={`skeleton-block ${className}`} />;
+  return <div aria-hidden="true" className={`skeleton-block motion-reduce:animate-none ${className}`} />;
 }
 
 // ===== 首頁旅程卡片 Skeleton =====
 export function TripCardSkeleton() {
   return (
-    <div className="relative pl-10">
-      <div className="absolute left-0 top-6 -translate-x-1/2 w-3 h-3 rounded-full bg-[var(--color-surface-hover)]" />
-      <div className="rounded-[2rem] overflow-hidden border border-[var(--color-border-hairline)]">
-        <div className="p-6 space-y-4">
-          <SkeletonBlock className="h-6 w-3/4 rounded-xl" />
-          <SkeletonBlock className="h-3 w-1/2 rounded-lg" />
-        </div>
-        <SkeletonBlock className="h-48 w-full rounded-none" />
+    <div className="ui-panel overflow-hidden !p-0">
+      <SkeletonBlock className="h-40 w-full rounded-none" />
+      <div className="p-5 space-y-3">
+        <SkeletonBlock className="h-7 w-3/4 rounded-xl" />
+        <SkeletonBlock className="h-4 w-1/2 rounded-lg" />
+        <div className="flex gap-2 pt-2">{[1, 2, 3].map(i => <SkeletonBlock key={i} className="h-9 w-9 rounded-full" />)}</div>
       </div>
     </div>
   );
@@ -24,7 +22,7 @@ export function TripCardSkeleton() {
 // ===== 行程項目 Skeleton =====
 export function ItinerarySkeleton() {
   return (
-    <div className="relative pl-32 space-y-12">
+    <div className="space-y-5">
       {[1, 2, 3].map(i => (
         <div key={i} className="space-y-2">
           <SkeletonBlock className="h-5 w-24 rounded-lg" />
@@ -42,20 +40,15 @@ export function ItinerarySkeleton() {
 // ===== 成員列表 Skeleton =====
 export function MemberSkeleton() {
   return (
-    <div className="space-y-8">
+    <div className="space-y-3">
       {[1, 2, 3].map(i => (
-        <div key={i} className="relative pl-10">
-          <div className="absolute left-0 top-6 -translate-x-1/2 w-3 h-3 rounded-full bg-[var(--color-surface-hover)]" />
-          <div className="p-5 rounded-2xl border border-[var(--color-border-hairline)] flex justify-between items-center">
-            <div className="space-y-2 flex-1">
-              <SkeletonBlock className="h-3 w-12 rounded" />
-              <SkeletonBlock className="h-5 w-24 rounded-lg" />
-            </div>
-            <div className="space-y-2">
-              <SkeletonBlock className="h-3 w-12 rounded" />
-              <SkeletonBlock className="h-4 w-20 rounded-lg" />
-            </div>
+        <div key={i} className="ui-panel flex items-center gap-4">
+          <SkeletonBlock className="h-12 w-12 shrink-0 rounded-full" />
+          <div className="space-y-2 flex-1">
+            <SkeletonBlock className="h-5 w-24 rounded-lg" />
+            <SkeletonBlock className="h-3 w-32 rounded" />
           </div>
+          <SkeletonBlock className="h-7 w-12 rounded-full" />
         </div>
       ))}
     </div>
@@ -67,7 +60,9 @@ export function ExpenseSkeleton() {
   return (
     <div className="space-y-4">
       {[1, 2, 3, 4].map(i => (
-        <div key={i} className="p-5 rounded-3xl border border-[var(--color-border-hairline)] flex justify-between items-center">
+        <div
+          key={i}
+          className="p-5 rounded-3xl border border-[var(--color-border-hairline)] flex justify-between items-center">
           <div className="space-y-2 flex-1">
             <SkeletonBlock className="h-4 w-16 rounded-full" />
             <SkeletonBlock className="h-6 w-32 rounded-lg" />

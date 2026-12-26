@@ -1,4 +1,8 @@
 'use client';
+import '@/features/management/style.css';
+import { IconButton, PageHead } from '@/components/ui';
+import { Menu, BookOpen, PenLine } from 'lucide-react';
+import { sceneFor } from '@/lib/scene';
 import { DESTINATIONS } from '@/lib/featureFlags';
 import { useDestinations } from '@/features/destinations/hooks';
 
@@ -115,101 +119,109 @@ function TripJournal({ tripId }: { tripId: string | undefined }) {
   const charCount = content.length;
 
   return (
-    <div className="min-h-screen relative font-sans overflow-x-hidden" style={{ background: 'transparent', color: 'var(--color-ink)' }}>
-      <Sidebar isOpen={isSidebarOpen} onClose={() => setSidebarOpen(false)} currentPage="journal" />
+    <div
+      className="b2-page min-h-screen relative font-sans overflow-x-hidden"
+      style={{ background: 'transparent', color: 'var(--color-ink)' }}>
+      <Sidebar
+        isOpen={isSidebarOpen}
+        onClose={() => setSidebarOpen(false)}
+        currentPage="journal" />
 
-      <div className="px-4 py-4 border-b border-[var(--color-border)] flex items-center justify-between bg-surface/90 backdrop-blur-lg sticky top-0 z-30">
-        <div className="flex items-center">
-          <button onClick={() => setSidebarOpen(true)} className="sidebar-hamburger p-2.5 hover:bg-[var(--color-primary-soft)] rounded-xl transition-colors">☰</button>
-          <h1 className="ml-4 font-bold text-lg tracking-tight">每日日記</h1>
+      <main className="ui-page max-w-3xl">
+        <PageHead
+          scene={sceneFor(tripInfo?.name)}
+          title="每日日記"
+          actions={
+            <IconButton
+              label="開啟選單"
+              className="ui-glass sidebar-hamburger"
+              onClick={() => setSidebarOpen(true)}><Menu aria-hidden="true" /></IconButton>
+          }>{tripInfo?.name || '旅行日誌'}</PageHead>
+        <div className="ui-section-head">
+          <BookOpen aria-hidden="true" className="h-6 w-6" />
+          <p role="status" className="ui-muted">{saving ? '儲存中' : hasDraft ? '未儲存' : lastSaved ? `已儲存 ${lastSaved}` : '開始記錄今天'}</p>
         </div>
-        <div className="flex items-center gap-2">
-          {saving && <span className="text-[11px] text-[var(--color-primary-strong)] font-bold animate-pulse">儲存中...</span>}
-          {!saving && lastSaved && <span className="text-[11px] text-[var(--color-ink-muted)] font-mono">已存 {lastSaved}</span>}
-        </div>
-      </div>
-
-      <div className="max-w-xl mx-auto p-6 page-content-mobile">
-        {/* 旅程名稱 */}
-        <div className="mb-6">
-          <h2 className="text-2xl font-black tracking-tight">{tripInfo?.name || '...'}</h2>
-          <p className="text-xs text-[var(--color-ink-muted)] font-bold tracking-normal mt-1">Travel Journal · 旅行日誌</p>
-        </div>
-
         {/* 日期選擇器（水平捲動） */}
-        <div className="flex gap-2 overflow-x-auto scrollbar-hide pb-4 mb-6">
+        <div className="ui-chips mb-6">
           {days.map(d => {
             const hasDiary = filledDays.includes(d);
             return (
               <button
                 key={d}
+                aria-label={`第 ${d} 天`}
+                aria-pressed={activeDay === d}
                 onClick={() => selectDay(d)}
-                className={`flex-none flex flex-col items-center px-4 py-2.5 rounded-2xl text-xs font-bold transition-all border-2 ${
-                  activeDay === d
-                    ? 'bg-[var(--color-ink)] text-on-ink border-[var(--color-ink)] shadow-lg'
+                className={`flex-none flex flex-col items-center px-4 py-2.5 rounded-2xl text-xs font-bold transition-all border-2 ${activeDay === d
+                    ? 'bg-[var(--color-action)] text-[var(--color-on-action)] border-[var(--color-action)] shadow-lg'
                     : hasDiary
-                    ? 'bg-[var(--color-primary-soft)] border-[var(--color-border-brand)] text-[var(--color-primary-strong)]'
-                    : 'bg-surface border-[var(--color-border-hairline)] text-[var(--color-ink-muted)] hover:border-[var(--color-border-brand)]'
-                }`}
+                      ? 'bg-[var(--color-primary-soft)] border-[var(--color-border-brand)] text-[var(--color-primary-strong)]'
+                      : 'bg-surface border-[var(--color-border-hairline)] text-[var(--color-ink-muted)] hover:border-[var(--color-border-brand)]'
+                  }`}
               >
-                <span>D{d}</span>
-                <span className={`text-[11px] mt-0.5 ${activeDay === d ? 'text-on-ink' : ''}`}>{getDayDate(d)}</span>
+                <span>第 {d} 天</span>
+                <span className={`text-[11px] mt-0.5 ${activeDay === d ? 'text-[var(--color-on-action)]' : ''}`}>{getDayDate(d)}</span>
                 {hasDiary && activeDay !== d && <span className="w-1.5 h-1.5 rounded-full bg-[var(--color-accent2)] mt-1" />}
               </button>
             );
           })}
         </div>
-
         {hasDraft && (
-          <div role="status" className="mb-4 p-3 rounded-xl border border-[var(--color-border)] bg-[var(--color-primary-soft)] text-xs">
+          <div
+            role="status"
+            className="mb-4 p-3 rounded-xl border border-[var(--color-border)] bg-[var(--color-primary-soft)] text-xs">
             尚有未儲存的草稿。
-            <button disabled={saving} className="ml-3 font-bold text-[var(--color-primary-strong)]" onClick={() => { cancelSave.current?.(); autoSave(content); }}>重試儲存</button>
+            <button
+              disabled={saving}
+              className="min-h-11 ml-3 font-bold text-[var(--color-primary-strong)]"
+              onClick={() => { cancelSave.current?.(); autoSave(content); }}>重試儲存</button>
           </div>
         )}
-
         {/* 編輯器卡片 */}
-        <div className="bg-surface rounded-xl shadow-sm border border-[var(--color-border)] overflow-hidden min-h-[400px]">
+        <div
+          className="bg-surface rounded-xl shadow-sm border border-[var(--color-border)] overflow-hidden journal-card">
           {/* 日期標頭 */}
           <div className="px-6 pt-5 pb-3 border-b border-[var(--color-border)]">
             <div className="flex justify-between items-center">
               <div>
-                <h3 className="font-bold text-[var(--color-ink)]">Day {activeDay}</h3>
+                <h3 aria-label={`Day ${activeDay} 第 ${activeDay} 天`} className="font-bold text-[var(--color-ink)]"><PenLine aria-hidden="true" className="inline h-4 w-4 mr-2" />第 {activeDay} 天</h3>
                 <p className="text-xs text-[var(--color-ink-muted)]">{getDayDate(activeDay)}</p>
               </div>
               <span className="text-[11px] text-[var(--color-ink-muted)] font-mono">{charCount} 字</span>
             </div>
           </div>
-
           {/* 文字編輯器 */}
           <textarea
-            className="journal-editor"
+            aria-label="今日旅行心得"
+            className="journal-editor w-full p-5 text-base"
+            rows={Math.min(16, Math.max(4, content.split('\n').length + 1))}
             value={content}
             onChange={e => handleContentChange(e.target.value)}
-            placeholder={`寫下 Day ${activeDay} 的旅行心得...\n\n今天去了哪裡？遇到了什麼有趣的事？\n吃了什麼好吃的？有什麼感想？`}
+            placeholder="今天去了哪裡？記下最想留下的旅行片刻。"
           />
         </div>
-
         {/* 日記概覽 */}
         <div className="mt-8">
           <h3 className="text-xs font-bold text-[var(--color-ink-muted)] tracking-normal mb-4">日記進度</h3>
           <div className="flex gap-1.5 flex-wrap">
             {days.map(d => (
-              <div
+              <button
+                type="button"
+                aria-label={`前往第 ${d} 天`}
                 key={d}
+                aria-pressed={activeDay === d}
                 onClick={() => selectDay(d)}
-                className={`w-8 h-8 rounded-lg flex items-center justify-center text-xs font-bold cursor-pointer transition-all ${
-                  filledDays.includes(d)
+                className={`w-11 h-11 rounded-lg flex items-center justify-center text-xs font-bold cursor-pointer transition-all ${filledDays.includes(d)
                     ? 'bg-[var(--color-primary)] text-on-primary shadow-sm'
                     : 'bg-[var(--color-surface-muted)] text-[var(--color-ink-muted)] hover:bg-[var(--color-surface-hover)]'
-                } ${activeDay === d ? 'ring-2 ring-[var(--color-ink)] ring-offset-2' : ''}`}
+                  } ${activeDay === d ? 'ring-2 ring-[var(--color-ink)] ring-offset-2' : ''}`}
               >
                 {d}
-              </div>
+              </button>
             ))}
           </div>
           <p className="text-xs text-[var(--color-ink-muted)] mt-3">{filledDays.length} / {days.length} 天已寫日記</p>
         </div>
-      </div>
+      </main>
 
       <BottomTabs />
     </div>

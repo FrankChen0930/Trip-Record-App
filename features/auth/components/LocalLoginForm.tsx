@@ -21,13 +21,27 @@ export default function LocalLoginForm() {
     finally { setBusy(false); }
   }
   return <form onSubmit={submit} className="flex flex-col gap-3">
+
     <p className="text-sm font-bold" style={{ color: 'var(--color-ink)' }}>本機測試登入（合成帳號）</p>
-    <label className="text-xs" style={{ color: 'var(--color-ink-muted)' }}>合成帳號信箱
-      <Input type="email" required autoComplete="username" value={email} onChange={e => setEmail(e.target.value)} />
+
+    <label className="ui-field" style={{ color: 'var(--color-ink-muted)' }}>合成帳號信箱
+      <Input
+        type="email"
+        required
+        autoComplete="username"
+        value={email}
+        onChange={e => setEmail(e.target.value)} />
     </label>
-    <label className="text-xs" style={{ color: 'var(--color-ink-muted)' }}>本次本機密碼
-      <Input type="password" required autoComplete="current-password" value={password} onChange={e => setPassword(e.target.value)} />
+
+    <label className="ui-field" style={{ color: 'var(--color-ink-muted)' }}>本次本機密碼
+      <Input
+        type="password"
+        required
+        autoComplete="current-password"
+        value={password}
+        onChange={e => setPassword(e.target.value)} />
     </label>
+
     <Button type="submit" disabled={busy}>{busy ? '登入中…' : '本機登入'}</Button>
   </form>;
 }

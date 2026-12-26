@@ -6,9 +6,17 @@ test('手機 MOCK 匯入韓國範例、確認、收據與撤銷',async({page,moc
  example.target={type:'trip',id:id(41)};
  await page.goto(`/trip/${id(41)}/import`);
  await expect(page.getByText('預覽模式：尚未連接正式資料',{exact:true})).toBeVisible();
- await page.getByLabel('貼上 JSON').fill(JSON.stringify(example));
+ if (!await page.getByLabel('貼上 JSON').isVisible()) await page.getByText('進階：貼上 JSON',{exact:true}).click();await page.getByLabel('貼上 JSON').fill(JSON.stringify(example));
  await page.getByRole('button',{name:'驗證並預覽'}).click();
  await expect(page.getByRole('heading',{name:'匯入預覽',exact:true})).toBeVisible();
+ await expect(page.getByRole('heading', { name: '匯入預覽', exact: true })).toBeFocused();
+ await expect(page.getByLabel('貼上 JSON')).toHaveCount(0);
+ await expect(page.locator('.import-loaded')).toContainText('已載入：貼上的 JSON');
+ await page.getByRole('button', { name: '重新選擇', exact: true }).click();
+ await page.getByText('進階：貼上 JSON', { exact: true }).click();
+ await expect(page.getByLabel('貼上 JSON')).toHaveValue(JSON.stringify(example));
+ await page.getByRole('button', { name: '驗證並預覽' }).click();
+ await expect(page.getByRole('heading', { name: '匯入預覽', exact: true })).toBeVisible();
  // Synthetic list container is deliberately not granted by the MOCK authorizer.
  await expect(page.getByLabel('選取 list-entry')).toBeDisabled();
  await page.getByLabel('選取 note',{exact:true}).uncheck();

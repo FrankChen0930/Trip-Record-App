@@ -23,7 +23,7 @@ test.describe('MOCK BACKEND — identity and UI visibility', () => {
     test.use({ member: null });
     test('asks for identity and offers login', async ({ page }) => {
       await page.goto('/');
-      await expect(page.getByRole('heading', {name:'Trip Record', exact:true})).toBeVisible();
+      await expect(page.getByRole('heading', {name:'旅行紀錄', exact:true})).toBeVisible();
       await expect(page.getByRole('heading', { name: 'Synthetic Korea January', exact: true })).toHaveCount(0);
       await page.goto('/login');
       await expect(page.getByRole('button').filter({ has: page.getByRole('status').filter({ hasText: '使用 Google 帳號登入' }) })).toBeVisible();

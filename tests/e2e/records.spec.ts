@@ -26,11 +26,11 @@ test('K02→K03 daily retry, skip, ad-hoc, completion photos, archive and reason
   }
   expect(mock.tables.actual_visits).toHaveLength(3);expect(mock.tables.actual_visits.some(v=>v.location==='合成第3站')).toBe(false);
   await page.goto(`/trip/${trip.id}/settings`);const settings=page.getByRole('region',{name:'旅程狀態'});
-  await settings.getByLabel('狀態變更原因').fill('合成帳目確認完成');await settings.getByRole('button',{name:'完成旅程',exact:true}).click();await expect(settings.getByText('已完成',{exact:true})).toBeVisible();
+  await settings.getByLabel('狀態變更原因').fill('合成帳目確認完成');await settings.getByRole('button',{name:'完成旅程',exact:true}).click();await expect(settings.getByText('已完成',{exact:true})).toBeVisible();await expect(settings.getByRole('listitem').filter({hasText:'已完成'})).toHaveAttribute('aria-current','step');
   await page.goto(`/trip/${trip.id}/expense`);await expect(expenseEntry(page)).toBeDisabled();
   await page.goto(`/trip/${trip.id}/photos`);await expect(page.getByRole('button',{name:'上傳照片',exact:true})).toBeEnabled();
   const before=mock.tables.trip_photos.length;await page.locator('input[type=file]').setInputFiles({name:'synthetic.png',mimeType:'image/png',buffer:png});await expect.poll(()=>mock.tables.trip_photos.length).toBe(before+1);expect(mock.tables.trip_photos.at(-1)).toMatchObject({trip_id:trip.id,is_storage:true,url:''});
-  await page.goto(`/trip/${trip.id}/settings`);await settings.getByLabel('狀態變更原因').fill('合成封存原因');await settings.getByRole('button',{name:'封存旅程',exact:true}).click();await expect(settings.getByText('已封存',{exact:true})).toBeVisible();
+  await page.goto(`/trip/${trip.id}/settings`);await settings.getByLabel('狀態變更原因').fill('合成封存原因');await settings.getByRole('button',{name:'封存旅程',exact:true}).click();await expect(settings.getByText('已封存',{exact:true})).toBeVisible();await expect(settings.getByRole('listitem').filter({hasText:'已封存'})).toHaveAttribute('aria-current','step');
   await page.goto(`/trip/${trip.id}`);await expect(daily.getByRole('button',{name:'確認本日造訪'})).toBeDisabled();
   await page.goto(`/trip/${trip.id}/photos`);await expect(page.getByRole('button',{name:'上傳照片',exact:true})).toHaveCount(0);
   await page.goto(`/trip/${trip.id}/settings`);await expect(settings.getByRole('button',{name:'重開至整理中'})).toBeDisabled();await settings.getByLabel('狀態變更原因').fill('合成補登原因');await settings.getByRole('button',{name:'重開至整理中'}).click();await expect(settings.getByText('整理中',{exact:true})).toBeVisible();

@@ -1,54 +1,462 @@
 'use client';
 import { protectionLabel } from './sourceClaims';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import Link from 'next/link';
-import { Button, Card } from '@/components/ui';
+import { Button, Card, Badge, Disclosure, Notice, PageHead } from '@/components/ui';
+import { Check, Copy, FileJson, Upload, Undo2 } from 'lucide-react';
+import Modal from '@/components/Modal';
+import { PlaceArt } from '@/components/scene/PlaceArt';
+import { placeFor } from '@/lib/scene';
 import { previewMock, applyMock, undoMock, historyMock } from '@/app/trip/[id]/import/actions';
 import type { UndoPlan } from '@/lib/domain/import-contract';
-import type { Preview, Receipt, Classification } from '@/lib/import/service';
+import type { Preview, PreviewItem, Receipt, Classification } from '@/lib/import/service';
 import { supabase } from '@/lib/supabase/client';
 import './import.css';
 const labels: Record<Classification, string> = { NEW: '新增', FILL_BLANKS: '補齊空白', DUPLICATE: '重複略過', CONFLICT: '衝突待處理', REQUIRES_CONFIRMATION: '待確認', REJECTED: '拒絕' };
 const classes = Object.keys(labels) as Classification[];
+const kindLabels: Record<string, string> = {
+  place: '地點', candidate: '候選地點', favorite: '收藏地點', note: '筆記',
+  checklist: '核取清單', guide: '旅遊指南', itinerary: '行程', trip: '旅程',
+  flight: '航班', lodging: '住宿', transport: '交通', reservation: '預訂',
+  estimate: '預估費用', budget: '預算', settings: '設定', preferences: '個人偏好',
+};
+const fieldLabels: Record<string, string> = {
+  name_zh: '中文名稱', name_local: '當地名稱', name_en: '英文名稱', title: '標題',
+  text: '內容', content: '內容', address: '地址', category: '類別', tags: '標籤',
+  opening_hours: '營業時間', map_ids: '地圖識別', official_branch_id: '分店識別',
+  day: '天數', start_time: '開始時間', end_time: '結束時間', location: '地點',
+  note: '備註', url: '連結', place_ref: '關聯地點', item_ref: '關聯項目',
+  list_ids: '收藏清單', plan_id: '行程方案', participants: '參與旅伴',
+  member_id: '成員', intent: '安排方式', description: '說明',
+};
+const reasonLabels: Record<string, string> = {
+  preview_confirmation_required: '確認後才會匯入', atomic_dependency_blocked: '等待相依項目一併確認',
+  ambiguous_identity: '找到多個相似地點，請先核對', possible_duplicate_only: '可能已經有相同地點',
+  conflicting_place_identity: '地點識別資料不一致', shared_place_write_required: '需要共用地點的編輯權限',
+  sensitive_field_refused: '含有受保護的欄位', personal_scope_required: '需要個人資料權限',
+  personal_target_required: '需匯入個人範圍', trip_target_required: '需指定旅程',
+};
+function reasonLabel(code: string) {
+  if (code.startsWith('existing_value:')) return '已有不同內容，請先核對';
+  if (code.startsWith('protected:')) return '原有資料受到保護';
+  if (code.startsWith('unauthorized_nested_target:')) return '沒有關聯資料的使用權限';
+  return reasonLabels[code] ?? '需要確認';
+}
+function itemTitle(item: PreviewItem['item']) {
+  return String(item.payload.name_zh || item.payload.title || item.payload.text || item.client_ref);
+}
+function displayValue(value: unknown): string {
+  if (value == null || value === '') return '未提供';
+  if (typeof value === 'object' && 'value' in value) return displayValue(value.value);
+  return typeof value === 'string' ? value : JSON.stringify(value);
+}
+function ImportItemDetails({ row }: { row: PreviewItem }) {
+  const [active, setActive] = useState<'differences' | 'sources' | 'technical' | null>(null);
+  const id = useId();
+  const tabs = [
+    { key: 'differences' as const, label: '逐欄差異', name: '逐欄差異與內容' },
+    ...(row.item.sources.length ? [{ key: 'sources' as const, label: `來源 ${row.item.sources.length}`, name: `來源 ${row.item.sources.length}` }] : []),
+    { key: 'technical' as const, label: '技術資料', name: '技術資料' },
+  ];
+  return (
+    <div className="import-item-details">
+      <div className="import-detail-toggles">
+        {tabs.map(tab => (
+          <button
+            key={tab.key}
+            type="button"
+            className="ui-chip"
+            aria-label={tab.name}
+            aria-expanded={active === tab.key}
+            aria-controls={`${id}-${tab.key}`}
+            onClick={() => setActive(active === tab.key ? null : tab.key)}>
+            {tab.label}
+          </button>
+        ))}
+      </div>
+      <div id={`${id}-differences`} hidden={active !== 'differences'}>
+        <dl className="import-differences">
+          {Object.entries(row.after).map(([field, value]) => (
+            <div key={field}>
+              <dt>{fieldLabels[field] ?? '其他欄位'}</dt>
+              <dd>
+                <span>原本：{displayValue(row.before[field])}</span>
+                <span aria-hidden="true">→</span>
+                <strong>匯入後：{displayValue(value)}</strong>
+              </dd>
+            </div>
+          ))}
+        </dl>
+      </div>
+      {row.item.sources.length > 0 && (
+        <div id={`${id}-sources`} hidden={active !== 'sources'}>
+          {row.item.sources.map((source, index) => (
+            <div className="import-source" key={index}>
+              <strong>{source.title ?? source.platform}</strong>
+              <p>{source.url}</p>
+              <small>最後查證：{source.last_verified_on ?? '未知'}；取得：{source.obtained_on}；檢查：{source.checked_on ?? '未知'}（非公告日）</small>
+            </div>
+          ))}
+        </div>
+      )}
+      <div id={`${id}-technical`} hidden={active !== 'technical'}>
+        <p>{row.item.client_ref} · {row.item.kind}</p>
+        <pre>{JSON.stringify({ reasons: row.reasons, warnings: row.warnings, fields: Object.keys(row.after) }, null, 2)}</pre>
+      </div>
+    </div>
+  );
+}
+
 export default function ImportPage({ tripId, local = false }: { tripId: string; local?: boolean }) {
+  const [filter, setFilter] = useState<Classification | 'all'>('all');
+  const [fileName, setFileName] = useState('');
+  const previewHeading = useRef<HTMLHeadingElement>(null);
   const mode = local ? '本機合成資料庫' : 'MOCK';
   const token = useCallback(async () => {
     if (!local) return undefined;
-    const {data,error}=await supabase.auth.getSession();
+    const { data, error } = await supabase.auth.getSession();
     if (error || !data.session) throw new Error('請先登入本機合成帳號');
     return data.session.access_token;
   }, [local]);
   const [text, setText] = useState(''), [preview, setPreview] = useState<Preview>(), [selected, setSelected] = useState<string[]>([]);
   const [atomic, setAtomic] = useState(false), [dialog, setDialog] = useState(false), [receipt, setReceipt] = useState<Receipt>(), [history, setHistory] = useState<Receipt[]>([]);
-  const [undoResult,setUndoResult]=useState<UndoPlan>();
+  const [undoResult, setUndoResult] = useState<UndoPlan>();
   const [error, setError] = useState(''), [message, setMessage] = useState(''), [busy, setBusy] = useState(false);
-  useEffect(() => { let active = true; (async()=>historyMock(tripId,await token()))().then(rows => { if(active) {if(rows.ok) setHistory(rows.data);else setError(rows.error);} }).catch(() => { if(active) setError('匯入歷史載入失敗'); }); return () => { active=false; }; }, [tripId,token]);
-  async function run(fn: () => Promise<void>) { setBusy(true); setError(''); try { await fn(); } catch(e) { setError(e instanceof Error ? e.message : '操作失敗'); } finally { setBusy(false); } }
+  useEffect(() => {
+    let active = true;
+    (async () => historyMock(tripId, await token()))()
+      .then(rows => {
+        if (active) {
+          if (rows.ok) setHistory(rows.data);
+          else setError(rows.error);
+        }
+      })
+      .catch(() => { if (active) setError('匯入歷史載入失敗'); });
+    return () => { active = false; };
+  }, [tripId, token]);
+
+  useEffect(() => {
+    if (!preview || receipt) return;
+    const frame = requestAnimationFrame(() => {
+      previewHeading.current?.focus({ preventScroll: true });
+      previewHeading.current?.scrollIntoView({ block: 'start', behavior: 'instant' });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [preview, receipt]);
+
+  async function run(fn: () => Promise<void>) {
+    setBusy(true);
+    setError('');
+    try {
+      await fn();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '操作失敗');
+    } finally {
+      setBusy(false);
+    }
+  }
   const writable = preview?.items.filter(i => selected.includes(i.item.client_ref) && preview.confirmableRefs.includes(i.item.client_ref)) ?? [];
-  return <main className="import-page">
-    <Link href={`/trip/${tripId}`}>← 返回旅程</Link><h1>AI 批次匯入</h1>
-    <p role="status" className="import-banner">{local ? '本機合成資料庫：匯入與收據會持久保存' : '預覽模式：尚未連接正式資料'}</p>
-    <p>{local ? '只使用本機合成資料，行程僅寫入非正式草稿方案。' : '模擬模式：MOCK 暫存僅供演練；重新啟動或工作區到期後消失。'}JSON target 必須為目前旅程：{tripId}。檔案備註只作資料。</p>
-    <Card><label htmlFor="import-json">貼上 JSON</label><textarea id="import-json" value={text} onChange={e => {setText(e.target.value);setPreview(undefined);setReceipt(undefined);}} rows={10} />
-      <label>選擇 .json 檔案<input type="file" accept=".json,application/json" onChange={e => { const file = e.target.files?.[0]; if (!file) return; void run(async () => {if (!file.name.endsWith('.json') || file.name.startsWith('.env') || file.size > 1048576) throw new Error('請選擇 1 MB 內的 .json 檔案'); setText(await file.text());setPreview(undefined);setReceipt(undefined);}); }} /></label>
-      <label><input type="checkbox" checked={atomic} onChange={e => {setAtomic(e.target.checked);setPreview(undefined);}} />整批同時成功（確認前零寫入）</label>
-      <Button disabled={busy || !text} onClick={() => void run(async () => {const response = await previewMock(tripId,text,atomic,await token()); if(!response.ok) throw new Error(response.error); const result=response.data; setPreview(result.preview);setHistory(result.history);setReceipt(undefined);setSelected(result.preview.confirmableRefs);setMessage('');})}>驗證並預覽</Button>
-    </Card>
-    {error && <pre role="alert">{error}</pre>}{message && <p role="status">{message}</p>}
-    {preview && <><h2>匯入預覽</h2><p>模式：{preview.request.mode === 'preview' ? '預覽後套用' : preview.request.mode === 'mixed' ? '混合' : '安全直接新增'}。此預覽尚未寫入。相依項必須一併勾選。</p><p>此模式可直接安全寫入：{preview.writeNowRefs.join('、') || '無'}；經本次確認可寫入：{preview.confirmableRefs.join('、') || '無'}。本畫面會先等待確認才寫入{mode}。</p>
-      {classes.map(c => <section key={c}><h3>{labels[c]}（{preview.items.filter(i => i.classification === c).length}）</h3>{preview.items.filter(i => i.classification === c).map(i => <Card key={i.item.client_ref}>
-        <label><input type="checkbox" aria-label={`選取 ${i.item.client_ref}`} checked={selected.includes(i.item.client_ref)} disabled={!preview.confirmableRefs.includes(i.item.client_ref)} onChange={e => setSelected(e.target.checked ? [...selected,i.item.client_ref] : selected.filter(ref => ref !== i.item.client_ref))} />{i.item.client_ref} · {i.item.kind}</label>
-        {i.reasons.length > 0 && <p>{i.reasons.join('、')}</p>}
-        <details><summary>逐欄差異與內容</summary><dl>{Object.entries(i.after).map(([field,value]) => <div key={field}><dt>{field}</dt><dd>原值：{JSON.stringify(i.before[field] ?? '未提供')} → 新值：{JSON.stringify(value)}</dd></div>)}</dl></details>
-        {i.item.sources.map((s,index) => <p key={index}>來源：{s.platform} · {s.url} · {s.field}<br />最後查證：{s.last_verified_on ?? '未知'}；取得：{s.obtained_on}；檢查：{s.checked_on ?? '未知'}（非公告日）</p>)}
-        {i.warnings.map((w,index) => <p key={index}>{w}</p>)}
-      </Card>)}</section>)}
-      <Button disabled={busy || !writable.length} onClick={() => setDialog(true)}>確認所選項目</Button>
-      {dialog && <div className="import-dialog-backdrop"><section role="dialog" aria-modal="true" aria-labelledby="confirm-title" className="import-dialog"><h2 id="confirm-title">確認本次預覽</h2><p>現在寫入 {mode}：{writable.length} 筆（{writable.map(i => i.item.client_ref).join('、')}）</p><p>保留待處理：{preview.items.filter(i => !writable.includes(i) && !['DUPLICATE','REJECTED'].includes(i.classification)).map(i => i.item.client_ref).join('、') || '無'}。重複與拒絕項目不寫入。</p><p>此確認僅限本次預覽；資料變更後需重新確認。</p><Button variant="secondary" onClick={() => setDialog(false)}>取消</Button><Button disabled={busy} onClick={() => void run(async () => {const response=await applyMock(tripId,selected,preview.hash,await token()); if(!response.ok) throw new Error(response.error); const result=response.data;setReceipt(result);setHistory(rows => [...rows.filter(r => r.batchId!==result.batchId),result]);setDialog(false);})}>套用至 {mode}</Button></section></div>}
-    </>}
-    {receipt && receipt.pending.length>0 && <Button disabled={busy || !text.trim()} onClick={()=>void run(async()=>{const response=await previewMock(tripId,text,atomic,await token());if(!response.ok)throw new Error(response.error);setPreview(response.data.preview);setSelected(response.data.preview.confirmableRefs);setReceipt(undefined);})}>重新預覽待處理項目</Button>}
-    {receipt && <Card><h2>匯入收據</h2><p>{receipt.batchId}</p><p>{mode} 新增 {receipt.createdIds.length} 筆、更新 {receipt.updatedIds.length} 筆、待處理 {receipt.pending.length} 筆</p><p>{classes.map(c => `${labels[c]} ${receipt.counts[c]}`).join('；')}</p><details><summary>來源</summary>{receipt.sources?.map(row=><div key={row.client_ref}><p>{row.client_ref}</p>{row.sources.map((s,i)=><p key={i}>{s.visibility==='personal'?'私人來源':'來源'}：{s.title??s.platform} · {s.url??'無網址'} · {s.field}</p>)}</div>)}</details><details><summary>待處理與警告</summary>{receipt.pending.map(i=><p key={i.item.client_ref}>{i.item.client_ref}：{labels[i.classification]} · {i.reasons.join('、')}</p>)}{[...new Set(receipt.warnings)].map(w=><p key={w}>{w}</p>)}</details></Card>}
-    {undoResult && undoResult.protectedRows.length > 0 && <Card><h2>未撤銷的項目</h2>{undoResult.protectedRows.map(row=><p key={row.id}>{row.id}：已有後續工作，予以保留（{row.reasons.map(protectionLabel).join('、')}）</p>)}</Card>}
-    <h2>匯入歷史（{mode}）</h2>{!history.length && <p>驗證 JSON 後載入本工作區歷史；尚無批次。</p>}{history.map(r => <Card key={r.batchId}><p>{r.at} · {r.batchId}</p><Button variant="secondary" onClick={()=>setReceipt(r)}>查看收據</Button><Button disabled={busy} variant="secondary" onClick={() => void run(async () => {const response=await undoMock(tripId,r.batchId,await token()); if(!response.ok) throw new Error(response.error); const result=response.data;setUndoResult(result);setMessage(`撤銷完成：${result.undoableIds.length} 筆；保留已變更 ${result.protectedRows.length} 筆；已撤銷 ${result.noopIds.length} 筆`);})}>撤銷批次</Button></Card>)}
-  </main>;
+  function chooseFile(file?: File) {
+    if (!file) return;
+    void run(async () => {
+      if (!file.name.endsWith('.json') || file.name.startsWith('.env') || file.size > 1048576) {
+        throw new Error('請選擇 1 MB 內的 .json 檔案');
+      }
+      setText(await file.text());
+      setFileName(file.name);
+      setPreview(undefined);
+      setReceipt(undefined);
+    });
+  }
+  const step = receipt ? 3 : dialog ? 2 : preview ? 1 : 0;
+  const required = new Set(preview?.items.filter(i => selected.includes(i.item.client_ref)).flatMap(i => i.item.depends_on) ?? []);
+  return (
+    <main className="import-page ui-page">
+      <PageHead
+        scene="coast"
+        title="AI 批次匯入"
+        actions={<Link className="ui-glass" href={`/trip/${tripId}`}>← 返回旅程</Link>}>
+        把旅行靈感，整理成下一趟出發。
+      </PageHead>
+      <ol className="import-steps" aria-label="匯入進度">
+        {['選檔案', '預覽', '確認', '收據'].map((label, index) => (
+          <li
+            key={label}
+            aria-current={step === index ? 'step' : undefined}
+            data-complete={step > index}>
+            <span>{step > index ? <Check aria-hidden="true" size={18} /> : index + 1}</span>
+            <strong>{label}</strong>
+          </li>
+        ))}
+      </ol>
+      <Notice role="status" className="import-banner">
+        {local ? '本機合成資料庫：匯入與收據會持久保存' : '預覽模式：尚未連接正式資料'}
+      </Notice>
+      {preview || receipt ? (
+        <div className="import-loaded">
+          <p>已載入：{fileName || (text ? '貼上的 JSON' : '匯入批次')} · {preview?.items.length ?? Object.values(receipt!.counts).reduce((sum, count) => sum + count, 0)} 項</p>
+          <Button variant="ghost" disabled={busy} onClick={() => {
+            setPreview(undefined);
+            setReceipt(undefined);
+            setDialog(false);
+          }}>重新選擇</Button>
+        </div>
+      ) : <Card className="import-input">
+        <div
+          onDragOver={event => event.preventDefault()}
+          onDrop={event => {
+            event.preventDefault();
+            chooseFile(event.dataTransfer.files[0]);
+          }}
+          className="import-drop">
+          <span className="ui-bubble" data-tint="c"><FileJson aria-hidden="true" /></span>
+          <h2>帶上你的旅行清單</h2>
+          <p>選擇 JSON 檔案<br />逐項預覽內容與差異<br />確認後才寫入旅程</p>
+          <label className="ui-btn ui-btn-secondary import-file">
+            <Upload aria-hidden="true" size={20} />選擇 .json 檔案
+            <input
+              type="file"
+              accept=".json,application/json"
+              onChange={event => chooseFile(event.target.files?.[0])} />
+          </label>
+          <p className="ui-muted">{fileName || '也可以拖放檔案至此，最大 1 MB'}</p>
+        </div>
+        <Disclosure summary="如何取得 JSON？">
+          <p>請使用支援本應用程式匯入格式的工具匯出 JSON，保留來源與查證日期。匯入目標需為目前旅程，可在進階區複製旅程編號。</p>
+          <p>{local ? '只使用本機合成資料，行程僅寫入非正式草稿方案。' : '模擬模式：MOCK 暫存僅供演練；重新啟動或工作區到期後消失。'}檔案備註只作資料。</p>
+        </Disclosure>
+        <Disclosure summary="進階：貼上 JSON">
+          <label className="ui-field" htmlFor="import-json">貼上 JSON</label>
+          <textarea
+            className="ui-input"
+            id="import-json"
+            value={text}
+            onChange={event => {
+              setText(event.target.value);
+              setFileName('');
+              setPreview(undefined);
+              setReceipt(undefined);
+            }}
+            rows={10} />
+          <div className="import-target">
+            <span>目前旅程：<code>{tripId}</code></span>
+            <Button
+              variant="ghost"
+              icon={<Copy aria-hidden="true" />}
+              onClick={() => void run(async () => {
+                await navigator.clipboard.writeText(tripId);
+                setMessage('已複製旅程編號');
+              })}>複製編號</Button>
+          </div>
+        </Disclosure>
+        <Disclosure summary="整批同時成功的設定">
+          <label className="import-check">
+            <input
+              type="checkbox"
+              checked={atomic}
+              onChange={event => {
+                setAtomic(event.target.checked);
+                setPreview(undefined);
+              }} />整批同時成功（確認前零寫入）
+          </label>
+          <p>開啟後，所有項目必須能一併處理。若有衝突或拒絕項目，整批保留，請先修正後再確認。</p>
+        </Disclosure>
+        <Button
+          busy={busy}
+          disabled={busy || !text}
+          icon={<FileJson aria-hidden="true" />}
+          onClick={() => void run(async () => {
+            const response = await previewMock(tripId, text, atomic, await token());
+            if (!response.ok) throw new Error(response.error);
+            const result = response.data;
+            setPreview(result.preview);
+            setFilter('all');
+            setHistory(result.history);
+            setReceipt(undefined);
+            setSelected(result.preview.confirmableRefs);
+            setMessage('');
+          })}>驗證並預覽</Button>
+      </Card>}
+      {error && <Notice tone="danger" role="alert">
+        <p>操作未完成，請檢查內容後重試。</p>
+        <Disclosure summary="技術資料">
+          <pre>{error}</pre>
+        </Disclosure>
+      </Notice>}
+      {message && <Notice tone="success" role="status">{message}</Notice>}
+      {preview && !receipt && (
+        <section className="import-preview">
+          <div className="ui-section-head">
+            <h2 ref={previewHeading} tabIndex={-1}>匯入預覽</h2>
+            <Badge>尚未寫入</Badge>
+          </div>
+          <p className="ui-muted">相依項必須一併勾選。確認後才會寫入{mode}。</p>
+          <div className="import-counts" aria-label="篩選預覽項目">
+            <button
+              className="ui-chip"
+              aria-pressed={filter === 'all'}
+              onClick={() => setFilter('all')}>
+              <strong className="ui-num">{preview.items.length}</strong>全部
+            </button>
+            {classes.map(c => {
+              const count = preview.items.filter(i => i.classification === c).length;
+              return <button
+                key={c}
+                className="ui-chip"
+                data-empty={!count}
+                disabled={!count}
+                aria-disabled={!count}
+                aria-pressed={filter === c}
+                onClick={() => setFilter(c)}>
+                <strong className="ui-num">{count}</strong>{labels[c]}
+              </button>;
+            })}
+          </div>
+          {classes.filter(c => (filter === 'all' || filter === c) && preview.items.some(i => i.classification === c)).map(c => (
+            <section key={c} className="import-class">
+              <h3>{labels[c]}（{preview.items.filter(i => i.classification === c).length}）</h3>
+              {preview.items.filter(i => i.classification === c).map(i => (
+                <Card key={i.item.client_ref} className="import-item">
+                  <div className="import-item-head">
+                    <label className="import-check">
+                      <input
+                        type="checkbox"
+                        aria-label={`選取 ${i.item.client_ref}`}
+                        checked={selected.includes(i.item.client_ref)}
+                        disabled={!preview.confirmableRefs.includes(i.item.client_ref)}
+                        onChange={event => setSelected(event.target.checked ? [...selected, i.item.client_ref] : selected.filter(ref => ref !== i.item.client_ref))} />
+                      <span className="sr-only">{itemTitle(i.item)}</span>
+                    </label>
+                    <PlaceArt place={placeFor(String(i.item.payload.category ?? ''), itemTitle(i.item))} />
+                    <div>
+                      <div className="import-item-badges">
+                        <Badge tone="neutral">{c === 'FILL_BLANKS' ? '補齊・' : ''}{kindLabels[i.item.kind] ?? '匯入項目'}</Badge>
+                        {(c === 'REQUIRES_CONFIRMATION' || i.reasons.includes('preview_confirmation_required')) && <Badge tone="warning">待確認</Badge>}
+                      </div>
+                      <h4>{itemTitle(i.item)}</h4>
+                    </div>
+                  </div>
+                  {required.has(i.item.client_ref) && <p className="import-dependency">相依項目：{selected.includes(i.item.client_ref) ? '已一併選取' : '請一併勾選'}</p>}
+                  {i.item.depends_on.length > 0 && <p className="ui-muted">需要：{i.item.depends_on.map(ref => {
+                    const dependency = preview.items.find(row => row.item.client_ref === ref);
+                    return dependency ? itemTitle(dependency.item) : ref;
+                  }).join('、')}</p>}
+                  {i.reasons.some(reason => reason !== 'preview_confirmation_required') && (
+                    <p>{[...new Set(i.reasons.filter(reason => reason !== 'preview_confirmation_required').map(reasonLabel))].join('、')}</p>
+                  )}
+                  {i.warnings.length > 0 && <Notice tone="warning">來源有待查證或推估內容，請先核對。檢查日不是公告日。</Notice>}
+                  <ImportItemDetails row={i} />
+                </Card>
+              ))}
+            </section>
+          ))}
+          <div className="import-selection">
+            <div>
+              <strong>已選 {selected.length} 項</strong>
+              <p className="ui-muted">此預覽尚未寫入</p>
+            </div>
+            <Button
+              disabled={busy || !writable.length}
+              icon={<Check aria-hidden="true" />}
+              onClick={() => setDialog(true)}>確認所選項目</Button>
+          </div>
+          <Modal
+            isOpen={dialog}
+            onClose={() => { if (!busy) setDialog(false); }}
+            title="確認本次預覽">
+            <p>現在寫入 {mode}：{writable.length} 筆</p>
+            <p>目標：目前旅程。重複與拒絕項目不寫入。</p>
+            <p>保留待處理：{preview.items.filter(i => !writable.includes(i) && !['DUPLICATE', 'REJECTED'].includes(i.classification)).length} 筆。此確認僅限本次預覽；資料變更後需重新確認。</p>
+            <Disclosure summary="技術資料">
+              <p>旅程：{tripId}</p>
+              <p>{writable.map(i => i.item.client_ref).join('、')}</p>
+            </Disclosure>
+            <div className="import-actions">
+              <Button
+                variant="secondary"
+                disabled={busy}
+                onClick={() => setDialog(false)}>取消</Button>
+              <Button
+                busy={busy}
+                disabled={busy}
+                onClick={() => void run(async () => {
+                  const response = await applyMock(tripId, selected, preview.hash, await token());
+                  if (!response.ok) throw new Error(response.error);
+                  const result = response.data;
+                  setReceipt(result);
+                  setHistory(rows => [...rows.filter(r => r.batchId !== result.batchId), result]);
+                  setDialog(false);
+                })}>套用至 {mode}</Button>
+            </div>
+          </Modal>
+        </section>
+      )}
+      {receipt && (
+        <Card className="import-receipt">
+          <span className="ui-bubble" data-tint="c"><Check aria-hidden="true" /></span>
+          <h2>匯入收據</h2>
+          <p>{mode} 新增 {receipt.createdIds.length} 筆、更新 {receipt.updatedIds.length} 筆、待處理 {receipt.pending.length} 筆</p>
+          <div className="import-results">{Object.entries(receipt.committed).map(([ref, id], index) => <div key={ref}>
+            <Check aria-hidden="true" size={18} />
+            <strong>{preview?.items.find(i => i.item.client_ref === ref) ? itemTitle(preview.items.find(i => i.item.client_ref === ref)!.item) : `匯入項目 ${index + 1}`}</strong>
+            <Badge tone="success">已匯入</Badge>
+            <span className="sr-only">{id}</span>
+          </div>)}</div>
+          <Link href={`/trip/${tripId}`} className="ui-btn ui-btn-secondary">查看旅程</Link>
+          <Disclosure summary="來源">{receipt.sources?.map(row => <div key={row.client_ref}>
+            <p>{row.client_ref}</p>
+            {row.sources.map((source, index) => <p key={index}>{source.visibility === 'personal' ? '私人來源' : '來源'}：{source.title ?? source.platform} · {source.url ?? '無網址'} · {fieldLabels[source.field] ?? '其他欄位'}</p>)}</div>)}</Disclosure>
+          <Disclosure summary="待處理與警告">{receipt.pending.map(i => <p key={i.item.client_ref}>{itemTitle(i.item)}：{labels[i.classification]} · {i.reasons.map(reasonLabel).join('、')}</p>)}{receipt.warnings.length > 0 && <p>部分來源仍需查證，檢查日期不代表公告日期。</p>}</Disclosure>
+          <Disclosure summary="技術資料">
+            <p>{receipt.batchId}</p>
+            <p>{classes.map(c => `${labels[c]} ${receipt.counts[c]}`).join('；')}</p>
+            <pre>{JSON.stringify({ committed: receipt.committed, warnings: receipt.warnings }, null, 2)}</pre>
+          </Disclosure>
+          {receipt.pending.length > 0 && <Button
+            variant="secondary"
+            disabled={busy || !text.trim()}
+            onClick={() => void run(async () => {
+              const response = await previewMock(tripId, text, atomic, await token());
+              if (!response.ok) throw new Error(response.error);
+              setPreview(response.data.preview);
+              setSelected(response.data.preview.confirmableRefs);
+              setReceipt(undefined);
+            })}>重新預覽待處理項目</Button>}
+        </Card>
+      )}
+      {undoResult && undoResult.protectedRows.length > 0 && <Card>
+        <h2>未撤銷的項目</h2>
+        {undoResult.protectedRows.map((row, index) => <div key={row.id}>
+          <p>項目 {index + 1}：已有後續工作，予以保留（{row.reasons.map(protectionLabel).join('、')}）</p>
+          <Disclosure summary="技術資料">{row.id}</Disclosure>
+        </div>)}</Card>}
+      <section className="import-history">
+        <h2>匯入歷史（{mode}）</h2>
+        {!history.length && <p className="import-history-empty ui-muted">尚無匯入批次，完成匯入後會顯示在這裡。</p>}
+        {history.map(r => <Card key={r.batchId} className="import-history-card">
+          <time dateTime={r.at}>{new Date(r.at).toLocaleString('zh-TW')}</time>
+          <p>新增 {r.createdIds.length} 筆・更新 {r.updatedIds.length} 筆</p>
+          <div className="import-actions">
+            <Button variant="secondary" onClick={() => setReceipt(r)}>查看收據</Button>
+            <Button
+              disabled={busy}
+              variant="ghost"
+              className="import-undo"
+              icon={<Undo2 aria-hidden="true" />}
+              onClick={() => void run(async () => {
+                const response = await undoMock(tripId, r.batchId, await token());
+                if (!response.ok) throw new Error(response.error);
+                const result = response.data;
+                setUndoResult(result);
+                setMessage(`撤銷完成：${result.undoableIds.length} 筆；保留已變更 ${result.protectedRows.length} 筆；已撤銷 ${result.noopIds.length} 筆`);
+              })}>撤銷批次</Button>
+          </div>
+          <Disclosure summary="撤銷會保留什麼？">
+            <p>只撤銷仍可安全復原的匯入內容。後續修改、私人備註會保留；已排行程、付款或其他引用也會保留。</p>
+          </Disclosure>
+          <Disclosure summary="技術資料">{r.batchId}</Disclosure>
+        </Card>)}
+      </section>
+    </main>
+  );
 }

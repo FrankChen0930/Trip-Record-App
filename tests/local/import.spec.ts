@@ -14,7 +14,15 @@ test('AI import: preview writes nothing, confirm, persistence, replay and protec
   const request={schema_version:'1.0',synthetic:true,request_id:`local-ui-${f.trip}`,mode:'preview',target:{type:'trip',id:f.trip},items:[
     place('cafe-a','合成聖水咖啡'),place('cafe-b','合成延南咖啡'),
     {client_ref:'note',kind:'note',payload:{title:'合成提醒',text:'帶轉接頭'},sources:[],depends_on:[]}]};
-  const preview=async()=>{await page.getByLabel('貼上 JSON').fill(JSON.stringify(request));await page.getByRole('button',{name:'驗證並預覽'}).click();};
+  const preview = async () => {
+    const chooseAgain = page.getByRole('button', { name: '重新選擇', exact: true });
+    if (await chooseAgain.count()) await chooseAgain.click();
+    if (!await page.getByLabel('貼上 JSON').isVisible()) {
+      await page.getByText('進階：貼上 JSON', { exact: true }).click();
+    }
+    await page.getByLabel('貼上 JSON').fill(JSON.stringify(request));
+    await page.getByRole('button', { name: '驗證並預覽' }).click();
+  };
   await preventExternalTraffic(page);await signIn(page,f.owner);await page.goto(`/trip/${f.trip}/import`);
   await expect(page.getByText('本機合成資料庫：匯入與收據會持久保存',{exact:true})).toBeVisible();
   await preview();await expect(page.getByRole('heading',{name:'匯入預覽',exact:true})).toBeVisible();await shot(page,'import-preview');
