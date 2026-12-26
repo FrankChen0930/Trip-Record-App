@@ -95,7 +95,7 @@ test.describe('BATCH3 K02 mobile and desktop',()=>{
    await page.getByRole('button',{name:'儲存住宿',exact:true}).click();await expect(page.getByRole('heading',{name:`🏨 ${name}`})).toBeVisible();
   }
   expect(mock.tables.lodging_stays).toHaveLength(2);
-  await page.goto(`/trip/${id(41)}`);const fixed=page.getByRole('region',{name:'固定航班與住宿'});await expect(fixed).toContainText('DEMO303');await expect(fixed).toContainText('合成旅館甲');await page.goto(`/trip/${id(41)}/wallet`);
+  await page.goto(`/trip/${id(41)}`);const fixed=page.getByRole('region',{name:'固定航班與住宿'});await expect(fixed.filter({hasText:'DEMO303'})).toBeVisible();await expect(fixed.filter({hasText:'合成旅館甲'})).toBeVisible();await page.goto(`/trip/${id(41)}/wallet`);
   await page.getByRole('button',{name:'新增票券',exact:true}).click();await page.getByLabel('票券名稱').fill('合成今日票');
   await page.getByLabel('使用當地時間').fill('2027-01-16T14:00');await page.getByLabel('預約狀態').selectOption('reserved');await page.getByRole('button',{name:'儲存票券',exact:true}).click();
   await page.getByRole('button',{name:/合成今日票.*開啟票券/}).click();await page.getByRole('button',{name:'編輯自己的私人資料'}).click();await page.getByLabel('座位',{exact:true}).fill('DEMO-12A');await page.getByRole('button',{name:'儲存私人資料'}).click();await expect(page.getByText('DEMO-12A',{exact:true})).toBeVisible();

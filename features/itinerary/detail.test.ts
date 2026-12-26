@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { dayDate, isToday, tripProgress, classifyStop, summarizeDay, numberedPoints, currentStopId, mapLinks } from './detail.ts';
+import { dayDate, isToday, tripProgress, classifyStop, summarizeDay, numberedPoints, currentStopId, mapLinks, midpointTime, stopCategory } from './detail.ts';
 test('Day 0 偏好以出發日為第零天，日期跨月與閏年正確', () => {
     assert.equal(dayDate('2024-02-28', 2, false), '2/29（四）');
     assert.equal(dayDate('2024-02-28', 2, true), '3/1（五）');
@@ -39,4 +39,22 @@ test('保留多網址名稱並容錯無效 JSON', () => {
     assert.deepEqual(mapLinks('[{"name":"入口","url":"https://maps.example"}]'), [{ name: '入口', url: 'https://maps.example' }]);
     assert.deepEqual(mapLinks('[broken'), []);
     assert.deepEqual(mapLinks(null), []);
+});
+
+test('插入一站只以已知且依序的鄰站時間取中點', () => {
+    assert.equal(midpointTime('09:00:00', '12:01:00'), '10:30');
+    assert.equal(midpointTime('23:00', '23:50'), '23:25');
+    assert.equal(midpointTime('09:00', '09:00'), '09:00');
+    assert.equal(midpointTime(null, '12:00'), '');
+    assert.equal(midpointTime('09:00', null), '');
+    assert.equal(midpointTime('12:00', '09:00'), '');
+});
+
+test('站點分類只採已存分類，不從名稱推定', () => {
+    assert.equal(stopCategory('cafe', 'activity'), '咖啡');
+    assert.equal(stopCategory('restaurant', 'activity'), '餐廳');
+    assert.equal(stopCategory('spot', 'activity'), null);
+    assert.equal(stopCategory('景點', 'activity'), null);
+    assert.equal(stopCategory(null, 'activity'), null);
+    assert.equal(stopCategory(null, 'ticket'), '票券');
 });

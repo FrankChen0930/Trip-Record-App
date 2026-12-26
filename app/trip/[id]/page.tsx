@@ -1,16 +1,19 @@
 'use client';
-import { DESTINATIONS } from '@/lib/featureFlags';
+import { useQuery } from '@tanstack/react-query';
+import { recordsApi } from '@/features/records/api';
+import { pretripEnabled } from '@/features/plan/pretripApi';
+import { Bubble, Button } from '@/components/ui';
+import { RecycleEntry } from '@/features/recycle/RecycleBin';
+import { DESTINATIONS, AI_IMPORT } from '@/lib/featureFlags';
 import { useDestinations } from '@/features/destinations/hooks';
-import {useRecordState} from '@/features/records/hooks';
+import { useRecordState } from '@/features/records/hooks';
 import DailyRecord from '@/features/records/DailyRecord';
-import {membershipEnabled} from '@/features/management/hooks';
-
+import { membershipEnabled, useMembership } from '@/features/management/hooks';
 import { confirmInSession, isSessionChangedError } from '@/features/auth/sessionBoundary';
 import QueryError from '@/components/QueryError';
 import { travelEnabled } from '@/features/travel/api';
 import { FixedTimeline } from '@/features/travel/FixedTimeline';
 import { TodayCard } from '@/features/travel/TodayCard';
-
 import { useEffect, useState, useRef, useMemo } from 'react';
 import { useParams } from 'next/navigation';
 import { TransitionLink } from '@/features/transitions/TransitionLink';
@@ -22,7 +25,7 @@ import { useToast } from '@/components/Toast';
 import { useConfirm } from '@/components/ConfirmDialog';
 import { ItinerarySkeleton } from '@/components/Skeleton';
 import type { ItineraryItem } from '@/lib/types';
-import { Menu, Plus, MapPin, DownloadCloud, Map, X } from 'lucide-react';
+import { Menu, Plus, MapPin, DownloadCloud, Map, X, Ticket, ReceiptText, Heart } from 'lucide-react';
 import { useTrip } from '@/features/trips/hooks/useTrip';
 import { useTripMembers } from '@/features/members/hooks/useTripMembers';
 import { useItinerary } from '@/features/itinerary/hooks/useItinerary';
@@ -33,29 +36,32 @@ import DayStrip from '@/features/itinerary/components/DayStrip';
 import DaySummary from '@/features/itinerary/components/DaySummary';
 import DayTimeline from '@/features/itinerary/components/DayTimeline';
 import StayCard from '@/features/itinerary/components/StayCard';
-import { currentStopId, dayDate, isToday, numberedPoints, tripProgress, mapLinks } from '@/features/itinerary/detail';
+import { currentStopId, dayDate, isToday, numberedPoints, tripProgress, mapLinks, midpointTime } from '@/features/itinerary/detail';
 import { useGroups } from '@/features/groups/hooks/useGroups';
 import './detail.css';
 import { useDayTravelTimes } from '@/features/map/hooks/useOsrmRoute';
 import PlaceLocateField, { type PlaceCoord } from '@/features/suggestions/components/PlaceLocateField';
-
 export default function TripMasterPage() {
   const params = useParams();
   const tripId = Array.isArray(params.id) ? params.id[0] : params.id;
   const destinations = useDestinations(tripId);
-  const {expenseLocked}=useRecordState(tripId);
-
+  const recordMember = useMembership();
+  const records = useQuery({
+    queryKey: ['records', recordMember.data?.id, tripId],
+    queryFn: async () => ({ visits: await recordsApi.visits(tripId!), choices: await recordsApi.participation(tripId!), state: await recordsApi.state(tripId!) }),
+    enabled: membershipEnabled && !!tripId && !!recordMember.data,
+  });
+  const { expenseLocked } = useRecordState(tripId);
   // 伺服器資料改由 feature hooks 提供（useItinerary 內含 Realtime 訂閱）
   const { data: tripInfo } = useTrip(tripId);
   // p9：票券名單限定為旅程所屬身分組的成員
   const { data: members, error: rosterError, isLoading: rosterLoading } = useTripMembers(tripId);
   const { data: itineraryBundle, isLoading: loading, refetch: refetchItinerary } = useItinerary(tripId);
   const data = useMemo(() => itineraryBundle?.items ?? [], [itineraryBundle]);
-  const accommodations = tripInfo?.legacy_eligible===false ? [] : itineraryBundle?.accommodations ?? [];
+  const accommodations = tripInfo?.legacy_eligible === false ? [] : itineraryBundle?.accommodations ?? [];
   const saveItinerary = useSaveItinerary(tripId);
   const deleteItinerary = useDeleteItinerary(tripId);
   const updateTicket = useUpdateMemberTicket(tripId);
-
   const [isSidebarOpen, setSidebarOpen] = useState(false);
   const [mapHintDismissed, setMapHintDismissed] = useState(false); // P5d: 地圖提示（本次瀏覽有效）
   const [isFormOpen, setFormOpen] = useState(false);
@@ -63,15 +69,15 @@ export default function TripMasterPage() {
   const [highlightedId, setHighlightedId] = useState<string | null>(null);
   const [mapExpanded, setMapExpanded] = useState(false);
   const autoScrolled = useRef<string | null>(null);
+  const selectedDay = useRef(false);
   const { data: groups = [] } = useGroups();
   const [isImportOpen, setImportOpen] = useState(false);
   const [activeDay, setActiveDay] = useState(1);
   const [legacyDayZero, setShowDayZero] = useState(false);
   const showDayZero = DESTINATIONS ? (destinations.query.data?.day_zero ?? false) : legacyDayZero;
-  const itemRefs = useRef<{ [key: string]: HTMLDivElement | null }>({});
+  const itemRefs = useRef<{ [key: string]: HTMLDivElement | null; }>({});
   const { toast } = useToast();
   const { confirm } = useConfirm();
-
   // 表單狀態
   const [day, setDay] = useState(1);
   const [startTime, setStartTime] = useState(DESTINATIONS ? '' : '08:00');
@@ -83,11 +89,9 @@ export default function TripMasterPage() {
   const [mapUrl, setMapUrl] = useState('');
   const [spotUrls, setSpotUrls] = useState<Record<string, string>>({});
   const [coord, setCoord] = useState<PlaceCoord | null>(null); // P5a: Google 定位座標
-
   const spots = useMemo(() => {
     return location.split(/[\/\+、，,]/).map(s => s.trim()).filter(Boolean);
   }, [location]);
-
   useEffect(() => {
     const frame = requestAnimationFrame(() => {
       let saved = false;
@@ -99,27 +103,30 @@ export default function TripMasterPage() {
     });
     return () => cancelAnimationFrame(frame);
   }, [tripId, destinations.query.data?.day_zero]);
-
   const memberNicknames = useMemo(() => members.map(m => m.nickname), [members]);
-
   const updateMemberTicket = (itinerary_id: string, member_name: string, ticket_link: string | null, is_ready: boolean) => {
     updateTicket.mutate({ itinerary_id, member_name, ticket_link, is_ready });
   };
-
   const currentItems = useMemo(() => data.filter(i => i.day === activeDay), [data, activeDay]);
   const { data: travelLegs } = useDayTravelTimes(currentItems); // P5b: 相鄰定位點交通時間（OSRM）
-
   const days = useMemo(() => {
     const count = tripInfo?.start_date ? tripProgress(tripInfo.start_date, tripInfo.end_date).total : 1;
     return Array.from({ length: count }, (_, index) => showDayZero ? index : index + 1);
   }, [tripInfo, showDayZero]);
+  const activeDate = tripInfo?.start_date
+    ? new Date(Date.parse(tripInfo.start_date + 'T00:00:00Z') + (activeDay - (showDayZero ? 0 : 1)) * 86400000).toISOString().slice(0, 10)
+    : '';
+  const activityItems = currentItems.filter(item => item.item_type === 'activity');
+  const visitedIds = records.data?.visits.flatMap(visit => visit.source_key.startsWith('item:') ? [visit.source_key.slice(5)] : []) ?? [];
+  const visitedCount = activityItems.filter(item => visitedIds.includes(item.id)).length;
+  const votingEnabled = pretripEnabled && tripInfo?.legacy_eligible === false;
   const todayStay = accommodations.find(stay => stay.day === activeDay);
   const hasCoordinates = numberedPoints(currentItems).length > 0;
   const scrollToStop = (id: string) => {
     itemRefs.current[id]?.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth', block: 'center' });
   };
   useEffect(() => {
-    if (loading || !isToday(tripInfo?.start_date, activeDay, showDayZero)) return;
+    if (!selectedDay.current || loading || !isToday(tripInfo?.start_date, activeDay, showDayZero)) return;
     const key = `${tripId}:${activeDay}`;
     if (autoScrolled.current === key) return;
     const id = currentStopId(currentItems, new Date());
@@ -131,11 +138,9 @@ export default function TripMasterPage() {
     });
     return () => cancelAnimationFrame(frame);
   }, [loading, tripInfo?.start_date, activeDay, showDayZero, currentItems, tripId]);
-
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!location) { toast('請填寫地點', 'warning'); return; }
-
     let finalMapUrl = mapUrl;
     if (spots.length > 1) {
       const urlsToSave = spots
@@ -144,14 +149,12 @@ export default function TripMasterPage() {
       if (urlsToSave.length > 0) finalMapUrl = JSON.stringify(urlsToSave);
       else finalMapUrl = '';
     }
-
     const payload = {
       day, start_time: startTime || null, end_time: endTime || null,
       location, transport_type: transport, item_type: itemType,
       note, trip_id: tripId, map_url: finalMapUrl,
       lat: coord?.lat ?? null, lng: coord?.lng ?? null, place_id: coord?.placeId ?? null,
     };
-
     try {
       await saveItinerary.mutateAsync({ id: editingId, payload });
       toast(editingId ? '行程已更新' : '行程已新增', 'success');
@@ -162,7 +165,6 @@ export default function TripMasterPage() {
       toast('儲存失敗：' + (error instanceof Error ? error.message : '未知錯誤'), 'error');
     }
   };
-
   const resetForm = () => {
     setEditingId(null); setLocation(''); setNote(''); setMapUrl(''); setSpotUrls({});
     setStartTime(DESTINATIONS ? '' : '08:00'); setEndTime('');
@@ -170,23 +172,19 @@ export default function TripMasterPage() {
     setItemType('activity');
     setCoord(null);
   };
-
   const handleEdit = (item: ItineraryItem) => {
     setEditingId(item.id); setDay(item.day); setStartTime(item.start_time || '');
     setEndTime(item.end_time || ''); setLocation(item.location);
     setTransport(item.transport_type); setItemType(item.item_type || 'activity');
     setNote(item.note || '');
     setCoord(item.lat != null && item.lng != null ? { lat: item.lat, lng: item.lng, placeId: item.place_id ?? null } : null);
-
     const links = mapLinks(item.map_url);
     const parsedUrls = Object.fromEntries(links.map(link => [link.name, link.url]));
     const defaultUrl = links[0]?.url || '';
-
     setMapUrl(defaultUrl);
     setSpotUrls(parsedUrls);
     setFormOpen(true);
   };
-
   const handleDelete = async (id: string) => {
     const ok = await confirmInSession(() => confirm({ message: '確定要刪除這筆行程嗎？', confirmText: '刪除', danger: true }));
     if (!ok) return;
@@ -198,56 +196,204 @@ export default function TripMasterPage() {
       toast('刪除失敗：' + (error instanceof Error ? error.message : '未知錯誤'), 'error');
     }
   };
-
   return (
-    <div className="min-h-screen relative font-sans overflow-x-clip" style={{ background: 'transparent', color: 'var(--color-ink)' }}>
+    <div
+      className="min-h-screen relative font-sans overflow-x-clip"
+      style={{ background: 'transparent', color: 'var(--color-ink)' }}
+    >
       {rosterError ? <QueryError error={rosterError} message="成員名冊載入失敗，請重新整理後再試。" /> : rosterLoading ? <p role="status" className="p-4">載入成員名冊中…</p> : null}
       <Sidebar isOpen={isSidebarOpen} onClose={() => setSidebarOpen(false)} currentPage="itinerary" />
 
-      <div className="absolute top-4 left-4 z-[100]">
-        <button onClick={() => setSidebarOpen(true)} aria-label="開啟選單" className="p-3 rounded-2xl glass-dark text-white shadow-2xl hover:bg-black/60 transition-all">
+      <div className="detail-hero-menu">
+        <button onClick={() => setSidebarOpen(true)} aria-label="開啟選單" className="ui-glass">
           <Menu className="w-6 h-6" />
         </button>
       </div>
 
-      <TripHero trip={tripInfo} group={groups.find(group => group.id === tripInfo?.group_id)} />
-      {travelEnabled && tripInfo && <TodayCard trip={tripInfo} items={data}/> }
-      <DayStrip days={days} activeDay={activeDay} startDate={tripInfo?.start_date} dayZero={showDayZero} items={data} stays={accommodations} onSelect={value => { setActiveDay(value); setDay(value); setHighlightedId(null); }} />
+      <TripHero
+        trip={tripInfo}
+        group={groups.find(group => group.id === tripInfo?.group_id)}
+        people={members.map(member => ({ id: member.id, name: member.nickname }))}
+      />
+      <div className="detail-quick-area">
+        <div className="ui-tiles">
+          <button
+            className="ui-tile"
+            aria-label="新增行程 · 加行程"
+            disabled={expenseLocked}
+            onClick={() => { resetForm(); setDay(activeDay); setFormOpen(true); }}
+          >
+            <Bubble tint="a">
+              <Plus />
+            </Bubble>
+            加行程
+          </button>
+          {travelEnabled && <TransitionLink className="ui-tile" href={`/trip/${tripId}/wallet`}>
+            <Bubble tint="b">
+              <Ticket />
+            </Bubble>
+            開票夾
+          </TransitionLink>}
+          {expenseLocked ? <button className="ui-tile" disabled>
+            <Bubble tint="c">
+              <ReceiptText />
+            </Bubble>
+            記一筆
+          </button> : <TransitionLink className="ui-tile" href={`/trip/${tripId}/expense?new=1`}>
+            <Bubble tint="c">
+              <ReceiptText />
+            </Bubble>
+            記一筆
+          </TransitionLink>}
+          {expenseLocked || !votingEnabled ? <button className="ui-tile" disabled>
+            <Bubble tint="d">
+              <Heart />
+            </Bubble>
+            去投票
+          </button> : <TransitionLink className="ui-tile" href={`/trip/${tripId}/plan#vote`}>
+            <Bubble tint="d">
+              <Heart />
+            </Bubble>
+            去投票
+          </TransitionLink>}
+        </div>
+        <nav className="ui-chips detail-more" aria-label="旅程快速連結">
+          <span className="detail-more-label">更多</span>
+          {[['plan', '規劃'], ['photos', '照片'], ['journal', '日記'], ['memo', '注意事項']].map(([route, label]) => <TransitionLink key={route} className="ui-chip" href={`/trip/${tripId}/${route}`}>{label}</TransitionLink>)}
+          {AI_IMPORT && <TransitionLink className="ui-chip" href={`/trip/${tripId}/import`}>AI 匯入</TransitionLink>}
+          {tripId && <RecycleEntry tripId={tripId} />}
+          <button className="ui-chip" onClick={() => setImportOpen(true)}>
+            <DownloadCloud aria-hidden="true" />
+            匯入試算表
+          </button>
+        </nav>
+      </div>
+      {travelEnabled && tripInfo && <TodayCard trip={tripInfo} items={data} />}
+      <DayStrip
+        days={days}
+        activeDay={activeDay}
+        startDate={tripInfo?.start_date}
+        dayZero={showDayZero}
+        items={data}
+        stays={accommodations}
+        onSelect={value => { selectedDay.current = true; setActiveDay(value); setDay(value); setHighlightedId(null); }}
+      />
       <main className="detail-body">
         <section className="trip-detail-tiles detail-main">
-          {membershipEnabled && tripId && <DailyRecord tripId={tripId} day={activeDay} date={tripInfo?.start_date?new Date(Date.parse(tripInfo.start_date+'T00:00:00Z')+(activeDay-(showDayZero?0:1))*86400000).toISOString().slice(0,10):''} items={currentItems.filter(i=>i.item_type==='activity')}/>}
-          <DaySummary day={activeDay} date={dayDate(tripInfo?.start_date, activeDay, showDayZero)} items={currentItems} legs={travelLegs} stay={todayStay} />
-          {travelEnabled && tripId && <FixedTimeline tripId={tripId} date={tripInfo?.start_date?new Date(Date.parse(tripInfo.start_date+'T00:00:00Z')+(activeDay-(showDayZero?0:1))*86400000).toISOString().slice(0,10):''} items={currentItems}/>}
-          {loading ? <ItinerarySkeleton /> : <DayTimeline readOnly={expenseLocked} key={activeDay} items={currentItems} legs={travelLegs} highlightedId={highlightedId} onHighlight={setHighlightedId} onEdit={handleEdit} onDelete={handleDelete} onTicket={updateMemberTicket} members={memberNicknames} itemRefs={itemRefs} />}
-          {!loading && todayStay && <div className="detail-mobile-stay"><StayCard stay={todayStay} /></div>}
+
+          <DaySummary
+            day={activeDay}
+            date={dayDate(tripInfo?.start_date, activeDay, showDayZero)}
+            items={currentItems}
+            legs={travelLegs}
+            stay={todayStay}
+          />
+          {membershipEnabled && <div className="detail-visited-progress">
+            <span>{visitedCount} / {activityItems.length} 已造訪</span>
+            <div className="ui-progress">
+              <i style={{ width: `${activityItems.length ? visitedCount / activityItems.length * 100 : 0}%` }} />
+            </div>
+          </div>}
+
+          {loading ? <ItinerarySkeleton /> : <DayTimeline
+            readOnly={expenseLocked}
+            key={activeDay}
+            items={currentItems}
+            legs={travelLegs}
+            highlightedId={highlightedId}
+            onHighlight={setHighlightedId}
+            onEdit={handleEdit}
+            onDelete={handleDelete}
+            onTicket={updateMemberTicket}
+            members={memberNicknames}
+            itemRefs={itemRefs}
+            fixed={travelEnabled && tripId ? slot => <FixedTimeline tripId={tripId} date={activeDate} items={currentItems} slot={slot} /> : undefined}
+            visitedIds={visitedIds}
+            showVisits={membershipEnabled}
+            onVisit={() => { const panel = document.getElementById('daily-record'); panel?.scrollIntoView({ block: 'start', behavior: 'auto' }); panel?.focus({ preventScroll: true }); }}
+            onInsert={(before, after) => { resetForm(); setDay(activeDay); setStartTime(midpointTime(before.start_time, after.start_time)); setFormOpen(true); }}
+          />}
+          {membershipEnabled && tripId && <DailyRecord tripId={tripId} day={activeDay} date={activeDate} items={activityItems} />}
+          {!loading && todayStay && <div className="detail-mobile-stay">
+            <StayCard stay={todayStay} />
+          </div>}
         </section>
         {!loading && <aside className="detail-side">
           {hasCoordinates ? <section aria-label="當日路線地圖" className="detail-map-panel">
-            <DayRouteMap items={currentItems} className={`detail-route-map${mapExpanded ? ' is-expanded' : ''}`} highlightedId={highlightedId} onMarkerHover={setHighlightedId} onMarkerClick={id => { setHighlightedId(id); scrollToStop(id); }} />
-            <button className="detail-map-toggle" aria-expanded={mapExpanded} onClick={() => setMapExpanded(value => !value)}>{mapExpanded ? '收合地圖' : '展開地圖'}</button>
-          </section> : !mapHintDismissed && <div className="detail-map-hint"><Map size={20} aria-hidden="true"/><p>本日行程還沒有定位點…編輯行程按「用 Google 定位」，或到規劃頁加入已定位項目。</p><TransitionLink href={`/trip/${tripId}/plan`}>去規劃</TransitionLink><button aria-label="關閉地圖提示" onClick={() => setMapHintDismissed(true)}><X size={18}/></button></div>}
-          {todayStay && <div className="detail-desktop-stay"><StayCard stay={todayStay}/></div>}
+            <DayRouteMap
+              items={currentItems}
+              className={`detail-route-map${mapExpanded ? ' is-expanded' : ''}`}
+              highlightedId={highlightedId}
+              onMarkerHover={setHighlightedId}
+              onMarkerClick={id => { setHighlightedId(id); scrollToStop(id); }}
+            />
+            <button
+              className="detail-map-toggle"
+              aria-expanded={mapExpanded}
+              onClick={() => setMapExpanded(value => !value)}
+            >{mapExpanded ? '收合地圖' : '展開地圖'}</button>
+          </section> : !mapHintDismissed && <div className="detail-map-hint">
+            <Map size={20} aria-hidden="true" />
+            <p>本日行程還沒有定位點…編輯行程按「用 Google 定位」，或到規劃頁加入已定位項目。</p>
+            <TransitionLink href={`/trip/${tripId}/plan`}>去規劃</TransitionLink>
+            <button aria-label="關閉地圖提示" onClick={() => setMapHintDismissed(true)}>
+              <X size={18} />
+            </button>
+          </div>}
+          {todayStay && <div className="detail-desktop-stay">
+            <StayCard stay={todayStay} />
+          </div>}
         </aside>}
       </main>
       <div className="detail-fab fixed right-6 z-[400] flex flex-col gap-2 items-end">
-        <button onClick={() => setImportOpen(true)} className="w-12 h-12 bg-surface text-[var(--color-primary-strong)] rounded-2xl shadow-lg flex items-center justify-center border border-[var(--color-border-hairline)]" aria-label="匯入試算表"><DownloadCloud className="w-5 h-5"/></button>
-        <button disabled={expenseLocked} onClick={() => { resetForm(); setDay(activeDay); setFormOpen(true); }} className="w-14 h-14 bg-[var(--color-primary)] text-on-primary rounded-2xl shadow-lg flex items-center justify-center" aria-label="新增行程"><Plus className="w-8 h-8" /></button>
+        <button
+          disabled={expenseLocked}
+          onClick={() => { resetForm(); setDay(activeDay); setFormOpen(true); }}
+          className="w-14 h-14 bg-[var(--color-primary)] text-on-primary rounded-2xl shadow-lg flex items-center justify-center"
+          aria-label="新增行程"
+        >
+          <Plus className="w-8 h-8" />
+        </button>
       </div>
 
       {/* 新增/編輯行程 Modal */}
       <Modal isOpen={isFormOpen} onClose={() => setFormOpen(false)} title={editingId ? '編輯行程' : '新增行程'}>
-        <form onSubmit={handleSubmit}>
-          <div className="flex gap-2 mb-6 font-bold">
-            <button type="button" onClick={() => setItemType('activity')} className={`flex-1 py-3 rounded-2xl text-xs transition-all ${itemType === 'activity' ? 'bg-[var(--color-primary)] text-on-primary shadow-md' : 'bg-[var(--color-surface-muted)] hover:bg-[var(--color-surface-hover)]'}`}>一般行程</button>
-            <button type="button" onClick={() => { setItemType('ticket'); setTransport('高鐵'); }} className={`flex-1 py-3 rounded-2xl text-xs transition-all ${itemType === 'ticket' ? 'bg-amber-600 text-white shadow-md' : 'bg-[var(--color-surface-muted)] hover:bg-[var(--color-surface-hover)]'}`}>交通票券</button>
+        <form onSubmit={handleSubmit} className="detail-stop-form">
+          <div className="ui-segment mb-6">
+            <button type="button" onClick={() => setItemType('activity')} aria-pressed={itemType === 'activity'} >一般行程</button>
+            <button
+              type="button"
+              onClick={() => { setItemType('ticket'); setTransport('高鐵'); }}
+              aria-pressed={itemType === 'ticket'}
+            >交通票券</button>
           </div>
 
           <div className="space-y-4">
             <div className="grid grid-cols-2 gap-4">
-              <input aria-label="行程開始時間（可留空）" type="time" value={startTime} onChange={e => setStartTime(e.target.value)} className="bg-[var(--color-bg-page)] p-4 rounded-xl outline-none font-bold text-sm" />
-              <input type="time" value={endTime} onChange={e => setEndTime(e.target.value)} className="bg-[var(--color-bg-page)] p-4 rounded-xl outline-none font-bold text-sm" />
+              <label className="ui-field">
+                開始時間
+                <input
+                  aria-label="行程開始時間（可留空）"
+                  type="time"
+                  value={startTime}
+                  onChange={e => setStartTime(e.target.value)}
+                  className="ui-input"
+                />
+              </label>
+              <label className="ui-field">
+                結束時間
+                <input type="time" value={endTime} onChange={e => setEndTime(e.target.value)} className="ui-input" />
+              </label>
             </div>
-            <input value={location} onChange={e => setLocation(e.target.value)} className="w-full bg-[var(--color-bg-page)] p-4 rounded-xl outline-none font-bold focus:ring-2 focus:ring-[var(--color-primary)] transition-all" placeholder="地點 (例: 騎車90分鐘 / 台中隨興)" />
+            <label className="ui-field">
+              地點
+              <input
+                value={location}
+                onChange={e => setLocation(e.target.value)}
+                className="ui-input"
+                placeholder="地點 (例: 騎車90分鐘 / 台中隨興)"
+              />
+            </label>
 
             {/* P5a: Google 定位（存座標供當日地圖與交通時間使用） */}
             <PlaceLocateField query={location} value={coord} onChange={setCoord} />
@@ -255,19 +401,31 @@ export default function TripMasterPage() {
             <div className="relative">
               {spots.length <= 1 ? (
                 <div className="relative">
-                  <input value={mapUrl} onChange={e => setMapUrl(e.target.value)} className="w-full bg-[var(--color-surface-tinted)] p-4 pl-12 rounded-xl outline-none border border-[var(--color-border-strong)] text-xs font-mono focus:ring-2 focus:ring-[var(--color-primary)] transition-all font-bold" placeholder="Google Maps 分享連結" />
+                  <input
+                    aria-label="Google Maps 分享連結"
+                    value={mapUrl}
+                    onChange={e => setMapUrl(e.target.value)}
+                    className="w-full bg-[var(--color-surface-tinted)] p-4 pl-12 rounded-xl outline-none border border-[var(--color-border-strong)] text-xs font-mono focus:ring-2 focus:ring-[var(--color-primary)] transition-all font-bold"
+                    placeholder="Google Maps 分享連結"
+                  />
                   <MapPin className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-[var(--color-primary)]" />
                 </div>
               ) : (
-                <div className="space-y-3 bg-[var(--color-surface-tinted)]/60 p-4 rounded-xl border border-[var(--color-border-strong)]">
-                  <div className="text-xs font-bold text-[var(--color-primary-strong)] mb-2 flex items-center gap-1"><MapPin className="w-4 h-4"/> 設定多個景點連結</div>
+                <div
+                  className="space-y-3 bg-[var(--color-surface-tinted)]/60 p-4 rounded-xl border border-[var(--color-border-strong)]"
+                >
+                  <div className="text-xs font-bold text-[var(--color-primary-strong)] mb-2 flex items-center gap-1">
+                    <MapPin className="w-4 h-4" />
+                    設定多個景點連結
+                  </div>
                   {spots.map((spot, index) => (
                     <div key={index} className="flex items-center gap-2">
                       <div className="w-1/3 text-xs font-bold text-[var(--color-ink-muted)] truncate" title={spot}>{spot}</div>
                       <div className="relative flex-1">
-                        <input 
-                          value={spotUrls[spot] || ''} 
-                          onChange={e => setSpotUrls(prev => ({...prev, [spot]: e.target.value}))}
+                        <input
+                          aria-label={`${spot} 連結`}
+                          value={spotUrls[spot] || ''}
+                          onChange={e => setSpotUrls(prev => ({ ...prev, [spot]: e.target.value }))}
                           className="w-full bg-surface p-3 rounded-xl outline-none border border-[var(--color-border-strong)] text-xs font-mono focus:ring-2 focus:ring-[var(--color-primary)] transition-all shadow-sm"
                           placeholder={`${spot} 連結`}
                         />
@@ -278,26 +436,57 @@ export default function TripMasterPage() {
               )}
             </div>
 
-            <select aria-label="交通方式" value={transport} onChange={e => setTransport(e.target.value)} className="w-full bg-[var(--color-bg-page)] p-4 rounded-xl outline-none font-bold appearance-none">
-              {itemType === 'ticket' ? (
-                <><option>高鐵</option><option>火車</option><option>其他</option></>
-              ) : (
-                <><option>交通未定</option><option>機車</option><option>汽車</option><option>火車</option><option>高鐵</option><option>步行</option></>
-              )}
-            </select>
-            <textarea value={note} onChange={e => setNote(e.target.value)} className="w-full bg-[var(--color-bg-page)] p-4 rounded-xl h-24 outline-none resize-none font-medium focus:ring-2 focus:ring-[var(--color-primary)] transition-all" placeholder="備註..." />
+            <label className="ui-field">
+              交通方式
+              <select aria-label="交通方式" value={transport} onChange={e => setTransport(e.target.value)} className="ui-input">
+                {itemType === 'ticket' ? (
+                  <>
+                    <option>高鐵</option>
+                    <option>火車</option>
+                    <option>其他</option>
+                  </>
+                ) : (
+                  <>
+                    <option>交通未定</option>
+                    <option>機車</option>
+                    <option>汽車</option>
+                    <option>火車</option>
+                    <option>高鐵</option>
+                    <option>步行</option>
+                  </>
+                )}
+              </select>
+            </label>
+            <label className="ui-field">
+              備註
+              <textarea
+                value={note}
+                onChange={e => setNote(e.target.value)}
+                className="ui-input h-24"
+                placeholder="備註..."
+              />
+            </label>
           </div>
 
-          <div className="flex gap-4 mt-8">
-            <button type="button" onClick={() => setFormOpen(false)} className="flex-1 py-4 text-[var(--color-ink-muted)] font-bold hover:text-[var(--color-ink)] transition-colors">取消</button>
-            <button type="submit" className="flex-1 py-4 bg-[var(--color-primary)] text-on-primary rounded-xl font-bold shadow-lg active:scale-95 transition-all hover:bg-[var(--color-primary-strong)]">儲存行程</button>
+          <div className="detail-form-footer">
+            <button
+              type="button"
+              onClick={() => setFormOpen(false)}
+              className="flex-1 py-4 text-[var(--color-ink-muted)] font-bold hover:text-[var(--color-ink)] transition-colors"
+            >取消</button>
+            <Button type="submit" busy={saveItinerary.isPending}>儲存行程</Button>
           </div>
         </form>
       </Modal>
 
       {/* 試算表匯入 Modal */}
       <Modal isOpen={isImportOpen} onClose={() => setImportOpen(false)} title="匯入行程資料">
-        <SpreadsheetImport tripId={tripId as string} tripInfo={tripInfo ?? null} onImportComplete={() => { refetchItinerary(); }} onClose={() => setImportOpen(false)} />
+        <SpreadsheetImport
+          tripId={tripId as string}
+          tripInfo={tripInfo ?? null}
+          onImportComplete={() => { refetchItinerary(); }}
+          onClose={() => setImportOpen(false)}
+        />
       </Modal>
 
       <BottomTabs />

@@ -1,4 +1,4 @@
-.detail-hero {
+.detail-hero  {
   position: relative;
   height: 190px;
   overflow: hidden;
@@ -6,18 +6,18 @@
   color: white;
   border-radius: 0 0 22px 22px
 }
-.detail-hero>.trip-detail-cover {
+.detail-hero>.trip-detail-cover  {
   position: absolute;
   width: 100%;
   height: 100%;
   object-fit: cover
 }
-.detail-hero-shade {
+.detail-hero-shade  {
   position: absolute;
   inset: 0;
   background: linear-gradient(0deg,rgba(0,0,0,.72),rgba(0,0,0,.12))
 }
-.detail-hero-inner {
+.detail-hero-inner  {
   position: absolute;
   bottom: 18px;
   left: 18px;
@@ -29,27 +29,27 @@
   max-width: 1336px;
   margin: auto
 }
-.detail-hero h1 {
+.detail-hero h1  {
   font-size: 28px;
   font-weight: 900;
   line-height: 1.2;
   overflow-wrap: anywhere
 }
-.detail-hero p {
+.detail-hero p  {
   font-size: 13px;
   margin-top: 8px
 }
-.detail-progress {
+.detail-progress  {
   display: none
 }
-.detail-days {
+.detail-days  {
   position: sticky;
   top: 0;
   z-index: 50;
   background: color-mix(in srgb,var(--color-bg-page) 90%,transparent);
   backdrop-filter: blur(12px)
 }
-.detail-days>div {
+.detail-days>div  {
   display: flex;
   gap: 10px;
   overflow-x: auto;
@@ -58,7 +58,7 @@
   margin: auto;
   scrollbar-width: thin
 }
-.detail-days button {
+.detail-days button  {
   flex: 0 0 auto;
   min-width: 86px;
   padding: 7px 12px;
@@ -70,22 +70,22 @@
   flex-direction: column;
   color: var(--color-ink)
 }
-.detail-days b {
+.detail-days b  {
   font-size: 15px
 }
-.detail-days span {
+.detail-days span  {
   font-size: 12px;
   color: var(--color-ink-muted)
 }
-.detail-days button[aria-pressed=true] {
+.detail-days button[aria-pressed=true]  {
   background: var(--color-primary);
   color: var(--color-on-primary);
   border-color: var(--color-primary)
 }
-.detail-days button[aria-pressed=true] span {
+.detail-days button[aria-pressed=true] span  {
   color: inherit
 }
-.detail-days em {
+.detail-days em  {
   font-style: normal;
   font-size: 11px;
   font-weight: 700;
@@ -95,7 +95,7 @@
   padding: 0 7px;
   margin-top: 2px
 }
-.detail-body {
+.detail-body  {
   max-width: 1400px;
   margin: auto;
   padding: 8px 14px 160px;
@@ -103,27 +103,27 @@
   grid-template-columns: minmax(0,1fr);
   gap: 16px
 }
-.detail-main {
+.detail-main  {
   min-width: 0
 }
-.detail-day-summary {
+.detail-day-summary  {
   margin: 6px 0 20px
 }
-.detail-day-summary h2 {
+.detail-day-summary h2  {
   font-size: 24px;
   font-weight: 900
 }
-.detail-day-summary p {
+.detail-day-summary p  {
   font-size: 14px;
   color: var(--color-ink-muted);
   margin: 4px 0 10px
 }
-.detail-chips {
+.detail-chips  {
   display: flex;
   gap: 8px;
   flex-wrap: wrap
 }
-.detail-chips span {
+.detail-chips span  {
   font-size: 13px;
   font-weight: 700;
   padding: 5px 12px;
@@ -132,11 +132,11 @@
   border-radius: 99px;
   overflow-wrap: anywhere
 }
-.detail-timeline {
+.detail-timeline  {
   display: flex;
   flex-direction: column
 }
-.detail-stop {
+.detail-stop  {
   display: grid;
   grid-template-columns: 46px 26px minmax(0,1fr);
   column-gap: 8px;
@@ -144,7 +144,7 @@
   scroll-margin: 160px;
   animation: detail-rise .45s cubic-bezier(.2,.8,.2,1) both
 }
-.detail-time {
+.detail-time  {
   grid-column: 1;
   grid-row: 2;
   font: 700 15px ui-monospace,monospace;
@@ -152,7 +152,7 @@
   padding-top: 15px;
   overflow-wrap: anywhere
 }
-.detail-time small {
+.detail-time small  {
   display: block;
   font-family: inherit;
   font-size: 11px;
@@ -160,14 +160,14 @@
   font-weight: 500;
   margin-top: 4px
 }
-.detail-node {
+.detail-node  {
   grid-column: 2;
   grid-row: 1 / 4;
   position: relative;
   display: flex;
   justify-content: center
 }
-.detail-node:before {
+.detail-node:before  {
   content: "";
   position: absolute;
   top: 0;
@@ -176,13 +176,13 @@
   border-radius: 4px;
   background: var(--segment)
 }
-.detail-stop:first-child .detail-node:before {
+.detail-stop:first-child .detail-node:before  {
   top: 18px
 }
-.detail-stop.is-last .detail-node:before {
+.detail-stop.is-last .detail-node:before  {
   bottom: calc(100% - 28px)
 }
-.detail-node b {
+.detail-node b  {
   position: relative;
   align-self: start;
   margin-top: 12px;
@@ -196,37 +196,36 @@
   place-items: center;
   font: 700 12px ui-monospace,monospace
 }
-.detail-stop:has(.detail-leg) .detail-node b {
+.detail-stop:has(.detail-leg) .detail-node b  {
   margin-top: 54px
 }
-.detail-stop.is-last:has(.detail-leg) .detail-node:before {
+.detail-stop.is-last:has(.detail-leg) .detail-node:before  {
   bottom: calc(100% - 70px)
 }
-.detail-stop-card {
+.detail-stop-card  {
   grid-column: 3;
   grid-row: 2;
   min-width: 0;
   position: relative;
   background: var(--color-surface);
   border: 1px solid var(--color-border-hairline);
-  border-left: 4px solid var(--category);
   border-radius: 18px;
   padding: 12px;
   box-shadow: 0 8px 24px var(--color-shadow);
   margin-bottom: 12px;
   transition: box-shadow .2s
 }
-.detail-stop.is-highlighted .detail-stop-card {
+.detail-stop.is-highlighted .detail-stop-card  {
   box-shadow: 0 0 0 2px var(--color-primary),0 12px 30px var(--color-shadow)
 }
-.detail-stop-heading {
+.detail-stop-heading  {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 6px;
   flex-wrap: wrap
 }
-.detail-category {
+.detail-category  {
   display: inline-flex;
   font-size: 12px;
   font-weight: 700;
@@ -235,26 +234,26 @@
   background: color-mix(in srgb,var(--category) 14%,var(--color-surface));
   color: color-mix(in srgb,var(--category) 65%,var(--color-ink))
 }
-.detail-stop-card h3 {
+.detail-stop-card h3  {
   font-size: 16px;
   font-weight: 700;
   line-height: 1.4;
   margin: 5px 0;
   overflow-wrap: anywhere
 }
-.detail-note {
+.detail-note  {
   font-size: 14px;
   color: var(--color-ink-muted);
   white-space: pre-wrap;
   overflow-wrap: anywhere
 }
-.detail-actions {
+.detail-actions  {
   display: flex;
   align-items: center;
   gap: 6px;
   flex-wrap: wrap
 }
-.detail-actions button,.detail-actions a,.detail-ticket-input button {
+.detail-actions button,.detail-actions a,.detail-ticket-input button  {
   display: inline-flex;
   justify-content: center;
   align-items: center;
@@ -266,17 +265,17 @@
   font-size: 12px;
   font-weight: 700
 }
-.detail-actions .detail-delete {
+.detail-actions .detail-delete  {
   color: var(--color-danger-ink)
 }
-.detail-map-links {
+.detail-map-links  {
   margin-top: 10px
 }
-.detail-map-links a {
+.detail-map-links a  {
   color: var(--color-primary-strong);
   overflow-wrap: anywhere
 }
-.detail-leg {
+.detail-leg  {
   grid-column: 3;
   grid-row: 1;
   height: 42px;
@@ -286,54 +285,54 @@
   color: var(--color-ink-muted);
   font-weight: 700
 }
-.detail-leg span {
+.detail-leg span  {
   padding: 3px 10px;
   background: var(--color-surface-muted);
   border: 1px dashed var(--color-border-hairline);
   border-radius: 99px
 }
-.detail-tickets {
+.detail-tickets  {
   margin-top: 12px;
   display: flex;
   flex-direction: column;
   gap: 8px;
   font-size: 13px
 }
-.detail-ticket-track {
+.detail-ticket-track  {
   height: 6px;
   overflow: hidden;
   background: var(--color-surface-muted);
   border-radius: 99px
 }
-.detail-ticket-track i {
+.detail-ticket-track i  {
   display: block;
   height: 100%;
   background: #d97706
 }
-.detail-ticket-row {
+.detail-ticket-row  {
   display: flex;
   justify-content: space-between;
   align-items: center;
   gap: 8px;
   flex-wrap: wrap
 }
-.detail-ticket-row>span {
+.detail-ticket-row>span  {
   font-size: 12px;
   padding: 4px 10px;
   background: var(--color-surface-muted);
   border-radius: 99px
 }
-.detail-ticket-row>span.is-ready {
+.detail-ticket-row>span.is-ready  {
   background: var(--color-primary-soft);
   color: var(--color-primary-strong)
 }
-.detail-ticket-input {
+.detail-ticket-input  {
   display: flex;
   gap: 6px;
   flex-wrap: wrap;
   margin-top: 6px
 }
-.detail-ticket-input input {
+.detail-ticket-input input  {
   width: 100%;
   min-width: 0;
   border: 1px solid var(--color-border-hairline);
@@ -342,23 +341,23 @@
   padding: 8px;
   font-size: 13px
 }
-.detail-side {
+.detail-side  {
   order: -1;
   min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 16px
 }
-.detail-map-panel {
+.detail-map-panel  {
   position: relative
 }
-.detail-route-map {
+.detail-route-map  {
   height: 140px
 }
-.detail-route-map.is-expanded {
+.detail-route-map.is-expanded  {
   height: 320px
 }
-.detail-map-toggle {
+.detail-map-toggle  {
   position: absolute;
   right: 10px;
   bottom: 22px;
@@ -370,7 +369,7 @@
   font-size: 12px;
   box-shadow: 0 4px 12px var(--color-shadow)
 }
-.detail-map-hint {
+.detail-map-hint  {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -381,18 +380,18 @@
   font-size: 12px;
   color: var(--color-ink-muted)
 }
-.detail-map-hint p {
+.detail-map-hint p  {
   flex: 1
 }
-.detail-map-hint a {
+.detail-map-hint a  {
   color: var(--color-primary-strong);
   font-weight: 700;
   white-space: nowrap
 }
-.detail-map-hint button {
+.detail-map-hint button  {
   padding: 8px
 }
-.detail-stay {
+.detail-stay  {
   padding: 16px 18px;
   border: 1px solid color-mix(in srgb,#9333ea 25%,var(--color-border-hairline));
   border-radius: 20px;
@@ -401,157 +400,734 @@
   flex-direction: column;
   gap: 8px
 }
-.detail-stay small {
+.detail-stay small  {
   font-size: 12px;
   font-weight: 700;
   color: color-mix(in srgb,#9333ea 65%,var(--color-ink))
 }
-.detail-stay h3 {
+.detail-stay h3  {
   font-size: 19px;
   font-weight: 700
 }
-.detail-stay p {
+.detail-stay p  {
   font-size: 14px;
   white-space: pre-wrap;
   color: var(--color-ink-muted)
 }
-.detail-stay .detail-booking {
+.detail-stay .detail-booking  {
   background: var(--color-primary);
   color: var(--color-on-primary)
 }
-.detail-desktop-stay {
+.detail-desktop-stay  {
   display: none
 }
-.detail-mobile-stay {
+.detail-mobile-stay  {
   margin-top: 20px
 }
-.detail-fab {
+.detail-fab  {
   bottom: calc(86px + env(safe-area-inset-bottom))
 }
-.detail-body :is(button,a,input):focus-visible,.detail-days button:focus-visible,.detail-stop-card:focus-visible {
+.detail-body :is(button,a,input):focus-visible,.detail-days button:focus-visible,.detail-stop-card:focus-visible  {
   outline: 2px solid var(--color-primary);
   outline-offset: 3px
 }
-@keyframes detail-rise {
-  from {
+@keyframes detail-rise  {
+  from  {
     opacity: 0;
     transform: translateY(12px)
   }
-  to {
+  to  {
     opacity: 1;
     transform: translateY(0)
   }
 }
-@media(min-width:1024px) {
-  .detail-hero {
+@media(min-width:1024px)  {
+  .detail-hero  {
     height: 220px
   }
-  .detail-hero-inner {
+  .detail-hero-inner  {
     left: 32px;
     right: 32px;
     bottom: 24px
   }
-  .detail-hero h1 {
+  .detail-hero h1  {
     font-size: 36px
   }
-  .detail-hero p {
+  .detail-hero p  {
     font-size: 14px
   }
-  .detail-progress {
+  .detail-progress  {
     display: block;
     min-width: 330px;
     font-size: 13px;
     font-weight: 700
   }
-  .detail-progress-track {
+  .detail-progress-track  {
     height: 6px;
     margin: 8px 0 12px;
     background: rgba(255,255,255,.3);
     border-radius: 99px;
     overflow: hidden
   }
-  .detail-progress-track i {
+  .detail-progress-track i  {
     display: block;
     height: 100%;
     background: white
   }
-  .detail-progress nav {
+  .detail-progress nav  {
     display: flex;
     gap: 8px;
     flex-wrap: wrap
   }
-  .detail-progress a {
+  .detail-progress a  {
     padding: 6px 12px;
     border-radius: 99px;
     border: 1px solid rgba(255,255,255,.25);
     background: rgba(255,255,255,.18)
   }
-  .detail-days>div {
+  .detail-days>div  {
     padding: 14px 32px
   }
-  .detail-days button {
+  .detail-days button  {
     min-width: 104px;
     padding: 8px 14px
   }
-  .detail-body {
+  .detail-body  {
     grid-template-columns: minmax(0,1.25fr) minmax(0,1fr);
     gap: 28px;
     padding: 8px 32px 140px
   }
-  .detail-side {
+  .detail-side  {
     order: initial;
     position: sticky;
     top: 130px;
     align-self: start
   }
-  .detail-route-map,.detail-route-map.is-expanded {
+  .detail-route-map,.detail-route-map.is-expanded  {
     height: 390px
   }
-  .detail-map-toggle {
+  .detail-map-toggle  {
     display: none
   }
-  .detail-desktop-stay {
+  .detail-desktop-stay  {
     display: block
   }
-  .detail-mobile-stay {
+  .detail-mobile-stay  {
     display: none
   }
-  .detail-stop {
+  .detail-stop  {
     grid-template-columns: 64px 34px minmax(0,1fr);
     column-gap: 12px
   }
-  .detail-time {
+  .detail-time  {
     font-size: 18px
   }
-  .detail-time small {
+  .detail-time small  {
     font-size: 12px
   }
-  .detail-node b {
+  .detail-node b  {
     width: 30px;
     height: 30px;
     font-size: 13px
   }
-  .detail-stop-card {
+  .detail-stop-card  {
     padding: 14px 16px
   }
-  .detail-stop-card h3 {
+  .detail-stop-card h3  {
     font-size: 18px
   }
-  .detail-day-summary h2 {
+  .detail-day-summary h2  {
     font-size: 26px
   }
-  .detail-fab {
+  .detail-fab  {
     bottom: 28px
   }
 }
-@media(prefers-reduced-motion:reduce) {
-  .detail-stop {
+@media(prefers-reduced-motion:reduce)  {
+  .detail-stop  {
     animation: none
   }
-  .detail-stop-card {
+  .detail-stop-card  {
     transition: none
   }
-  .detail-body *, .detail-days * {
+  .detail-body *, .detail-days *  {
     scroll-behavior: auto
+  }
+}
+/* Compact trip header and action shelf keep the next stop in the first screen. */
+.detail-hero  {
+  height: 168px;
+  background: var(--color-surface-tinted);
+}
+.detail-hero > .trip-detail-cover, .trip-detail-cover img, .trip-detail-cover > .scene  {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.detail-hero-shade  {
+  background: var(--scene-shade);
+}
+.detail-hero-inner  {
+  bottom: 14px;
+  left: 16px;
+  right: 16px;
+}
+.detail-hero-caption {
+  min-width: 0;
+  width: min(100%, 640px);
+
+}
+.detail-hero h1  {
+  font-size: 26px;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  padding-right: 44px;
+}
+.detail-hero p  {
+  font-size: 12px;
+  margin-top: 5px;
+}
+.detail-hero-menu  {
+  position: absolute;
+  right: 14px;
+  top: 12px;
+  z-index: 100;
+}
+.detail-companions  {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+  margin-top: 8px;
+  flex-wrap: wrap;
+}
+.detail-progress-track  {
+  height: 3px;
+  margin-top: 10px;
+  overflow: hidden;
+  border-radius: 99px;
+  background: var(--scene-far);
+}
+.detail-progress-track i  {
+  display: block;
+  height: 100%;
+  background: var(--scene-cloud);
+}
+.detail-quick-area  {
+  max-width: 1400px;
+  padding: 12px 16px 0;
+  margin: auto;
+  min-width: 0;
+}
+.detail-more  {
+  margin-top: 8px;
+}
+.detail-more-label  {
+  align-self: center;
+  flex: none;
+  color: var(--color-ink-muted);
+  font-size: 12px;
+}
+.detail-side  {
+  order: initial;
+}
+.detail-stop  {
+  animation: none;
+  --segment: var(--color-primary-strong);
+}
+.detail-time  {
+  font-family: inherit;
+  font-variant-numeric: tabular-nums;
+}
+.detail-node b  {
+  font-family: inherit;
+}
+.detail-stop-card  {
+  box-shadow: var(--shadow-panel);
+  padding: 10px;
+}
+.detail-stop-title  {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+.detail-stop-title > .place-art  {
+  width: 52px;
+  height: 52px;
+  flex: none;
+}
+.detail-open-stop  {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  text-align: left;
+  cursor: pointer;
+}
+.detail-visit-check  {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border: 2px solid var(--color-border-strong);
+  border-radius: 50%;
+  color: var(--color-ink-muted);
+}
+.detail-visit-check[aria-pressed="true"]  {
+  color: var(--color-on-action);
+  background: var(--color-action);
+  border-color: var(--color-action);
+}
+.detail-visit-check svg  {
+  width: 20px;
+  height: 20px;
+}
+.detail-stop-heading  {
+  flex-wrap: nowrap;
+}
+.detail-actions .ui-icon-btn  {
+  padding: 0;
+  width: 44px;
+  height: 44px;
+  min-height: 44px;
+  background: transparent;
+}
+.detail-actions button, .detail-actions a, .detail-ticket-input button  {
+  min-height: 44px;
+}
+.detail-stop-card > .detail-note  {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  margin-top: 8px;
+}
+.detail-sheet-hint  {
+  display: block;
+  min-height: 44px;
+  font-size: 13px;
+  color: var(--color-primary-strong);
+  font-weight: 700;
+  margin-left: auto;
+}
+.detail-category  {
+  background: var(--tint-c);
+  color: var(--tint-c-ink);
+}
+.detail-stop-sheet  {
+  display: grid;
+  gap: 14px;
+}
+.detail-stop-sheet > .place-art  {
+  width: 100%;
+  height: 144px;
+  border-radius: 20px;
+}
+.detail-stop-sheet > .detail-category  {
+  justify-self: start;
+}
+.detail-insert  {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 44px;
+  margin: 0 0 12px 80px;
+  border-radius: 12px;
+  border: 1px dashed var(--color-border-strong);
+  color: var(--color-primary-strong);
+  font-size: 13px;
+  cursor: pointer;
+}
+.detail-leg span  {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.detail-chips span  {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.detail-days span  {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.detail-visited-progress  {
+  display: grid;
+  gap: 6px;
+  margin: -8px 0 18px;
+  color: var(--color-ink-muted);
+  font-size: 13px;
+}
+.detail-stop-form input, .detail-stop-form select, .detail-stop-form textarea  {
+  min-width: 0;
+  min-height: 48px;
+  border: 1px solid var(--color-border-strong);
+  background: var(--color-surface);
+  color: var(--color-ink);
+  font-size: 16px;
+}
+.detail-stop-form .grid > *  {
+  min-width: 0;
+}
+.detail-form-footer  {
+  position: sticky;
+  bottom: -24px;
+  display: flex;
+  gap: 12px;
+  padding: 14px 0;
+  margin-top: 14px;
+  background: var(--color-surface);
+  border-top: 1px solid var(--color-border-hairline);
+  z-index: 2;
+}
+.detail-form-footer > *  {
+  flex: 1;
+  min-height: 44px;
+}
+.detail-fixed-timeline:empty  {
+  display: none;
+}
+.detail-fixed-row  {
+  display: flex;
+  gap: 12px;
+  margin: 0 0 12px 54px;
+  padding: 12px;
+  border-radius: 14px;
+  border: 1px dashed var(--color-border-strong);
+  background: var(--color-surface-muted);
+  font-size: 13px;
+}
+.detail-fixed-icon  {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 32px;
+  height: 44px;
+  color: var(--tint-d-ink);
+}
+.detail-fixed-row > div  {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.detail-fixed-row small  {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--color-ink-muted);
+}
+.detail-fixed-row a  {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--color-primary-strong);
+}
+.detail-map-toggle, .detail-map-hint button, .detail-map-hint a  {
+  min-height: 44px;
+}
+.detail-map-hint button  {
+  min-width: 44px;
+}
+.detail-ticket-track i  {
+  background: var(--color-action);
+}
+.detail-stay  {
+  background: var(--tint-d);
+  border-color: var(--color-border-hairline);
+}
+.detail-stay small  {
+  color: var(--tint-d-ink);
+}
+@media (min-width: 1024px)  {
+  .detail-hero  {
+    height: 230px;
+  }
+  .detail-hero-inner  {
+    left: 32px;
+    right: 32px;
+    bottom: 24px;
+  }
+  .detail-hero h1  {
+    font-size: 36px;
+  }
+  .detail-quick-area  {
+    padding-inline: 32px;
+  }
+  .detail-fab  {
+    display: none;
+  }
+  .detail-insert  {
+    margin-left: 122px;
+  }
+  .detail-stop-title > .place-art  {
+    width: 64px;
+    height: 64px;
+  }
+}
+@media (max-width: 640px)  {
+  .detail-route-map:not(.is-expanded)  {
+    height: 96px;
+  }
+  .detail-body  {
+    padding-bottom: calc(160px + env(safe-area-inset-bottom));
+  }
+  .detail-stop  {
+    grid-template-columns: 42px 18px minmax(0, 1fr);
+    column-gap: 5px;
+  }
+  .detail-node b  {
+    width: 18px;
+    height: 18px;
+    border-width: 2px;
+    font-size: 10px;
+  }
+  .detail-stop-title  {
+    flex-wrap: wrap;
+  }
+  .detail-stop-title > .place-art  {
+    width: 40px;
+    height: 40px;
+  }
+  .detail-open-stop  {
+    flex-basis: calc(100% - 52px);
+  }
+  .detail-visit-check  {
+    margin-left: auto;
+  }
+  .detail-stop-card .detail-actions  {
+    gap: 0;
+  }
+  .detail-day-summary h2  {
+    font-size: 21px;
+  }
+  .detail-day-summary  {
+    margin-bottom: 16px;
+  }
+  .detail-fab  {
+    right: 16px;
+  }
+}
+.detail-body, .detail-quick-area  {
+  --color-primary-strong: var(--color-action);
+}
+.detail-days button[aria-pressed="true"]  {
+  background: var(--color-action);
+  color: var(--color-on-action);
+  border-color: var(--color-action);
+}
+.detail-hero  {
+  color: var(--scene-snow);
+}
+
+.detail-stop-card .ui-icon-btn:disabled  {
+  opacity: .5;
+}
+.detail-visit-check:disabled  {
+  cursor: default;
+}
+.detail-fixed-row small  {
+  color: var(--color-ink);
+}
+.detail-actions a, .detail-actions button:not(.ui-icon-btn)  {
+  background: var(--color-surface);
+}
+
+.detail-stay p  {
+  color: var(--color-ink);
+}
+
+/* One continuous scrim keeps light text readable without a panel over the scene. */
+.detail-hero {
+  --trip-hero-scrim: var(--scene-shade);
+}
+.detail-hero-shade {
+  background: var(--trip-hero-scrim);
+}
+.detail-progress-track {
+  max-width: 320px;
+}
+.detail-days em {
+  align-self: flex-start;
+  width: fit-content;
+}
+.detail-stop-title {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+}
+.detail-stop-title > .place-art {
+  width: 56px;
+  height: 56px;
+  flex: none;
+}
+.detail-stop-copy {
+  flex: 1;
+  min-width: 0;
+}
+.detail-open-stop {
+  display: block;
+  min-height: 0;
+  width: 100%;
+  text-align: left;
+}
+.detail-stop-card h3 {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  margin: 0 0 4px;
+  font-size: 16px;
+  line-height: 1.35;
+}
+.detail-stop-address {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--color-ink-muted);
+}
+.detail-stop-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 6px;
+  border-top: 1px solid var(--color-border-hairline);
+}
+.detail-sheet-hint {
+  margin: 0;
+  text-align: left;
+}
+.detail-visit-check {
+  margin-left: 0;
+}
+.detail-fixed-stop {
+  display: grid;
+  grid-template-columns: 46px 26px minmax(0, 1fr);
+  gap: 8px;
+  --segment: var(--color-primary-strong);
+}
+.detail-fixed-stop .detail-time,
+.detail-fixed-stop .detail-node,
+.detail-fixed-stop .detail-fixed-row {
+  grid-row: 1;
+}
+.detail-fixed-stop .detail-time {
+  font-size: 14px;
+}
+.detail-fixed-stop .detail-node {
+  align-self: stretch;
+}
+.detail-fixed-stop .detail-node b {
+  border-color: var(--color-primary-strong);
+}
+.detail-fixed-row {
+  grid-column: 3;
+  display: block;
+  margin: 0 0 14px;
+  padding: 14px;
+  border: 0;
+  border-radius: 18px;
+  background: var(--color-surface);
+  min-width: 0;
+}
+.detail-fixed-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.detail-fixed-title > div {
+  flex: 1;
+  min-width: 0;
+}
+.detail-fixed-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--color-ink-muted);
+  font-size: 11px;
+  font-weight: 700;
+}
+.detail-fixed-route {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 15px;
+  font-weight: 800;
+}
+.detail-fixed-time {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--color-border-strong);
+  font-size: 13px;
+}
+.detail-fixed-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 4px;
+  font-size: 12px;
+}
+.detail-fixed-footer .ui-btn {
+  background: var(--color-surface);
+  color: var(--color-action);
+  border-color: var(--color-border-strong);
+  font-size: 13px;
+  padding: 6px 10px;
+}
+.detail-fixed-warning {
+  padding-top: 6px;
+  color: var(--color-warning-ink);
+  font-size: 12px;
+}
+@media (min-width: 1024px) {
+  .detail-fixed-stop {
+    grid-template-columns: 64px 34px minmax(0, 1fr);
+    column-gap: 12px;
+  }
+  .detail-days > div {
+    padding-block: 10px;
+  }
+  .detail-day-summary {
+    margin-bottom: 12px;
+  }
+}
+@media (max-width: 640px) {
+  .detail-hero-caption {
+    max-width: calc(100% - 64px);
+  }
+  .detail-hero h1 {
+    padding-right: 0;
+  }
+  .detail-stop-card {
+    padding: 10px;
+  }
+  .detail-stop-title {
+    gap: 8px;
+  }
+  .detail-open-stop {
+    flex-basis: auto;
+  }
+  .detail-fixed-stop {
+    grid-template-columns: 42px 18px minmax(0, 1fr);
+    column-gap: 5px;
+  }
+  .detail-fixed-row {
+    padding: 12px;
+  }
+  .detail-fixed-title .ui-bubble {
+    width: 32px;
+    height: 32px;
+    border-radius: 10px;
   }
 }

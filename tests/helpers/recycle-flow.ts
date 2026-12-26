@@ -10,6 +10,7 @@ export async function recycleFlow(page:Page,trip:string,relogin:()=>Promise<void
  await page.getByRole('button',{name:'儲存候選',exact:true}).click();
  const card=panel.getByTestId(/^candidate-/).filter({hasText:'C08 復原咖啡'});
  await card.getByRole('button',{name:'刪除候選 C08 復原咖啡',exact:true}).click();await expect(card).toHaveCount(0);
+ await page.getByRole('button').filter({has:page.locator('svg.lucide-menu')}).click();
  await page.getByRole('link',{name:'回收桶與版本',exact:true}).click();
  await expect(page.getByText('復原期限：',{exact:false})).toBeVisible();await page.reload();
  await page.getByRole('button',{name:'復原 C08 復原咖啡',exact:true}).click();await expect(page.getByText('回收桶目前是空的')).toBeVisible();

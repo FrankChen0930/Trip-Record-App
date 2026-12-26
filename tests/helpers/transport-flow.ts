@@ -1,7 +1,7 @@
 import {expect,type Page} from '@playwright/test';
 export async function transportFlow(page:Page,trip:string,relogin:()=>Promise<void>){
  await page.goto(`/trip/${trip}`);
- await page.getByRole('button',{name:'新增行程',exact:true}).click();
+ await page.getByRole('button',{name:'新增行程 · 加行程',exact:true}).click();
  await page.getByPlaceholder('地點 (例: 騎車90分鐘 / 台中隨興)').fill('B12 서울역 未選交通');
  await expect(page.getByLabel('交通方式',{exact:true})).toHaveValue('交通未定');
  await page.getByRole('button',{name:'儲存行程',exact:true}).click();

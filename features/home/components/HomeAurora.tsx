@@ -1,10 +1,8 @@
 'use client';
-
 import { useEffect, useRef } from 'react';
 import { HomeStats } from './HomeStats';
 import { TripCard } from './TripCard';
 import type { HomeLayoutProps } from './types';
-
 export function HomeAurora(props: HomeLayoutProps) {
   const road = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -29,8 +27,10 @@ export function HomeAurora(props: HomeLayoutProps) {
             ? positions.find(position => position >= element.scrollLeft - 1)
             : positions.reverse().find(position => position <= element.scrollLeft + 1);
           element.style.scrollSnapType = '';
-          element.scrollTo({ left: target ?? (delta > 0 ? element.scrollWidth : 0),
-            behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+          element.scrollTo({
+            left: target ?? (delta > 0 ? element.scrollWidth : 0),
+            behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'
+          });
         }, 180);
       }
     };
@@ -41,26 +41,43 @@ export function HomeAurora(props: HomeLayoutProps) {
       element.style.scrollSnapType = '';
     };
   }, [props.trips.length]);
-
   const move = (direction: number) => {
     const element = road.current;
     if (!element) return;
-    element.scrollBy({ left: direction * element.clientWidth * 0.8,
-      behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    element.scrollBy({
+      left: direction * element.clientWidth * 0.8,
+      behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'
+    });
   };
-
   return <main className="home-layout home-aurora">
     <header className="home-theme-header">
-      <div><p className="home-eyebrow">Travel Archive · 把星光收進回憶</p><h1 className="home-title">公路上的<br /><em>每一個夜晚</em></h1></div>
+      <div>
+        <p className="home-eyebrow">把星光收進回憶</p>
+        <h1 className="home-title">
+          公路上的
+          <br />
+          <em>每一個夜晚</em>
+        </h1>
+      </div>
       <HomeStats {...props} countdown />
     </header>
     {props.controls}
     {props.trips.length === 0 ? props.emptyState : <>
-      <div className="home-road-controls"><p id="home-road-help">沿著公路探索旅程 · 可用方向鍵或捲動</p><div>
-        <button type="button" aria-label="上一段旅程" aria-controls="home-road" onClick={() => move(-1)}>←</button>
-        <button type="button" aria-label="下一段旅程" aria-controls="home-road" onClick={() => move(1)}>→</button>
-      </div></div>
-      <div ref={road} id="home-road" className="home-road" role="region" aria-label="旅程公路" aria-describedby="home-road-help" tabIndex={0}
+      <div className="home-road-controls">
+        <p id="home-road-help">沿著公路探索旅程 · 可用方向鍵或捲動</p>
+        <div>
+          <button type="button" aria-label="上一段旅程" aria-controls="home-road" onClick={() => move(-1)}>←</button>
+          <button type="button" aria-label="下一段旅程" aria-controls="home-road" onClick={() => move(1)}>→</button>
+        </div>
+      </div>
+      <div
+        ref={road}
+        id="home-road"
+        className="home-road"
+        role="region"
+        aria-label="旅程公路"
+        aria-describedby="home-road-help"
+        tabIndex={0}
         onKeyDown={event => {
           if (event.target !== event.currentTarget || !matchMedia('(min-width: 1024px)').matches) return;
           if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
@@ -68,7 +85,8 @@ export function HomeAurora(props: HomeLayoutProps) {
           } else if (event.key === 'Home' || event.key === 'End') {
             event.preventDefault(); event.currentTarget.scrollLeft = event.key === 'Home' ? 0 : event.currentTarget.scrollWidth;
           }
-        }}>
+        }}
+      >
         <div className="home-road-track">{props.trips.map(trip => <TripCard key={trip.id} {...props} trip={trip} layout="aurora" />)}</div>
       </div>
     </>}

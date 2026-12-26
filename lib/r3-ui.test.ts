@@ -10,7 +10,7 @@ test('R3-7 normal trip creation and editing use authorized group defaults', asyn
   assert.equal(tripGroupSelection(true, ['group-a'], null), null);
   const page = source('app/page.tsx');
   assert.match(page, /disabled=\{!canCreateTrip\}/);
-  assert.match(page, /isAdmin && <button type="button" onClick=\{\(\) => setSelectedGroupId\(null\)\}/);
+  assert.match(page, /isAdmin && <button\s+type="button"\s+onClick=\{\(\) => setSelectedGroupId\(null\)\}/);
 });
 test('R3-8 zero-row trip mutation rejects permission loss and roster errors propagate', async () => {
   const { requireMutationRows } = await import('./mutationResult.ts');

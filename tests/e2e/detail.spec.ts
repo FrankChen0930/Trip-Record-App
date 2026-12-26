@@ -26,13 +26,9 @@ test.describe('MOCK BACKEND — detail, stays, CSV and themes', () => {
     await expect(page.getByRole('button', { name: '確認匯入 2 筆' })).toBeVisible();
     expect(mock.writes.filter(w => w.table === 'trip_itinerary' && w.method === 'POST')).toHaveLength(0);
   });
-  test('switches all themes and persists selection', async ({ page }, info) => {
+  test('switches all themes and persists selection', async ({ page }) => {
     await page.goto('/');
-    if (info.project.name !== 'desktop-chromium') {
-      await page.goto('/members');
-      await page.getByRole('button', { name: '☰', exact: true }).click();
-    }
-    else await page.getByRole('button', { name: '切換主題' }).click();
+    await page.getByRole('button', { name: '開啟側欄', exact: true }).click();
     for (const [name, value] of [['明信片牆', 'postcard'], ['夜行極光', 'aurora'], ['晴空公路', 'sky']]) {
       await page.getByRole('button', { name, exact: true }).filter({ visible: true }).click();
       await expect(page.locator('html')).toHaveAttribute('data-app-theme', value);

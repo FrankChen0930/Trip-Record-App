@@ -12,7 +12,7 @@ test('RC8 / layer B real password session and browser persistence',async({page})
     await signIn(page,f.member);
     await expect(page.locator(`[data-trip-card="${f.trip}"]`)).toBeVisible();await shot(page,'rc8-login-trips');
     await page.goto(`/trip/${f.trip}`);
-    await page.getByRole('button',{name:'新增行程',exact:true}).click();
+    await page.getByRole('button',{name:'新增行程 · 加行程',exact:true}).click();
     const modal=page.locator('.modal-content');
     await modal.getByPlaceholder('地點 (例: 騎車90分鐘 / 台中隨興)').fill('LOCAL RC8 itinerary');
     await modal.getByRole('button',{name:'儲存行程',exact:true}).click();

@@ -18,6 +18,9 @@ test('avatars are stable and handle non-BMP names', () => {
   assert.equal(avatarTone('member-a'), avatarTone('member-a'));
   assert.ok(avatarTone('任何人') < 6);
   assert.equal(initial(' beta'), 'B');
+  assert.equal(initial('FixtureAlpha'), 'FA');
+  assert.equal(initial('alpha beta'), 'AB');
+  assert.equal(initial('合成小明'), '合');
   assert.equal(initial('🙂x'), '🙂');
   assert.equal(initial(' '), '?');
 });

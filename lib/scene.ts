@@ -45,5 +45,9 @@ export function avatarTone(id: string): number {
   for (const char of id) hash = (hash * 31 + char.codePointAt(0)!) >>> 0;
   return hash % 6;
 }
-/** First letter of a name, skipping surrogate halves. */
-export const initial = (name: string) => [...name.trim()][0]?.toUpperCase() ?? '?';
+/** First letter of a name, skipping surrogate halves; Latin names with two parts give two letters. */
+export function initial(name: string): string {
+  const text = name.trim(), parts = text.match(/[A-Z][a-z]+|[a-z]+/g) ?? [];
+  if (/^[A-Za-z][A-Za-z ._-]*$/.test(text) && parts.length > 1) return (parts[0]!.charAt(0) + parts[1]!.charAt(0)).toUpperCase();
+  return [...text][0]?.toUpperCase() ?? '?';
+}

@@ -5,7 +5,7 @@ test.describe('travel flag off',()=>{
   for(const row of mock.tables.trip_itinerary) if(row.trip_id===id(41)){row.lat=null;row.lng=null;}
   const requests:string[]=[];page.on('request',request=>requests.push(new URL(request.url()).pathname.split('/').at(-1)!));
   await page.goto(`/trip/${id(41)}`);
-  await expect(page.getByRole('button',{name:'新增行程',exact:true})).toBeVisible();
+  await expect(page.getByRole('button',{name:'新增行程 · 加行程',exact:true})).toBeVisible();
   await expect(page.getByTestId('travel-today')).toHaveCount(0);
   await page.goto(`/trip/${id(41)}/wallet`);
   await expect(page.getByText('旅行票夾尚未啟用')).toBeVisible();

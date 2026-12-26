@@ -16,7 +16,7 @@ test('K02→K03 daily retry, skip, ad-hoc, completion photos, archive and reason
    await daily.getByRole('button',{name:'確認本日造訪'}).click();await expect(daily).toContainText('已新增 2 筆造訪');
    await daily.getByRole('button',{name:'確認本日造訪'}).click();await expect(daily).toContainText('已新增 0 筆造訪');expect(mock.tables.actual_visits).toHaveLength(2);
    await daily.getByRole('button',{name:'更正 合成第1站',exact:true}).click();
-   await daily.getByLabel('實際造訪日期').fill('2027-01-17');await daily.getByLabel('私人評價').selectOption('5');
+   await daily.getByLabel('實際造訪日期').fill('2027-01-17');await daily.getByRole('group',{name:'私人評價',exact:true}).getByRole('radio',{name:'5 分',exact:true}).check();
    await daily.getByRole('button',{name:'手動補登臨時站'}).click();
    await expect.poll(()=>mock.tables.actual_visits.find(v=>v.itinerary_id===id(901))?.visit_date).toBe('2027-01-17');
    expect(mock.tables.actual_visits.find(v=>v.itinerary_id===id(901))).toMatchObject({lat:37,lng:127,private_rating:5});

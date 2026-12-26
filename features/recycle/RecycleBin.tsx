@@ -10,7 +10,7 @@ import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import Modal from '@/components/Modal';
 export function RecycleEntry({tripId}:{tripId:string}) {
- return RECYCLE_BIN?<Link className="inline-flex min-h-11 items-center px-3 text-[var(--color-primary)]" href={`/trip/${tripId}/recycle`}>回收桶與版本</Link>:null;
+ return RECYCLE_BIN?<Link className="ui-chip" href={`/trip/${tripId}/recycle`}>回收桶與版本</Link>:null;
 }
 export default function RecycleBin({tripId}:{tripId:string}) {
  const trip=useTrip(tripId),{myId}=useCurrentMember();

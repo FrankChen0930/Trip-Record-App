@@ -26,21 +26,21 @@ export function tripProgress(start: string, end: string | null, now = new Date()
     const label = elapsed < 0 ? `${-elapsed} 天後出發` : end && elapsed >= total ? '已結束' : end ? `旅行中・Day ${elapsed + 1} / ${total}` : `旅行中・Day ${elapsed + 1}`;
     return { label, total, percent: Math.min(100, Math.max(0, (elapsed + 1) / total * 100)) };
 }
-export const transportColors: Record<string, string> = { '機車': '#2563eb', '汽車': '#059669', '火車': '#f97316', '高鐵': '#6d28d9', '步行': '#64748b' };
+export const transportColors: Record<string, string> = { '機車': 'var(--tint-a-ink)', '汽車': 'var(--tint-c-ink)', '火車': 'var(--tint-b-ink)', '高鐵': 'var(--tint-d-ink)', '步行': 'var(--color-ink-muted)' };
 export const transportEmoji: Record<string, string> = { '機車': '🛵', '汽車': '🚗', '火車': '🚆', '高鐵': '🚄', '步行': '🚶' };
 export function classifyStop(item: {
     location: string;
     item_type: string;
 }) {
     if (item.item_type === 'ticket')
-        return { label: '票券', color: '#d97706' };
+        return { label: '票券', color: 'var(--tint-e-ink)' };
     if (/(食|餐廳|晚餐|午餐|早餐|夜市)/.test(item.location))
-        return { label: '美食', color: '#ea580c' };
+        return { label: '美食', color: 'var(--tint-b-ink)' };
     if (/(宿|飯店|民宿|酒店|旅店|營地)/.test(item.location))
-        return { label: '住宿', color: '#9333ea' };
+        return { label: '住宿', color: 'var(--tint-d-ink)' };
     if (/(隨興|\/)/.test(item.location))
-        return { label: '彈性', color: '#2563eb' };
-    return { label: '景點', color: '#059669' };
+        return { label: '彈性', color: 'var(--tint-a-ink)' };
+    return { label: '景點', color: 'var(--tint-c-ink)' };
 }
 export function summarizeDay(items: {
     id: string;
@@ -90,4 +90,25 @@ export function mapLinks(value: string | null | undefined): {
     catch {
         return [];
     }
+}
+
+/** Only known neighbour times may seed an inserted stop. */
+export function midpointTime(before: string | null, after: string | null) {
+    if (!before || !after) return '';
+    const minutes = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
+    const a = minutes(before), b = minutes(after);
+    if (!Number.isFinite(a) || !Number.isFinite(b) || b < a) return '';
+    const middle = Math.floor((a + b) / 2);
+    return `${String(Math.floor(middle / 60)).padStart(2, '0')}:${String(middle % 60).padStart(2, '0')}`;
+}
+
+/** A generic itinerary row has no reliable category; names only choose its artwork. */
+export function stopCategory(category: string | null | undefined, itemType: string): string | null {
+    if (itemType === 'ticket') return '票券';
+    const labels: Record<string, string> = {
+        cafe: '咖啡', restaurant: '餐廳', shopping: '購物', accommodation: '住宿', lodging: '住宿',
+        entertainment: '娛樂', nightlife: '夜生活', transport: '交通', amenity: '生活機能',
+        medical: '醫療', flight: '航班', ticket: '票券',
+    };
+    return category ? labels[category] ?? null : null;
 }
