@@ -1,5 +1,5 @@
 import type { ItineraryItem } from '../../lib/types.ts';
-import { tripDay } from '../../lib/domain/time.ts';
+import { isTimeZone, tripDay } from '../../lib/domain/time.ts';
 import { localDate } from './selection.ts';
 import { timeLabel, zoneCity } from './time-label.ts';
 
@@ -12,6 +12,17 @@ export type TodayStatus<T> = {
 };
 const clock = (value: string | null) => value && /^([01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/.test(value)
   ? value.length === 5 ? `${value}:00` : value : null;
+
+/** Persisted destination settings win. Legacy fallback is stable over the trip,
+ * independent of the current stay, ticket, elapsed flights or browser zone. */
+export function fixedItineraryZone(declared: unknown, now: Date, destinations: readonly { start_date: string; end_date: string; timezone: string }[] = [], stays: readonly { id: string; check_in_local: string; tz: string }[] = [], flights: readonly { dep_local: string; arr_tz: string }[] = []) {
+  const destination = destinations.findLast(s => isTimeZone(s.timezone) && s.start_date <= localDate(now, s.timezone) && localDate(now, s.timezone) <= s.end_date);
+  if (destination) return destination.timezone;
+  if (typeof declared === 'string' && isTimeZone(declared)) return declared;
+  const stayZone = [...stays].sort((a, b) => a.check_in_local.localeCompare(b.check_in_local) || a.id.localeCompare(b.id))[0]?.tz;
+  const arrivalZone = [...flights].sort((a, b) => a.dep_local.localeCompare(b.dep_local))[0]?.arr_tz;
+  return [stayZone, arrivalZone].find(zone => zone && isTimeZone(zone)) ?? 'Asia/Taipei';
+}
 
 /** Fixed trip zone, calendar day and wall clocks; never reads the browser zone.
  * Windows are [start, end). Without an end, a stop is a point in time.
@@ -40,8 +51,8 @@ export function todayStatus<T extends Stop>(items: readonly T[], startDate: stri
 export function todayTransportLabel(dep: string, depZone: string, arr: string | null, arrZone: string | null, today: string) {
   const tomorrow = new Date(Date.parse(`${today}T00:00:00Z`) + 86400000).toISOString().slice(0, 10);
   const prefix = dep.slice(0, 10) === today ? '今天' : dep.slice(0, 10) === tomorrow ? '明天' : timeLabel(dep, null).split(' ')[0];
-  const zoneLabel = (zone: string | null) => zone === 'Asia/Seoul' ? '韓國時間' : zone === 'Asia/Taipei' ? '台灣時間' : zone ? `${zoneCity(zone)}時間` : '';
-  const departure = `${timeLabel(dep, null)} ${zoneLabel(depZone)}`;
+  const zoneLabel = (zone: string | null) => zone === 'Asia/Seoul' ? '韓國時間' : zone === 'Asia/Taipei' ? '台灣時間' : zone === 'UTC' ? '世界標準時間' : zone ? `${zoneCity(zone)}時間` : '';
+  const departure = `${timeLabel(dep, null, false)} ${zoneLabel(depZone)}`;
   const arrival = `${timeLabel(arr, null, dep.slice(0, 10) !== arr?.slice(0, 10))} ${zoneLabel(arrZone)}`;
   return `${prefix} · ${departure} → ${arrival}`.trim();
 }

@@ -1,3 +1,4 @@
+import { localDate } from '../travel/selection.ts';
 // 以本地曆日計算，避免 UTC 轉換與日光節約時間影響天數。
 function calendarDate(value: string) {
     const [y, m, d] = value.split('-').map(Number);
@@ -17,12 +18,12 @@ export function dayDate(start: string | undefined, day: number, dayZero: boolean
     const date = dateForDay(start, day, dayZero);
     return `${date.getMonth() + 1}/${date.getDate()}（${'日一二三四五六'[date.getDay()]}）`;
 }
-export function isToday(start: string | undefined, day: number, dayZero: boolean, now = new Date()) {
-    return !!start && dayNumber(dateForDay(start, day, dayZero)) === dayNumber(now);
+export function isToday(start: string | undefined, day: number, dayZero: boolean, now = new Date(), timeZone?: string) {
+    return !!start && dayNumber(dateForDay(start, day, dayZero)) === (timeZone ? Date.parse(`${localDate(now, timeZone)}T00:00:00Z`) / 86400000 : dayNumber(now));
 }
-export function tripProgress(start: string, end: string | null, now = new Date()) {
+export function tripProgress(start: string, end: string | null, now = new Date(), timeZone?: string) {
     const total = Math.max(1, dayNumber(calendarDate(end || start)) - dayNumber(calendarDate(start)) + 1);
-    const elapsed = dayNumber(now) - dayNumber(calendarDate(start));
+    const elapsed = (timeZone ? Date.parse(`${localDate(now, timeZone)}T00:00:00Z`) / 86400000 : dayNumber(now)) - dayNumber(calendarDate(start));
     const label = elapsed < 0 ? `${-elapsed} 天後出發` : end && elapsed >= total ? '已結束' : end ? `旅行中・Day ${elapsed + 1} / ${total}` : `旅行中・Day ${elapsed + 1}`;
     return { label, total, percent: Math.min(100, Math.max(0, (elapsed + 1) / total * 100)) };
 }
@@ -68,8 +69,8 @@ export function currentStopId(items: {
     id: string;
     start_time: string | null;
     end_time: string | null;
-}[], now: Date) {
-    const time = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+}[], now: Date, timeZone?: string) {
+    const time = timeZone ? new Intl.DateTimeFormat('en-GB', { timeZone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(now) : `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
     return items.filter(item => item.start_time && item.start_time.slice(0, 5) <= time && (!item.end_time || item.end_time.slice(0, 5) >= time)).at(-1)?.id ?? null;
 }
 export function mapLinks(value: string | null | undefined): {

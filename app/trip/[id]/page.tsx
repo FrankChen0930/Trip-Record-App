@@ -3,8 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { recordsApi } from '@/features/records/api';
 import { pretripEnabled } from '@/features/plan/pretripApi';
 import { Bubble, Button } from '@/components/ui';
-import { RecycleEntry } from '@/features/recycle/RecycleBin';
-import { DESTINATIONS, AI_IMPORT } from '@/lib/featureFlags';
+import { DESTINATIONS } from '@/lib/featureFlags';
 import { useDestinations } from '@/features/destinations/hooks';
 import { useRecordState } from '@/features/records/hooks';
 import DailyRecord from '@/features/records/DailyRecord';
@@ -14,18 +13,21 @@ import QueryError from '@/components/QueryError';
 import { travelEnabled } from '@/features/travel/api';
 import { FixedTimeline } from '@/features/travel/FixedTimeline';
 import { TodayCard } from '@/features/travel/TodayCard';
+import { useTravel } from '@/features/travel/hooks';
+import { fixedItineraryZone } from '@/features/travel/today-status';
 import { useEffect, useState, useRef, useMemo } from 'react';
 import { useParams } from 'next/navigation';
 import { TransitionLink } from '@/features/transitions/TransitionLink';
 import Sidebar from '@/components/Sidebar';
 import BottomTabs from '@/components/BottomTabs';
+import TripMore from '@/components/TripMore';
 import Modal from '@/components/Modal';
 import SpreadsheetImport from '@/components/SpreadsheetImport';
 import { useToast } from '@/components/Toast';
 import { useConfirm } from '@/components/ConfirmDialog';
 import { ItinerarySkeleton } from '@/components/Skeleton';
 import type { ItineraryItem } from '@/lib/types';
-import { Menu, Plus, MapPin, DownloadCloud, Map, X, Ticket, ReceiptText, Heart } from 'lucide-react';
+import { Menu, Plus, MapPin, Map, X, Ticket, ReceiptText, Heart } from 'lucide-react';
 import { useTrip } from '@/features/trips/hooks/useTrip';
 import { useTripMembers } from '@/features/members/hooks/useTripMembers';
 import { useItinerary } from '@/features/itinerary/hooks/useItinerary';
@@ -54,6 +56,8 @@ export default function TripMasterPage() {
   const { expenseLocked } = useRecordState(tripId);
   // 伺服器資料改由 feature hooks 提供（useItinerary 內含 Realtime 訂閱）
   const { data: tripInfo } = useTrip(tripId);
+  const travel = useTravel(tripId ?? '');
+  const tripZone = fixedItineraryZone(tripInfo && 'start_timezone' in tripInfo ? tripInfo.start_timezone : undefined, new Date(), DESTINATIONS ? destinations.query.data?.segments : [], travel.data?.stays, travel.data?.flights);
   // p9：票券名單限定為旅程所屬身分組的成員
   const { data: members, error: rosterError, isLoading: rosterLoading } = useTripMembers(tripId);
   const { data: itineraryBundle, isLoading: loading, refetch: refetchItinerary } = useItinerary(tripId);
@@ -97,12 +101,16 @@ export default function TripMasterPage() {
       let saved = false;
       try { saved = DESTINATIONS ? (destinations.query.data?.day_zero ?? false) : localStorage.getItem(`trip_${tripId}_dayZero`) === 'true'; } catch { /* 儲存受限時保留預設日期。 */ }
       setShowDayZero(saved);
-      setActiveDay(saved ? 0 : 1);
-      setDay(saved ? 0 : 1);
+      const requested = new URLSearchParams(window.location.search).get('day');
+      const first = saved ? 0 : 1;
+      const count = tripInfo?.start_date ? tripProgress(tripInfo.start_date, tripInfo.end_date).total : 0;
+      const initial = requested !== null && /^\d+$/.test(requested) && Number(requested) >= first && Number(requested) < first + count ? Number(requested) : first;
+      setActiveDay(initial);
+      setDay(initial);
       autoScrolled.current = null;
     });
     return () => cancelAnimationFrame(frame);
-  }, [tripId, destinations.query.data?.day_zero]);
+  }, [tripId, destinations.query.data?.day_zero, tripInfo?.start_date, tripInfo?.end_date]);
   const memberNicknames = useMemo(() => members.map(m => m.nickname), [members]);
   const updateMemberTicket = (itinerary_id: string, member_name: string, ticket_link: string | null, is_ready: boolean) => {
     updateTicket.mutate({ itinerary_id, member_name, ticket_link, is_ready });
@@ -126,10 +134,10 @@ export default function TripMasterPage() {
     itemRefs.current[id]?.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth', block: 'center' });
   };
   useEffect(() => {
-    if (!selectedDay.current || loading || !isToday(tripInfo?.start_date, activeDay, showDayZero)) return;
+    if (!selectedDay.current || loading || !isToday(tripInfo?.start_date, activeDay, showDayZero, new Date(), tripZone)) return;
     const key = `${tripId}:${activeDay}`;
     if (autoScrolled.current === key) return;
-    const id = currentStopId(currentItems, new Date());
+    const id = currentStopId(currentItems, new Date(), tripZone);
     if (!id) return;
     const frame = requestAnimationFrame(() => {
       if (!itemRefs.current[id]) return;
@@ -137,7 +145,7 @@ export default function TripMasterPage() {
       itemRefs.current[id]?.scrollIntoView({ block: 'center', behavior: 'instant' });
     });
     return () => cancelAnimationFrame(frame);
-  }, [loading, tripInfo?.start_date, activeDay, showDayZero, currentItems, tripId]);
+  }, [loading, tripInfo?.start_date, activeDay, showDayZero, currentItems, tripId, tripZone]);
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!location) { toast('請填寫地點', 'warning'); return; }
@@ -211,6 +219,7 @@ export default function TripMasterPage() {
       </div>
 
       <TripHero
+        timeZone={tripZone}
         trip={tripInfo}
         group={groups.find(group => group.id === tripInfo?.group_id)}
         people={members.map(member => ({ id: member.id, name: member.nickname }))}
@@ -257,19 +266,14 @@ export default function TripMasterPage() {
             去投票
           </TransitionLink>}
         </div>
-        <nav className="ui-chips detail-more" aria-label="旅程快速連結">
-          <span className="detail-more-label">更多</span>
-          {[['plan', '規劃'], ['photos', '照片'], ['journal', '日記'], ['memo', '注意事項']].map(([route, label]) => <TransitionLink key={route} className="ui-chip" href={`/trip/${tripId}/${route}`}>{label}</TransitionLink>)}
-          {AI_IMPORT && <TransitionLink className="ui-chip" href={`/trip/${tripId}/import`}>AI 匯入</TransitionLink>}
-          {tripId && <RecycleEntry tripId={tripId} />}
-          <button className="ui-chip" onClick={() => setImportOpen(true)}>
-            <DownloadCloud aria-hidden="true" />
-            匯入試算表
-          </button>
-        </nav>
+        {tripId && <TripMore tripId={tripId} onSpreadsheet={() => setImportOpen(true)} />}
       </div>
-      {travelEnabled && tripInfo && <TodayCard trip={tripInfo} items={data} />}
+      {travelEnabled && tripInfo && <TodayCard trip={tripInfo} items={data} onSelectDay={value => {
+        selectedDay.current = true; setActiveDay(value); setDay(value); setHighlightedId(null);
+        document.querySelector('.detail-days')?.scrollIntoView({ block: 'start', behavior: 'auto' });
+      }} />}
       <DayStrip
+        timeZone={tripZone}
         days={days}
         activeDay={activeDay}
         startDate={tripInfo?.start_date}

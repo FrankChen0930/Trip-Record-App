@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { todayStatus, todayTransportLabel } from './today-status.ts';
+import { fixedItineraryZone, todayStatus, todayTransportLabel } from './today-status.ts';
 
 const stops = [
   { id: 'a', day: 1, start_time: '09:00:00', end_time: '10:00:00', item_type: 'activity' as const },
@@ -42,7 +42,18 @@ test('fixed trip zone crosses midnight independently of browser TZ; Day 0 mappin
   } finally { if (previous === undefined) delete process.env.TZ; else process.env.TZ = previous; }
 });
 test('cross-day transport names the day and explicitly labels clock zones', () => {
-  assert.equal(todayTransportLabel('2026-12-30T18:00', 'Asia/Seoul', '2026-12-30T19:40', 'Asia/Taipei', '2026-12-26'), '12/30 · 12/30 18:00 韓國時間 → 19:40 台灣時間');
+  assert.equal(todayTransportLabel('2026-12-30T18:00', 'Asia/Seoul', '2026-12-30T19:40', 'Asia/Taipei', '2026-12-26'), '12/30 · 18:00 韓國時間 → 19:40 台灣時間');
   assert.match(todayTransportLabel('2026-12-27T18:00', 'Asia/Seoul', null, null, '2026-12-26'), /^明天 ·/);
   assert.match(todayTransportLabel('2026-12-26T18:00', 'Asia/Seoul', '2026-12-27T01:00', 'Asia/Taipei', '2026-12-26'), /^今天 ·.*12\/27 01:00 台灣時間$/);
+});
+
+test('persisted itinerary zone and stable legacy fallback never follow browser or current stay', () => {
+  const now = new Date('2026-12-26T00:00Z');
+  const stays = [{ id: 'b', check_in_local: '2026-12-28T15:00', tz: 'Asia/Tokyo' }, { id: 'a', check_in_local: '2026-12-26T15:00', tz: 'Asia/Seoul' }];
+  assert.equal(fixedItineraryZone(undefined, now, [], stays), 'Asia/Seoul');
+  assert.equal(fixedItineraryZone(undefined, new Date('2026-12-29T00:00Z'), [], stays), 'Asia/Seoul');
+  assert.equal(fixedItineraryZone('Asia/Taipei', now, [], stays), 'Asia/Taipei');
+  assert.equal(fixedItineraryZone('Asia/Taipei', now, [{ start_date: '2026-12-26', end_date: '2026-12-30', timezone: 'Asia/Seoul' }], stays), 'Asia/Seoul');
+  assert.equal(fixedItineraryZone(undefined, now, [], [], [{ dep_local: '2026-12-26T08:00', arr_tz: 'Asia/Seoul' }]), 'Asia/Seoul');
+  assert.equal(fixedItineraryZone(undefined, now), 'Asia/Taipei');
 });

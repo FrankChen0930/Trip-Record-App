@@ -6,14 +6,15 @@ import { AvatarStack } from '@/components/ui';
 import { sceneFor } from '@/lib/scene';
 import type { Group, Trip } from '@/lib/types';
 import { tripProgress } from '../detail';
-export default function TripHero({ trip, group, people = [] }: {
+export default function TripHero({ trip, group, people = [], timeZone }: {
   trip: Trip | null | undefined;
   group?: Group;
   people?: { id: string; name: string; }[];
+  timeZone?: string;
 }) {
   const coverUrl = useCoverUrl(trip?.cover_url);
   const [broken, setBroken] = useState<string | null>(null);
-  const progress = trip?.start_date ? tripProgress(trip.start_date, trip.end_date) : null;
+  const progress = trip?.start_date ? tripProgress(trip.start_date, trip.end_date, new Date(), timeZone) : null;
   return (
     <header className="detail-hero">
       <div className="trip-detail-cover">

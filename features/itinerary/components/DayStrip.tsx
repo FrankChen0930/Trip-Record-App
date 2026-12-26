@@ -2,7 +2,7 @@ import { BedDouble } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 import type { ItineraryItem, TripAccommodation } from '@/lib/types';
 import { dayDate, isToday } from '../detail';
-export default function DayStrip({ days, activeDay, startDate, dayZero, items, stays, onSelect }: {
+export default function DayStrip({ days, activeDay, startDate, dayZero, items, stays, onSelect, timeZone }: {
   days: number[];
   activeDay: number;
   startDate?: string;
@@ -10,6 +10,7 @@ export default function DayStrip({ days, activeDay, startDate, dayZero, items, s
   items: ItineraryItem[];
   stays: TripAccommodation[];
   onSelect: (day: number) => void;
+  timeZone?: string;
 }) {
   const selected = useRef<HTMLButtonElement>(null);
   useEffect(() => {
@@ -36,7 +37,7 @@ export default function DayStrip({ days, activeDay, startDate, dayZero, items, s
         站
         {stays.some(stay => stay.day === day) && <BedDouble size={13} aria-label="有住宿" />}
       </span>
-      {isToday(startDate, day, dayZero) && <em>今天</em>}
+      {isToday(startDate, day, dayZero, new Date(), timeZone) && <em>今天</em>}
     </button>)}</div>
   </div>;
 }

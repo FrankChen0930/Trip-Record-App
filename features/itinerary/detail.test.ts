@@ -1,6 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { dayDate, isToday, tripProgress, classifyStop, summarizeDay, numberedPoints, currentStopId, mapLinks, midpointTime, stopCategory } from './detail.ts';
+test('首頁進度、今天標記與目前站點共用固定旅程時區', () => {
+    const now = new Date('2026-12-25T23:30Z');
+    assert.equal(isToday('2026-12-26', 1, false, now, 'Asia/Seoul'), true);
+    assert.equal(isToday('2026-12-26', 2, false, now, 'Asia/Seoul'), false);
+    assert.equal(tripProgress('2026-12-26', '2026-12-30', now, 'Asia/Seoul').label, '旅行中・Day 1 / 5');
+    assert.equal(currentStopId([{ id: 'seoul', start_time: '08:00', end_time: '09:00' }], now, 'Asia/Seoul'), 'seoul');
+    assert.equal(currentStopId([{ id: 'seoul', start_time: '08:00', end_time: '09:00' }], now, 'America/Los_Angeles'), null);
+});
 test('Day 0 偏好以出發日為第零天，日期跨月與閏年正確', () => {
     assert.equal(dayDate('2024-02-28', 2, false), '2/29（四）');
     assert.equal(dayDate('2024-02-28', 2, true), '3/1（五）');
