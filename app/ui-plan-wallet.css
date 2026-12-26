@@ -1,0 +1,14 @@
+/* Wallet and planning finishing rules use the existing theme tokens. */
+.travel-document { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 10px 16px; border: 1px solid var(--color-border); border-radius: 12px; font-weight: 700; color: var(--color-ink); }
+.travel-private-view { display: grid; gap: 12px; }
+.plan-my-vote-label { min-height: 44px; }
+.plan-my-vote-label button { min-width: 44px; min-height: 44px; }
+.plan-my-vote-label button:disabled { visibility: hidden; }
+.plan-filter-row { flex-wrap: wrap; }
+.plan-candidate .plan-voter-row { height: auto; min-height: 26px; flex-wrap: wrap; overflow: visible; }
+.plan-candidate .plan-vote-levels { margin-block: 8px; }
+@media (max-width: 767px) {
+  .plan-candidate-head > .place-art { width: 56px; height: 56px; }
+  .plan-vote-buttons button { height: 56px; }
+  .plan-candidate-list { gap: 12px; }
+}

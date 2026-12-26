@@ -44,11 +44,11 @@ test.describe('travel flag on',()=>{
   await page.getByLabel('領取／使用狀態').selectOption('received');
   await page.getByRole('button',{name:'儲存票券',exact:true}).click();
   await expect(page.getByText('01/16（六） 14:00 首爾',{exact:true})).toBeVisible();
-  await page.getByRole('button',{name:/合成展館入場券.*開啟票券/}).click();
+  await page.getByRole('button',{name:/合成展館入場券.*查看詳情/}).click();
   await page.getByRole('button',{name:'編輯自己的私人資料'}).click();
   await page.getByLabel('訂位代碼').fill('DEMO-ONLY-ME');await page.getByLabel('座位',{exact:true}).fill('12A');
   await page.getByLabel('票券網址').fill('https://example.test/demo-ticket');
-  await page.getByRole('button',{name:'儲存私人資料'}).click();await expect(page.getByText('DEMO-ONLY-ME',{exact:true})).toBeVisible();
+  await page.getByRole('button',{name:'儲存私人資料'}).click();await expect(page.getByText('DEMO-ONLY-ME',{exact:true})).toHaveCount(0);await page.getByRole('button',{name:'顯示票碼',exact:true}).click();await expect(page.getByText('DEMO-ONLY-ME',{exact:true})).toBeVisible();
   await page.getByRole('button',{name:'關閉',exact:true}).click();
   await expect(page.getByText('DEMO-ONLY-ME')).toHaveCount(0);
   // Simulate an editor changing the version between this client's list and save.
@@ -66,7 +66,7 @@ test.describe('travel flag on',()=>{
   await expect(today).toContainText('範例河畔旅店');await expect(today).toContainText('合成河畔散步');await expect(today).toContainText('DEMO101');
   await expect(today).not.toContainText('DEMO-ONLY-ME');
   if(info.project.name==='desktop-chromium') { await today.scrollIntoViewIfNeeded();await page.screenshot({path:'docs/screenshots/phase2-travel-today.png'}); }
-  await today.getByRole('button',{name:/合成展館入場券/}).click();await expect(page.getByText('DEMO-ONLY-ME',{exact:true})).toBeVisible();
+  await today.getByRole('button',{name:/合成展館入場券/}).click();await expect(page.getByText('DEMO-ONLY-ME',{exact:true})).toHaveCount(0);await page.getByRole('button',{name:'顯示票碼',exact:true}).click();await expect(page.getByText('DEMO-ONLY-ME',{exact:true})).toBeVisible();
   expect(mock.writes.filter(w=>w.table==='app_save_travel_booking'&&(w.body as {p_kind:string}).p_kind==='flight')).toHaveLength(1);
   expect(mock.tables.wallet_items[0].ref_id).toBe(mock.tables.flight_segments[0].id);
   expect(mock.tables.transport_segments[0].mode).toBe('walk');
@@ -109,7 +109,7 @@ test.describe('BATCH3 K02 mobile and desktop',()=>{
   await page.goto(`/trip/${id(41)}`);const fixed=page.getByRole('region',{name:'固定航班與住宿'});await expect(fixed.filter({hasText:'DEMO303'})).toBeVisible();await expect(fixed.filter({hasText:'合成旅館甲'})).toBeVisible();await page.goto(`/trip/${id(41)}/wallet`);
   await page.getByRole('button',{name:'新增票券',exact:true}).click();await page.getByLabel('票券名稱').fill('合成今日票');
   await page.getByLabel('使用當地時間').fill('2027-01-16T14:00');await page.getByLabel('預約狀態').selectOption('reserved');await page.getByRole('button',{name:'儲存票券',exact:true}).click();
-  await page.getByRole('button',{name:/合成今日票.*開啟票券/}).click();await page.getByRole('button',{name:'編輯自己的私人資料'}).click();await page.getByLabel('座位',{exact:true}).fill('DEMO-12A');await page.getByRole('button',{name:'儲存私人資料'}).click();await expect(page.getByText('DEMO-12A',{exact:true})).toBeVisible();
+  await page.getByRole('button',{name:/合成今日票.*查看詳情/}).click();await page.getByRole('button',{name:'編輯自己的私人資料'}).click();await page.getByLabel('座位',{exact:true}).fill('DEMO-12A');await page.getByRole('button',{name:'儲存私人資料'}).click();await expect(page.getByText('DEMO-12A',{exact:true})).toBeVisible();
   await page.getByRole('button',{name:'關閉',exact:true}).click();await page.goto('/');
   const today=page.getByTestId('travel-today');await expect(today).toContainText('合成今日票');await today.getByRole('button',{name:/合成今日票/}).click();await expect(page.getByText('DEMO-12A',{exact:true})).toBeVisible();
   const payments=page.getByRole('region',{name:'訂單付款'});await payments.getByText('新增付款事件',{exact:true}).click();

@@ -3,6 +3,7 @@ import { Geist, Geist_Mono, Noto_Sans_TC } from "next/font/google";
 import "./globals.css";
 import "./ui.css";
 import "./ui-home.css";
+import "./ui-plan-wallet.css";
 import { ThemeBackdrop } from "@/components/ThemeBackdrop";
 import { ThemeSwitcher } from "@/components/ThemeSwitcher";
 import { THEME_INIT_SCRIPT } from "@/features/theme/theme";

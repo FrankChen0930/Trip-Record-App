@@ -38,7 +38,7 @@ test('K01 → K02 → K03 / retained real Korea trip',async({page})=>{
     await page.getByLabel('票券名稱').fill(ticket);await page.getByLabel('票券類別').selectOption('ticket');await page.getByLabel('使用當地時間').fill(date+'T14:00');
     await page.getByLabel('預約狀態').selectOption('reserved');await page.getByRole('button',{name:'儲存票券',exact:true}).click();
     await expect(page.getByRole('region',{name:'我的票券'})).toContainText(ticket);await shot(page,'korea-k02-own-ticket');
-    await page.getByRole('button',{name:new RegExp(ticket+'.*開啟票券')}).click();await page.getByRole('button',{name:'編輯自己的私人資料'}).click();
+    await page.getByRole('button',{name:new RegExp(ticket+'.*查看詳情')}).click();await page.getByRole('button',{name:'編輯自己的私人資料'}).click();
     await page.getByLabel('座位',{exact:true}).fill('LOCAL-12A');await page.getByRole('button',{name:'儲存私人資料'}).click();await expect(page.getByText('LOCAL-12A',{exact:true})).toBeVisible();await shot(page,'korea-k02-private-ticket');
     await page.getByRole('button',{name:'關閉',exact:true}).click();await page.goto(`/trip/${f.trip}`);
     await expect(page.getByTestId('travel-today')).toContainText(ticket);await expect(page.getByTestId('travel-today')).not.toContainText('LOCAL-12A');await shot(page,'korea-k02-today');

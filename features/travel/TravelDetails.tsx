@@ -100,7 +100,8 @@ export function TravelDetails({ kind, id, title, tripId, onClose }: {
 function PrivateView({ detail }: {
   detail: PrivateDetails;
 }) {
-  const url = safeTravelUrl(detail.ticket_url);
+  const url = safeTravelUrl(detail.ticket_url) || safeTravelUrl(detail.file_path);
+  const [revealed, setRevealed] = useState(false);
   const { toast } = useToast();
   const copy = async (value: string) => {
     try {
@@ -111,8 +112,12 @@ function PrivateView({ detail }: {
       toast('無法複製，請選取文字複製', 'error');
     }
   };
-  return <dl className="travel-private-fields">
-    {([['訂位代碼', detail.booking_code], ['電子機票號', detail.e_ticket_no], ['座位', detail.seat], ['行李', detail.baggage], ['平台', detail.platform]]).map(([label, value]) => value ? <div key={label}>
+  return <div className="travel-private-view">
+    {url && <a className="ui-btn travel-document" href={url} target="_blank" rel="noreferrer">開啟文件</a>}
+    {(detail.booking_code || detail.e_ticket_no) && <Button variant="secondary" aria-expanded={revealed} onClick={() => setRevealed(!revealed)}>{revealed ? '隱藏票碼' : '顯示票碼'}</Button>}
+    {!url && !detail.booking_code && !detail.e_ticket_no && <p className="ui-muted">尚無可開啟的文件或票碼。</p>}
+    <dl className="travel-private-fields">
+    {([['訂位代碼', detail.booking_code], ['電子機票號', detail.e_ticket_no], ['座位', detail.seat], ['行李', detail.baggage], ['平台', detail.platform]]).map(([label, value]) => value && (revealed || (label !== '訂位代碼' && label !== '電子機票號')) ? <div key={label}>
       <dt className="text-sm">
         {label}
       </dt>
@@ -137,16 +142,5 @@ function PrivateView({ detail }: {
         {detail.currency}
       </dd>
     </div>}
-    {url && <div>
-      <dt>票券網址</dt>
-      <dd>
-        <a
-          className="underline"
-          href={url}
-          target="_blank"
-          rel="noreferrer"
-        >開啟票券</a>
-      </dd>
-    </div>}
-  </dl>;
+  </dl></div>;
 }

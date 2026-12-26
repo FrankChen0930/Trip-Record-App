@@ -254,13 +254,13 @@ function EnabledWallet() {
                 <div className="ui-perforation" />
                 <div className="travel-ticket-bottom">
                   <BookingStatus {...w} />
-                  <p className="travel-private-note"><LockKeyhole aria-hidden="true" size={15} />私人票碼開啟後才顯示</p>
+                  <p className="travel-private-note"><LockKeyhole aria-hidden="true" size={15} />私人資料於詳情內查看</p>
                   <Button
                     className="travel-open"
-                    aria-label={`${w.title} 開啟票券`}
+                    aria-label={`${w.title} 查看詳情`}
                     icon={<Ticket aria-hidden="true" />}
                     onClick={() => setPrivateItem({ kind: 'wallet_item', id: w.id, title: w.title })}
-                  >開啟票券</Button>
+                  >查看詳情</Button>
                   {actions('wallet', w, w.title)}
                 </div>
               </article>;
