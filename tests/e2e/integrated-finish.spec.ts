@@ -1,3 +1,4 @@
+import { phase4aDayTests } from './phase4a-days';
 import { test, expect, id, png } from './mock';
 import type { Locator, Page } from '@playwright/test';
 import { expectUnbrokenTransportTimes } from '../helpers/today-card';
@@ -174,3 +175,5 @@ test('production tap counts under the original defaults and the two non-default 
   writeFileSync(`${directory}/steps.json`, JSON.stringify(steps, null, 2));
   expect(mock.blocked).toEqual([]);
 });
+
+phase4aDayTests();

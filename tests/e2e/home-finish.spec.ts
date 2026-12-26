@@ -1,3 +1,4 @@
+import { phase4aDayTests } from './phase4a-days';
 import { test, expect, id } from './mock';
 import type { Locator, Page } from '@playwright/test';
 import { expectUnbrokenTransportTimes } from '../helpers/today-card';
@@ -207,3 +208,5 @@ test('Next indicator belongs to development only', async ({ page }, info) => {
   else await expect(indicator).toHaveCount(0);
   await page.screenshot({ path: `test-results/finish/indicator-${process.env.TRIP_HOME_MODE ?? 'dev'}-${info.project.name}-390.png`, fullPage: true });
 });
+
+phase4aDayTests();

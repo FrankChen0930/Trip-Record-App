@@ -16,3 +16,37 @@ test('B06 real stack: destinations and Day 0 survive reload and fresh GoTrue log
  await page.getByRole('button',{name:'設定',exact:true}).click();
  await expect(page.getByLabel('從 Day 0 開始計算',{exact:true})).toBeChecked();
 });
+
+// Separate synthetic fixture only. Coordinator runs with LOCAL_SUITE=feature-b06.
+test('Phase 4A real stack: Taipei midnight selects today, shared formal plan agrees and manual day survives refetch', async ({ page }) => {
+ const f = await makeFixture(), s = localStatus(), t = literal(f.trip);
+ sql(s.DB_URL, `update trips set name='合成日期核對', start_date='2026-12-26', end_date='2026-12-30', start_timezone='Asia/Taipei', end_timezone='Asia/Taipei', manual_lifecycle='ongoing' where id=${t};
+ insert into trip_itinerary(trip_id,day,start_time,end_time,location,transport_type,item_type) values
+ (${t},1,'09:00','10:00','合成第一天散步','步行','activity'),
+ (${t},2,'12:00','13:00','合成廣藏市場','步行','activity');`);
+ await preventExternalTraffic(page);
+ await signIn(page, f.owner);
+ await page.clock.install({ time: new Date('2026-12-26T15:30:00Z') });
+ const chip = (day: number) => page.getByRole('group', { name: '選擇行程日期' }).getByRole('button', { name: new RegExp(`^Day ${day} `) });
+ await page.goto(`/trip/${f.trip}`);
+ await expect(chip(1)).toHaveAttribute('aria-pressed', 'true');
+ await page.clock.setFixedTime(new Date('2026-12-26T16:00:00Z'));
+ await page.reload();
+ await expect(chip(2)).toHaveAttribute('aria-pressed', 'true');
+ await expect(page.getByRole('article', { name: /合成廣藏市場/ })).toBeVisible();
+ await expect(page.getByTestId('travel-today')).toContainText('12:00 合成廣藏市場');
+ await chip(1).click();
+ sql(s.DB_URL, `update trip_itinerary set location='合成重抓後第一天' where trip_id=${t} and day=1;`);
+ const response = page.waitForResponse(r => r.url().endsWith('/rpc/app_formal_itinerary') && r.ok());
+ await page.clock.runFor(21_000);
+ await response;
+ await expect(page.getByRole('article', { name: /合成重抓後第一天/ })).toBeVisible();
+ await expect(chip(1)).toHaveAttribute('aria-pressed', 'true');
+ await expect(page.getByTestId('travel-today')).toContainText('12:00 合成廣藏市場');
+ await page.goto('/');
+ const today = page.getByTestId('travel-today').filter({ hasText: '合成日期核對' });
+ await expect(today).toContainText('下一站 12:00 合成廣藏市場');
+ await today.getByRole('link', { name: '看今天', exact: true }).click();
+ await expect(chip(2)).toHaveAttribute('aria-pressed', 'true');
+ await shot(page, 'phase4a-today');
+});

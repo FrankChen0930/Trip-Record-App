@@ -53,7 +53,7 @@ test('all local browser suites list offline without starting an app or loading s
     const r=spawnSync(process.execPath,[join(root,'node_modules/@playwright/test/cli.js'),'test','--config',join(root,'playwright.local.config.ts'),'--list'],{
       cwd:root,encoding:'utf8',timeout:20000,env:{PATH:process.env.PATH,LOCAL_LAYER:layer,LOCAL_SUITE:suite,LOCAL_APP_URL:'http://127.0.0.1:3000',LOCAL_SHOTS:'/tmp/local-shots-offline'},
     });
-    assert.equal(r.status,0,r.stderr);assert.match(r.stdout,new RegExp(`${suite==='features'?'feature-c08':suite}\\.spec\\.ts`));assert.match(r.stdout,suite==='features'?/Total: 5 tests in 5 files/:/Total: 1 test in 1 file/);
+    assert.equal(r.status,0,r.stderr);assert.match(r.stdout,new RegExp(`${suite==='features'?'feature-c08':suite}\\.spec\\.ts`));assert.match(r.stdout,suite==='features'?/Total: 6 tests in 5 files/:suite==='feature-b06'?/Total: 2 tests in 1 file/:/Total: 1 test in 1 file/);
   }
 });
 
