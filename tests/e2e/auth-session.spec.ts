@@ -14,7 +14,7 @@ test.describe('MOCK BACKEND — Google-only session boundaries', () => {
       localStorage.setItem('trip_synthetic_dayZero', 'true');
       localStorage.setItem('trip_synthetic_photoDay', '2');
     });
-    await page.getByRole('button', { name: '☰', exact: true }).click();
+    await page.getByRole('button', { name: '開啟選單', exact: true }).click();
     await page.getByRole('button', { name: '登出', exact: true }).click();
     await expect(page.getByRole('button', { name: '使用 Google 帳號登入', exact: true })).toBeVisible();
     await expect(page.locator('img[src*="mock-media"]')).toHaveCount(0);
@@ -112,7 +112,7 @@ test.describe('MOCK BACKEND — Google-only session boundaries', () => {
     const claims = mock.requests.filter(req => req.url.includes('app_claim_member_by_verified_email')).length;
     const batches = mock.writes.filter(write => write.table === 'media-urls').length;
     await mock.changeSession(21, 'TOKEN_REFRESHED');
-    await page.getByRole('button', { name: '☰', exact: true }).click();
+    await page.getByRole('button', { name: '開啟選單', exact: true }).click();
     // The live SDK subscriber must observe the refreshed session.
     await expect(page.getByText('refreshed@example.test', { exact: true })).toBeVisible();
     await expect(image).toHaveAttribute('data-session-continuity', 'retained');

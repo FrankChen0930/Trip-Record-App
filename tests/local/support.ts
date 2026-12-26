@@ -28,8 +28,8 @@ export async function installPasswordSession(page:Page,session:Session) {
 }
 export async function signIn(page:Page,actor:Actor) {actor.session=await actor.freshSession();await installPasswordSession(page,actor.session);}
 export async function logout(page:Page) {
-  if(!await page.getByRole('button',{name:'☰',exact:true}).count()) await page.goto('/members');
-  await page.getByRole('button',{name:'☰',exact:true}).click();
+  if(!await page.getByRole('button',{name:'開啟選單',exact:true}).count()) await page.goto('/members');
+  await page.getByRole('button',{name:'開啟選單',exact:true}).click();
   await page.getByRole('button',{name:'登出',exact:true}).click();
   await expect(page.getByRole('button',{name:'使用 Google 帳號登入',exact:true})).toBeVisible();
   expect(await page.evaluate(key=>localStorage.getItem(key),storageKey(localStatus().API_URL))).toBeNull();

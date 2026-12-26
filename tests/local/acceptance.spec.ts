@@ -57,7 +57,7 @@ test('notes: leaving immediately keeps the edit; shared notes are co-edited, per
 test('three themes persist on phone width; tabs do not cover content; manifest is installable',async({page})=>{
   const f=await start(page);await page.setViewportSize({width:390,height:844});
   for(const [id,label] of [['postcard','明信片牆'],['aurora','夜行極光'],['sky','晴空公路']] as const) {
-    await page.goto(`/trip/${f.trip}/expense`);await page.getByRole('button',{name:'☰',exact:true}).or(page.locator('button:has(svg.lucide-menu)')).first().click();
+    await page.goto(`/trip/${f.trip}/expense`);await page.getByRole('button',{name:'開啟選單',exact:true}).or(page.locator('button:has(svg.lucide-menu)')).first().click();
     await page.getByRole('group',{name:'主題',exact:true}).last().getByRole('button',{name:label}).click();
     await page.reload();await expect(page.locator('html')).toHaveAttribute('data-app-theme',id);await page.waitForLoadState('networkidle');await shot(page,`accept-theme-${id}`);
     const overflow=await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth);expect(overflow,`${id} horizontal overflow`).toBeLessThanOrEqual(0);

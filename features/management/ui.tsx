@@ -8,15 +8,14 @@ import { Button } from '@/components/ui';
 export function ManagementShell({ title, children, backHref }: { title: string; children: ReactNode; backHref?: string }) {
   return (
     <div className="mgmt min-h-screen">
-      {!backHref && <header className="mgmt-header">
-        <Link href="/members">成員名冊</Link>
-        <Link href="/manage">管理中心</Link>
-      </header>}
       <main className="mgmt-main page-content-mobile">
         <PageHead
           scene="coast"
           title={title}
-          actions={backHref ? <Link className="ui-glass" href={backHref}>← 返回旅程</Link> : undefined}>
+          actions={backHref ? <Link className="ui-glass" href={backHref}>← 返回旅程</Link> : <nav className="ui-actions" aria-label="管理導覽">
+            <Link className="ui-glass" href="/members">成員名冊</Link>
+            <Link className="ui-glass" href="/manage">管理中心</Link>
+          </nav>}>
           旅伴、邀請與旅行的大小事。
         </PageHead>
         {children}
