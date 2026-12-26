@@ -1,4 +1,9 @@
 'use client';
+import { candidatePrompt, repairPrompt } from '@/lib/import/ai-format';
+import { aiSample } from '@/lib/import/ai-sample';
+import { candidateCategories } from '@/features/plan/pretrip';
+import { currencyExponents } from '@/lib/domain/money';
+import type { CandidateDraft } from '@/lib/import/ai-candidates';
 import { protectionLabel } from './sourceClaims';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import Link from 'next/link';
@@ -50,6 +55,21 @@ function displayValue(value: unknown): string {
   if (typeof value === 'object' && 'value' in value) return displayValue(value.value);
   return typeof value === 'string' ? value : JSON.stringify(value);
 }
+function friendlyError(error: string) {
+  if (/Idempotency content conflict/.test(error)) return '同一批次已有不同內容，請建立新版本並重新預覽。';
+  if (/Select dependency/.test(error)) return '請勾選需要的相依項目，不會自動補選。';
+  if (/Preview invalidated|VERSION_CONFLICT/.test(error)) return '資料已變更，請返回並重新預覽後再確認。';
+  if (/Permission denied|FORBIDDEN/.test(error)) return '目前沒有操作權限，請確認登入與旅程權限。';
+  if (/^[A-Z_]+$/.test(error)) return '操作未完成，請確認登入與資料後重新預覽。';
+  return error;
+}
+function costLabel(value: unknown) {
+  if (!value || typeof value !== 'object' || !('currency' in value) || !('amount_minor' in value)) return '費用待查';
+  const currency = String(value.currency), exponent = currencyExponents[currency as keyof typeof currencyExponents] ?? 0;
+  const digits = String(value.amount_minor).padStart(exponent + 1, '0');
+  const whole = exponent ? digits.slice(0, -exponent) : digits;
+  return `預估 ${currency} ${whole.replace(/\B(?=(\d{3})+(?!\d))/g, ',')}${exponent ? `.${digits.slice(-exponent)}` : ''}`;
+}
 function ImportItemDetails({ row }: { row: PreviewItem }) {
   const [active, setActive] = useState<'differences' | 'sources' | 'technical' | null>(null);
   const id = useId();
@@ -94,7 +114,8 @@ function ImportItemDetails({ row }: { row: PreviewItem }) {
             <div className="import-source" key={index}>
               <strong>{source.title ?? source.platform}</strong>
               <p>{source.url}</p>
-              <small>最後查證：{source.last_verified_on ?? '未知'}；取得：{source.obtained_on}；檢查：{source.checked_on ?? '未知'}（非公告日）</small>
+              <p>{source.description}</p>
+              <small>查證狀態：{source.status === 'verified' ? '已查證' : '待查'}；最後查證：{source.last_verified_on ?? '未知'}；貼入／取得：{source.obtained_on}；檢查：{source.checked_on ?? '未知'}（非公告日）</small>
             </div>
           ))}
         </div>
@@ -108,6 +129,32 @@ function ImportItemDetails({ row }: { row: PreviewItem }) {
 }
 
 export default function ImportPage({ tripId, local = false }: { tripId: string; local?: boolean }) {
+  const [identity, setIdentity] = useState('loading');
+  useEffect(() => {
+    let active = true;
+    void supabase.auth.getSession().then(({ data }) => { if (active) setIdentity(data.session?.user.id ?? 'signed-out'); });
+    const { data } = supabase.auth.onAuthStateChange((_event, session) => setIdentity(session?.user.id ?? 'signed-out'));
+    return () => { active = false; data.subscription.unsubscribe(); };
+  }, []);
+  if (identity === 'loading') return <main className="ui-page"><Notice role="status">正在確認登入狀態…</Notice></main>;
+  return <ImportWorkspace key={`${tripId}:${identity}`} tripId={tripId} local={local} />;
+}
+function ImportWorkspace({ tripId, local }: { tripId: string; local: boolean }) {
+  const [entry, setEntry] = useState<'advanced' | 'conversation'>('advanced');
+  const [reply, setReply] = useState('');
+  const draft = useRef<CandidateDraft | undefined>(undefined);
+  const running = useRef(false);
+  const promptRef = useRef<HTMLTextAreaElement>(null);
+  const [copyFallback, setCopyFallback] = useState('');
+  async function copy(value: string) {
+    try { await navigator.clipboard.writeText(value); setMessage('已複製，請貼到 AI 對話；完成後把回覆貼回這裡'); }
+    catch { setCopyFallback(value); setMessage('無法複製，請在下方文字框手動選取並複製'); }
+  }
+  function editReply(value: string) {
+    setReply(value); draft.current = undefined;
+    setPreview(undefined); setReceipt(undefined); setDialog(false);
+    setMessage('草稿已更新，需重新預覽；確認後才寫入');
+  }
   const [filter, setFilter] = useState<Classification | 'all'>('all');
   const [fileName, setFileName] = useState('');
   const previewHeading = useRef<HTMLHeadingElement>(null);
@@ -145,6 +192,8 @@ export default function ImportPage({ tripId, local = false }: { tripId: string; 
   }, [preview, receipt]);
 
   async function run(fn: () => Promise<void>) {
+    if (running.current) return;
+    running.current = true;
     setBusy(true);
     setError('');
     try {
@@ -152,6 +201,7 @@ export default function ImportPage({ tripId, local = false }: { tripId: string; 
     } catch (e) {
       setError(e instanceof Error ? e.message : '操作失敗');
     } finally {
+      running.current = false;
       setBusy(false);
     }
   }
@@ -162,6 +212,7 @@ export default function ImportPage({ tripId, local = false }: { tripId: string; 
       if (!file.name.endsWith('.json') || file.name.startsWith('.env') || file.size > 1048576) {
         throw new Error('請選擇 1 MB 內的 .json 檔案');
       }
+      setEntry('advanced');
       setText(await file.text());
       setFileName(file.name);
       setPreview(undefined);
@@ -179,7 +230,7 @@ export default function ImportPage({ tripId, local = false }: { tripId: string; 
         把旅行靈感，整理成下一趟出發。
       </PageHead>
       <ol className="import-steps" aria-label="匯入進度">
-        {['選檔案', '預覽', '確認', '收據'].map((label, index) => (
+        {['準備資料', '預覽', '確認', '收據'].map((label, index) => (
           <li
             key={label}
             aria-current={step === index ? 'step' : undefined}
@@ -202,6 +253,39 @@ export default function ImportPage({ tripId, local = false }: { tripId: string; 
           }}>重新選擇</Button>
         </div>
       ) : <Card className="import-input">
+        <div className="import-actions" aria-label="選擇匯入方式">
+          <Button variant="secondary" aria-pressed={entry === 'conversation'} onClick={() => setEntry('conversation')}>從 AI 對話加入</Button>
+          <Button variant="ghost" aria-pressed={entry === 'advanced'} onClick={() => setEntry('advanced')}>選檔與進階 JSON</Button>
+        </div>
+        {entry === 'conversation' && <section className="import-conversation">
+          <h2>從 AI 對話加入</h2>
+          <p>先複製提示詞到你的 AI 對話，再把回覆貼回來。App 不會主動傳送資料，確認前不新增候選或行程。</p>
+          <label className="ui-field" htmlFor="candidate-prompt">提示詞全文</label>
+          <textarea ref={promptRef} id="candidate-prompt" className="ui-input" readOnly value={candidatePrompt()} rows={12} />
+          <div className="import-actions">
+            <Button variant="secondary" icon={<Copy aria-hidden="true" />} onClick={() => void copy(candidatePrompt())}>複製提示詞</Button>
+            <Button variant="ghost" onClick={() => { promptRef.current?.focus(); promptRef.current?.select(); }}>選取全文</Button>
+            <Button variant="secondary" onClick={() => editReply(JSON.stringify(aiSample, null, 2))}>載入合成範例</Button>
+          </div>
+          <p className="ui-muted">範例是 10 筆合成首爾候選，與真實店家無關。來源一律待查，費用只供估算。</p>
+          <label className="ui-field" htmlFor="candidate-reply">貼上 AI 回覆</label>
+          <textarea id="candidate-reply" className="ui-input" rows={12} value={reply} onChange={event => editReply(event.target.value)} />
+          <div className="import-actions">
+            <Button disabled={busy || !reply.trim()} busy={busy} onClick={() => void run(async () => {
+              if (new TextEncoder().encode(reply).length > 1048576) throw new Error('回覆超過 1 MB，請縮短內容');
+              draft.current ??= { requestId: `ai-${crypto.randomUUID()}`, pastedOn: new Date().toISOString().slice(0, 10) };
+              const response = await previewMock(tripId, reply, false, await token(), draft.current);
+              if (!response.ok) throw new Error(response.error);
+              setPreview(response.data.preview); setHistory(response.data.history);
+              setText(JSON.stringify(response.data.preview.request));
+              setSelected(response.data.preview.confirmableRefs); setFilter('all'); setReceipt(undefined); setMessage('');
+            })}>預覽候選</Button>
+            <Button variant="ghost" onClick={() => void copy(repairPrompt)}>複製修正提示</Button>
+            <Button variant="ghost" disabled={busy} onClick={() => { draft.current = undefined; setPreview(undefined); setReceipt(undefined); setMessage('已建立新批次；同一內容確認後也可能再次新增，請先查匯入歷史'); }}>建立新批次</Button>
+          </div>
+          <p className="ui-muted">同一草稿重試沿用批次。修改回覆會建立新版本並要求重新預覽。重新整理後不會自動重送，請先查下方匯入歷史。</p>
+        </section>}
+        <div hidden={entry !== 'advanced'}>
         <div
           onDragOver={event => event.preventDefault()}
           onDrop={event => {
@@ -276,13 +360,19 @@ export default function ImportPage({ tripId, local = false }: { tripId: string; 
             setSelected(result.preview.confirmableRefs);
             setMessage('');
           })}>驗證並預覽</Button>
+        </div>
       </Card>}
       {error && <Notice tone="danger" role="alert">
-        <p>操作未完成，請檢查內容後重試。</p>
+        <p>操作未完成，請檢查內容後重試。輸入已保留。</p>
+        <p>{friendlyError(error)}</p>
         <Disclosure summary="技術資料">
           <pre>{error}</pre>
         </Disclosure>
       </Notice>}
+      {copyFallback && <div>
+        <label className="ui-field" htmlFor="copy-fallback">手動複製文字</label>
+        <textarea id="copy-fallback" className="ui-input" rows={8} value={copyFallback} readOnly onFocus={event => event.target.select()} />
+      </div>}
       {message && <Notice tone="success" role="status">{message}</Notice>}
       {preview && !receipt && (
         <section className="import-preview">
@@ -330,6 +420,9 @@ export default function ImportPage({ tripId, local = false }: { tripId: string; 
                     <PlaceArt place={placeFor(String(i.item.payload.category ?? ''), itemTitle(i.item))} />
                     <div>
                       <div className="import-item-badges">
+                        {i.item.sources.some(s => s.status !== 'verified') && <Badge tone="warning">待查</Badge>}
+                        {i.item.sources.filter(s => s.description?.includes('來源日期：')).length > 1 && <Badge tone="warning">來源說法待核對</Badge>}
+                        {i.item.kind === 'candidate' && <Badge>{candidateCategories[String(i.item.payload.category === 'lodging' ? 'accommodation' : i.item.payload.category === 'emergency_medical' ? 'medical' : i.item.payload.category) as keyof typeof candidateCategories] ?? '分類未提供'}</Badge>}
                         <Badge tone="neutral">{c === 'FILL_BLANKS' ? '補齊・' : ''}{kindLabels[i.item.kind] ?? '匯入項目'}</Badge>
                         {(c === 'REQUIRES_CONFIRMATION' || i.reasons.includes('preview_confirmation_required')) && <Badge tone="warning">待確認</Badge>}
                       </div>
@@ -345,6 +438,9 @@ export default function ImportPage({ tripId, local = false }: { tripId: string; 
                     <p>{[...new Set(i.reasons.filter(reason => reason !== 'preview_confirmation_required').map(reasonLabel))].join('、')}</p>
                   )}
                   {i.warnings.length > 0 && <Notice tone="warning">來源有待查證或推估內容，請先核對。檢查日不是公告日。</Notice>}
+                  {i.item.kind === 'candidate' && <p>{String(i.item.payload.name_local ?? '')} · {String(i.item.payload.city ?? '')} · {String(i.item.payload.description ?? '')}</p>}
+                  {i.item.kind === 'candidate' && <p>{costLabel(i.item.payload.estimated_cost)}</p>}
+                  {i.item.sources.length > 1 && <p>{i.item.sources.map(s => `${s.title}：${s.description ?? '待查'}`).join('；')}</p>}
                   <ImportItemDetails row={i} />
                 </Card>
               ))}
@@ -402,10 +498,13 @@ export default function ImportPage({ tripId, local = false }: { tripId: string; 
             <Badge tone="success">已匯入</Badge>
             <span className="sr-only">{id}</span>
           </div>)}</div>
-          <Link href={`/trip/${tripId}`} className="ui-btn ui-btn-secondary">查看旅程</Link>
+          <p>重複略過 {receipt.counts.DUPLICATE} 筆：相同候選不重複新增。衝突待處理 {receipt.counts.CONFLICT} 筆：保留原內容，請先核對。</p>
+          {receipt.pending.map(i => <p key={i.item.client_ref}>{itemTitle(i.item)}：{i.reasons.length ? i.reasons.map(reasonLabel).join('、') : '本次未選取，尚未寫入'}</p>)}
+          <Link href={`/trip/${tripId}/plan`} className="ui-btn ui-btn-secondary">看這批候選</Link>
+          <Link href={`/trip/${tripId}`} className="ui-btn ui-btn-ghost">查看旅程</Link>
           <Disclosure summary="來源">{receipt.sources?.map(row => <div key={row.client_ref}>
             <p>{row.client_ref}</p>
-            {row.sources.map((source, index) => <p key={index}>{source.visibility === 'personal' ? '私人來源' : '來源'}：{source.title ?? source.platform} · {source.url ?? '無網址'} · {fieldLabels[source.field] ?? '其他欄位'}</p>)}</div>)}</Disclosure>
+            {row.sources.map((source, index) => <p key={index}>{source.visibility === 'personal' ? '私人來源' : '來源'}：{source.title ?? source.platform} · {source.url ?? '無網址'} · {fieldLabels[source.field] ?? '其他欄位'} · {source.description ?? ''} · 貼入／取得：{source.obtained_on} · {source.status === 'verified' ? '已查證' : '待查'}</p>)}</div>)}</Disclosure>
           <Disclosure summary="待處理與警告">{receipt.pending.map(i => <p key={i.item.client_ref}>{itemTitle(i.item)}：{labels[i.classification]} · {i.reasons.map(reasonLabel).join('、')}</p>)}{receipt.warnings.length > 0 && <p>部分來源仍需查證，檢查日期不代表公告日期。</p>}</Disclosure>
           <Disclosure summary="技術資料">
             <p>{receipt.batchId}</p>

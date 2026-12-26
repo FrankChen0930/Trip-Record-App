@@ -68,3 +68,6 @@
 .import-history-empty { padding: 12px 0; }
 .import-page .ui-page-head > .ui-glass { flex: none; white-space: nowrap; }
 @media (min-width: 769px) { .import-selection { bottom: 12px; } }
+.import-input > div:not([hidden]), .import-conversation { display: grid; gap: 12px; min-width: 0; }
+.import-input > .import-actions { display: flex; }
+.import-conversation textarea, #copy-fallback { width: 100%; min-width: 0; }

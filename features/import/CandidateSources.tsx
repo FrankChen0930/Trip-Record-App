@@ -49,6 +49,7 @@ export default function CandidateSources({ tripId, candidateId }: {
                 <strong>{s.visibility === 'personal' ? '我的私人來源' : '來源'}：{s.title ?? '匯入資料'}</strong>
               </p>
               <p className="ui-muted">{domain(s.url)} · {s.obtained_on}</p>
+              <p>{s.description}</p>
               <p>宣稱值：{claim.recorded ? claimValue(claim.claimedValue) : '未記錄'}</p>
               <div className="flex flex-wrap gap-1">
                 {claimBadges(s, now).map(b => <span className="plan-category" key={b}>【{sourceBadgeLabels[b]}】</span>)}
