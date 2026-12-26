@@ -188,6 +188,17 @@ test('filling a price adopts its currency; undo restores it; snapshots report th
  });
  await db.exec(`delete from trip_bucket_list where id in ('${id(96)}','${id(97)}')`);
 });
+test('bundled preview reuses complete actor history and returns the unchanged real snapshot without writes',async()=>{
+ await as(1,async()=>{
+ const before=await rpc('app_import_read',[trip]),history=await rpc('app_import_history',[trip]);
+ const s=service(),r=request('bundled-preview',[item('bundled')]);
+ const result=await s.previewWithHistory(actor,JSON.stringify(r));
+ assert.deepEqual(result.history,history);
+ assert.deepEqual(result.preview.snapshot,before);
+ assert.deepEqual(await rpc('app_import_read',[trip]),before);
+ assert.deepEqual(await rpc('app_import_history',[trip]),history);
+ });
+});
 test('kill switch/global disable/maintenance/legacy/archived/inactive deny even replay/history/undo',async()=>{
  let a,r;await as(1,async()=>{a=await prepare('gate-replay',[item('gate')]);r=await apply(a);});
  const probes=()=>as(1,async()=>{for(const [name,args] of [['app_import_read',[trip]],['app_import_access',[trip]],['app_import_history',[trip]],['app_import_apply',[trip,JSON.stringify(a)]],['app_import_undo',[trip,r.batchId]],['app_import_preview',[trip,a.preview.hash]],['app_import_prepare',[trip,JSON.stringify(a.preview)]]])await assert.rejects(rpc(name,args),/IMPORT_FORBIDDEN/);});

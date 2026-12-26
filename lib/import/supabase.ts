@@ -31,8 +31,9 @@ export class SupabaseImportRepository implements ImportRepository {
   read(_actor: VerifiedActor, request: ImportRequest): Promise<Snapshot> {
     return importRpc(this.client, 'app_import_read', { p_trip: trip(request.target) });
   }
-  async find(actor: VerifiedActor, request: ImportRequest) {
-    return (await this.history(actor, request.target)).find(r => r.requestId === request.request_id);
+  async find(actor: VerifiedActor, request: ImportRequest, history?: Receipt[]) {
+    // This RPC returns the complete actor/trip history, unlike the bounded MOCK adapter.
+    return (history ?? await this.history(actor, request.target)).find(r => r.requestId === request.request_id);
   }
   apply(input: ApplyInput): Promise<Receipt> {
     return importRpc(this.client, 'app_import_apply', { p_trip: trip(input.preview.request.target), p_input: input });

@@ -19,7 +19,8 @@ export interface Receipt { batchId: string; actorId: string; target: ImportReque
 export interface ApplyInput { preview: Preview; receipt: Receipt; operations: WriteOperation[] }
 export interface ImportRepository {
   read(actor: VerifiedActor, request: ImportRequest): Promise<Snapshot>;
-  find(actor: VerifiedActor, request: ImportRequest): Promise<Receipt | undefined>;
+  /** A complete same-request history may be reused; bounded adapters must still look up the receipt. */
+  find(actor: VerifiedActor, request: ImportRequest, history?: Receipt[]): Promise<Receipt | undefined>;
   /** CAS version, unique actor/target/request, row changes AND receipt in ONE transaction. */
   apply(input: ApplyInput): Promise<Receipt>;
   history(actor: VerifiedActor, target: ImportRequest['target']): Promise<Receipt[]>;
@@ -55,7 +56,7 @@ export class ImportService {
   async previewWithHistory(actor: VerifiedActor, text: string, atomic = false): Promise<{ preview: Preview; history: Receipt[] }> {
     const request = this.parse(text), permission = await this.permission(actor, request);
     const history = await this.repository.history(actor, request.target);
-    const prior = history.find(receipt => receipt.requestId === request.request_id);
+    const prior = await this.repository.find(actor, request, history);
     if (prior && prior.digest !== contentDigest(request)) throw new Error('Idempotency content conflict');
     const snapshot = await this.repository.read(actor, request);
     return { preview: this.buildPreview(actor, request, permission, snapshot, prior, atomic), history };

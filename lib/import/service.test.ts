@@ -198,3 +198,20 @@ test('concurrent successful commit between initial receipt lookup and fresh snap
  const receipt=await s.apply(actor,p,['note'],p.hash);
  assert.deepEqual(receipt,committed);assert.equal(repo.rows.size,1);
 });
+
+test('preview with bounded history still checks older request content using exact receipt lookup', async () => {
+ const repo = new InMemoryImportRepository({ history: 1 });
+ const auth = new MockImportAuthorizer(actor.id, target, { listIds: [], planIds: [], memberIds: [] });
+ let sequence = 0;
+ const service = new ImportService(repo, auth, { now: () => '2026-12-26T00:00:00Z' }, { next: () => `batch-${++sequence}` });
+ const first = request([item('first')], { request_id: 'older-request' });
+ const preview = await service.preview(actor, JSON.stringify(first));
+ await service.apply(actor, preview, ['first'], preview.hash);
+ const second = await service.preview(actor, JSON.stringify(request([item('second')], { request_id: 'newer-request' })));
+ await service.apply(actor, second, ['second'], second.hash);
+ const repeated = await service.previewWithHistory(actor, JSON.stringify(first));
+ assert.equal(repeated.history.length, 1);
+ assert.equal(repeated.history[0].requestId, 'newer-request');
+ assert.equal(repeated.preview.items[0].classification, 'DUPLICATE');
+ await assert.rejects(service.previewWithHistory(actor, JSON.stringify({ ...first, items: [item('changed')] })), /content conflict/);
+});
