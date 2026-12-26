@@ -1,3 +1,4 @@
+import { expenseEntry, openExpense } from '../helpers/expense-entry';
 import { mkdirSync } from 'node:fs';
 import { test, expect, id } from './mock';
 import type { Page } from '@playwright/test';
@@ -222,10 +223,10 @@ for (const kind of ['cross_group', 'one_off']) test(`Batch 1: ${kind} companion 
   await expect(page.getByRole('heading', { name: String(trip.name), exact: true })).toBeVisible();
   await expect(page.getByText('無法存取旅程', { exact: true })).toHaveCount(0);
   await page.goto(`/trip/${id(40)}/expense`);
-  await page.locator('button.fab-button').click();
+  await openExpense(page);
   await expect(page.locator('.modal-content').getByRole('button', { name: '合成歷史旅伴', exact: true })).toBeVisible();
   await page.reload();
-  await expect(page.locator('button.fab-button')).toBeVisible();
+  await expect(expenseEntry(page)).toBeVisible();
   await expect(page.getByText('無法存取旅程', { exact: true })).toHaveCount(0);
   expect(mock.blocked).toEqual([]);
 });

@@ -1,3 +1,4 @@
+import { openExpense } from './expense-entry';
 import {expect,type Page} from '@playwright/test';
 export async function destinationsFlow(page:Page,trip:string,relogin:()=>Promise<void>){
  await page.goto(`/trip/${trip}/plan`);
@@ -31,8 +32,9 @@ export async function destinationsFlow(page:Page,trip:string,relogin:()=>Promise
  await expect(page.getByLabel('從 Day 0 開始計算',{exact:true})).toBeChecked();
  await expect(page.getByRole('region',{name:'時間未定行程',exact:true})).toContainText('時間未定');
  await page.goto(`/trip/${trip}/expense`);
+ await page.locator('.expense-destination > summary').click();
  await page.getByLabel('目前目的地',{exact:true}).selectOption('1');
- await page.getByRole('button',{name:'新增支出',exact:true}).click();
+ await openExpense(page);
  await expect(page.getByLabel('支出幣別',{exact:true})).toHaveValue('JPY');
  // A fresh authenticated session has no device Day 0 preference.
  await page.goto(`/trip/${trip}/plan`);

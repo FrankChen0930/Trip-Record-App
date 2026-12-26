@@ -36,11 +36,14 @@ export default function BottomTabs() {
     return pathname === tab.matchPath || pathname?.startsWith(tab.matchPath + '/');
   };
 
+  // 旅程子頁同時符合「行程」與自己的分頁，只標示最精確的一個。
+  const current = tabs.filter(isActive).sort((a, b) => b.matchPath.length - a.matchPath.length)[0];
+
   return (
     <nav className="btm-tabs" aria-label="主要功能">
       <div className="btm-tabs-inner">
         {tabs.map((tab) => {
-          const active = isActive(tab);
+          const active = tab === current;
           return (
             <TransitionLink
               key={tab.href}

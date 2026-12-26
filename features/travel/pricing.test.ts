@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { bookingPrice, decimalPrice } from './pricing.ts';
+import { bookingPrice, decimalPrice, displayPrice } from './pricing.ts';
 test('original currency precision, zero and unknown amounts remain distinct',()=>{
  assert.deepEqual(bookingPrice('100000','KRW'),{price_minor:100000,currency:'KRW'});
  assert.deepEqual(bookingPrice('12.50','TWD'),{price_minor:1250,currency:'TWD'});
@@ -13,4 +13,13 @@ test('original currency precision, zero and unknown amounts remain distinct',()=
  assert.throws(()=>bookingPrice('1.2','KRW'));
  assert.throws(()=>bookingPrice('-1','TWD'));
  assert.throws(()=>bookingPrice('9007199254740992','KRW'));
+});
+
+
+test('display prices group thousands without changing editable decimals', () => {
+ assert.equal(displayPrice(100000,'KRW'),'100,000');
+ assert.equal(displayPrice(123456,'TWD'),'1,234.56');
+ assert.equal(displayPrice(-100000,'TWD'),'-1,000.00');
+ assert.equal(displayPrice(null,'TWD'),'');
+ assert.equal(decimalPrice(100000,'KRW'),'100000');
 });

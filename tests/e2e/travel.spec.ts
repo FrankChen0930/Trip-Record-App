@@ -1,3 +1,4 @@
+import { openExpense } from '../helpers/expense-entry';
 import { test, expect, id } from './mock';
 test.describe('travel flag on',()=>{
  test.use({clockTime:'2027-01-16T00:00:00Z'});
@@ -13,16 +14,25 @@ test.describe('travel flag on',()=>{
   await page.getByLabel('出發當地時間').fill('2027-01-16T10:00');await page.getByLabel('抵達當地時間').fill('2027-01-16T13:30');
   await page.getByRole('button',{name:'儲存航班',exact:true}).click();
   await expect(page.getByRole('heading',{name:/DEMO101/})).toBeVisible();
-  await expect(page.getByText('飛行 150 分鐘')).toBeVisible();
-  await expect(page.getByText('2027-01-16 10:00 Asia/Taipei',{exact:true})).toBeVisible();
-  await expect(page.getByText('→ 2027-01-16 13:30 Asia/Seoul',{exact:true})).toBeVisible();
+  await expect(page.getByText(/飛行 2 小時 30 分/)).toBeVisible();
+  const flightCard=page.locator('.travel-boarding').filter({hasText:'DEMO101'});
+  await expect(flightCard.locator('.travel-airports > div').first()).toContainText('10:00');
+  await expect(flightCard.locator('.travel-airports > div').first()).toContainText('台北');
+  await expect(flightCard.locator('.travel-airports > div').last()).toContainText('13:30');
+  await expect(flightCard.locator('.travel-airports > div').last()).toContainText('首爾');
+  await expect(flightCard.locator('.travel-airports')).toHaveAttribute('title',/2027-01-16T10:00.*Asia\/Taipei.*2027-01-16T13:30.*Asia\/Seoul/);
   await page.getByRole('button',{name:'新增住宿',exact:true}).click();
   await page.getByLabel('住宿名稱').fill('範例河畔旅店');await page.getByLabel('當地地址').fill('合成路 18 號');
   await page.getByLabel('地圖連結').fill('https://example.test/demo-map');
   await page.getByLabel('入住當地時間').fill('2027-01-16T15:00');await page.getByLabel('退房當地時間').fill('2027-01-18T11:00');
   await page.getByRole('button',{name:'儲存住宿',exact:true}).click();
   await expect(page.getByRole('heading',{name:'🏨 範例河畔旅店'})).toBeVisible();
-  await expect(page.getByText('2027-01-16 15:00 → 2027-01-18 11:00 Asia/Seoul',{exact:true})).toBeVisible();
+  const stayDates=page.locator('.travel-stay .travel-date-blocks');
+  await expect(stayDates).toHaveAttribute('title',/2027-01-16T15:00.*2027-01-18T11:00.*Asia\/Seoul/);
+  await expect(stayDates).toContainText('01/16');
+  await expect(stayDates).toContainText('01/18');
+  await expect(stayDates).toContainText('15:00 首爾');
+  await expect(stayDates).toContainText('11:00 首爾');
   await page.getByRole('button',{name:'新增交通',exact:true}).click();
   await page.getByLabel('交通方式').selectOption('walk');
   await page.getByRole('button',{name:'儲存交通',exact:true}).click();
@@ -33,7 +43,7 @@ test.describe('travel flag on',()=>{
   await page.getByLabel('連結既有預訂').selectOption({label:'航班 · DEMO101'});
   await page.getByLabel('領取／使用狀態').selectOption('received');
   await page.getByRole('button',{name:'儲存票券',exact:true}).click();
-  await expect(page.getByText('2027-01-16 14:00 Asia/Seoul',{exact:true})).toBeVisible();
+  await expect(page.getByText('01/16（六） 14:00 首爾',{exact:true})).toBeVisible();
   await page.getByRole('button',{name:/合成展館入場券.*開啟票券/}).click();
   await page.getByRole('button',{name:'編輯自己的私人資料'}).click();
   await page.getByLabel('訂位代碼').fill('DEMO-ONLY-ME');await page.getByLabel('座位',{exact:true}).fill('12A');
@@ -47,6 +57,7 @@ test.describe('travel flag on',()=>{
   await page.getByLabel('票券名稱').fill('不應覆蓋的名稱');await page.getByRole('button',{name:'儲存票券',exact:true}).click();
   await expect(page.locator('form').getByRole('alert')).toContainText('資料已被他人更新，請重新整理');
   await page.getByRole('button',{name:'取消',exact:true}).click();
+  await page.locator('summary').filter({hasText:/^篩選/}).click();
   await page.getByLabel('篩選類別').selectOption('flight');await expect(page.getByRole('heading',{name:'合成展館入場券',exact:true})).toHaveCount(0);
   await page.getByLabel('篩選類別').selectOption('ticket');await expect(page.getByRole('heading',{name:'合成展館入場券',exact:true})).toBeVisible();
   if(info.project.name==='desktop-chromium') { await page.setViewportSize({width:390,height:844});await page.screenshot({path:'docs/screenshots/phase2-travel-wallet.png'}); }
@@ -88,7 +99,7 @@ test.describe('BATCH3 K02 mobile and desktop',()=>{
   await page.goto(`/trip/${id(41)}/wallet`);
   await page.getByRole('button',{name:'新增航班',exact:true}).click();
   await page.getByLabel('航班編號').fill('DEMO303');await page.getByLabel('出發當地時間').fill('2027-01-16T08:00');await page.getByLabel('抵達當地時間').fill('2027-01-16T11:30');
-  await page.getByRole('button',{name:'儲存航班',exact:true}).click();await expect(page.getByText('飛行 150 分鐘')).toBeVisible();
+  await page.getByRole('button',{name:'儲存航班',exact:true}).click();await expect(page.getByText(/飛行 2 小時 30 分/)).toBeVisible();
   for(const [name,start,end] of [['合成旅館甲','2027-01-16','2027-01-18'],['合成旅館乙','2027-01-18','2027-01-20']]){
    await page.getByRole('button',{name:'新增住宿',exact:true}).click();await page.getByLabel('住宿名稱').fill(name);
    await page.getByLabel('入住當地時間').fill(`${start}T15:00`);await page.getByLabel('退房當地時間').fill(`${end}T11:00`);
@@ -103,15 +114,15 @@ test.describe('BATCH3 K02 mobile and desktop',()=>{
   const today=page.getByTestId('travel-today');await expect(today).toContainText('合成今日票');await today.getByRole('button',{name:/合成今日票/}).click();await expect(page.getByText('DEMO-12A',{exact:true})).toBeVisible();
   const payments=page.getByRole('region',{name:'訂單付款'});await payments.getByText('新增付款事件',{exact:true}).click();
   await payments.getByLabel('訂單原幣總價').fill('100000');await payments.getByLabel('本次原幣付款').fill('30000');await payments.getByRole('button',{name:'儲存付款',exact:true}).click();
-  await expect(payments).toContainText('待付 70000 · 實支 0');await payments.getByRole('button',{name:'拒絕',exact:true}).click();await expect(payments).toContainText('拒絕入帳');await expect(payments).toContainText('已付 30000');
-  await payments.getByRole('button',{name:'接受',exact:true}).click();await expect(payments).toContainText('待付 70000 · 實支 30000');await payments.getByRole('button',{name:'接受',exact:true}).click();
+  await expect(payments).toContainText('待付 70,000 · 實支 0');await payments.getByRole('button',{name:'拒絕',exact:true}).click();await expect(payments).toContainText('拒絕入帳');await expect(payments).toContainText('已付 30,000');
+  await payments.getByRole('button',{name:'接受',exact:true}).click();await expect(payments).toContainText('待付 70,000 · 實支 30,000');await payments.getByRole('button',{name:'接受',exact:true}).click();
   await expect.poll(()=>mock.writes.filter(w=>w.table==='app_decide_booking_payment'&&(w.body as {p_decision:string}).p_decision==='accept').length).toBe(2);
   expect(mock.tables.trip_expenses.filter(e=>e.payment_event_id)).toHaveLength(1);
   await page.getByRole('button',{name:'關閉',exact:true}).click();await page.goto(`/trip/${id(41)}/wallet`);
   await page.getByRole('button',{name:'編輯票券',exact:true}).click();await page.getByLabel('預約狀態').selectOption('cancelled');await page.getByRole('button',{name:'儲存票券',exact:true}).click();
-  await expect(page.getByText('取消此訂單？請核對相關固定行程與付款；既有支出會保留，不會自動刪帳。',{exact:true})).toBeVisible();await page.getByRole('button',{name:'仍要取消',exact:true}).click();await expect(page.getByText('已取消 · 尚未付款 · 尚未領票',{exact:true})).toBeVisible();expect(mock.tables.trip_expenses.filter(e=>e.payment_event_id)).toHaveLength(1);
+  await expect(page.getByText('取消此訂單？請核對相關固定行程與付款；既有支出會保留，不會自動刪帳。',{exact:true})).toBeVisible();await page.getByRole('button',{name:'仍要取消',exact:true}).click();for(const label of ['已取消','尚未付款','尚未領票'])await expect(page.getByTestId('travel-wallet').locator('.travel-status-chips').getByText(label,{exact:true})).toBeVisible();expect(mock.tables.trip_expenses.filter(e=>e.payment_event_id)).toHaveLength(1);
   await page.goto(`/trip/${id(41)}/expense`);
-  await page.locator('button.fab-button').click();const modal=page.locator('.modal-content');await modal.getByPlaceholder('例如：晚餐、油錢').fill('合成韓元點心');await modal.getByRole('combobox',{name:'支出幣別'}).selectOption('KRW');await modal.getByPlaceholder('0',{exact:true}).fill('12000');await modal.getByRole('button',{name:'儲存',exact:true}).click();
+  await openExpense(page);const modal=page.locator('.modal-content');await modal.getByPlaceholder('例如：晚餐、油錢').fill('合成韓元點心');await modal.getByRole('combobox',{name:'支出幣別'}).selectOption('KRW');await modal.getByPlaceholder('0',{exact:true}).fill('12000');await modal.getByRole('button',{name:'儲存',exact:true}).click();
   await expect(page.getByRole('heading',{name:'合成韓元點心',exact:true})).toBeVisible();await expect(page.getByRole('region',{name:'多幣別結算'})).toContainText('缺少匯率');
   expect(mock.tables.travel_timeline_refs).toHaveLength(3);expect(mock.blocked).toEqual([]);
  });

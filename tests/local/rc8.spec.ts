@@ -1,3 +1,4 @@
+import { openExpense } from '../helpers/expense-entry';
 import { test, expect } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import { makeFixture, signIn, logout, shot, localStatus, preventExternalTraffic } from './support';
@@ -23,9 +24,9 @@ test('RC8 / layer B real password session and browser persistence',async({page})
     // Known RC8 defect: autosave is debounced and a hard navigation cancels the pagehide flush,
     // so leaving at once loses the last edit. Wait for the row; the defect is tracked separately.
     await expect.poll(()=>sql(s.DB_URL,`select content from trip_memos where trip_id=${q(f.trip)};`,{readonly:true}).trim()).toBe('LOCAL RC8 persisted memo');await shot(page,'rc8-memo');
-    await page.goto(`/trip/${f.trip}/expense`);await page.locator('button.fab-button').click();
+    await page.goto(`/trip/${f.trip}/expense`);await openExpense(page);
     await modal.getByPlaceholder('例如：晚餐、油錢').fill('LOCAL RC8 expense');await modal.getByPlaceholder('0',{exact:true}).fill('200');
-    await modal.locator('select').selectOption(f.member.nickname);await modal.getByRole('button',{name:'儲存',exact:true}).click();
+    await modal.getByRole('radiogroup',{name:'代墊成員',exact:true}).getByRole('radio',{name:f.member.nickname,exact:true}).click();await modal.getByRole('button',{name:'儲存',exact:true}).click();
     await expect(page.getByRole('heading',{name:'LOCAL RC8 expense',exact:true})).toBeVisible();await shot(page,'rc8-expense');
     const ticket=randomUUID();asActor(s,f.owner,`insert into trip_itinerary(id,trip_id,day,location,item_type) values(${q(ticket)},${q(f.trip)},1,'LOCAL RC8 ticket','ticket')`);
     await page.goto(`/trip/${f.trip}`);

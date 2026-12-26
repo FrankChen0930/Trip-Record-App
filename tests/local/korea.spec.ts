@@ -1,3 +1,4 @@
+import { expenseEntry, openExpense } from '../helpers/expense-entry';
 import { test, expect } from '@playwright/test';
 import { makeFixture, signIn, logout, shot, localStatus, saveMarker, dataSnapshot, preventExternalTraffic } from './support';
 import { sql } from '../../scripts/local/common.mjs';
@@ -40,10 +41,10 @@ test('K01 → K02 → K03 / retained real Korea trip',async({page})=>{
     await page.getByLabel('座位',{exact:true}).fill('LOCAL-12A');await page.getByRole('button',{name:'儲存私人資料'}).click();await expect(page.getByText('LOCAL-12A',{exact:true})).toBeVisible();await shot(page,'korea-k02-private-ticket');
     await page.getByRole('button',{name:'關閉',exact:true}).click();await page.goto(`/trip/${f.trip}`);
     await expect(page.getByTestId('travel-today')).toContainText(ticket);await expect(page.getByTestId('travel-today')).not.toContainText('LOCAL-12A');await shot(page,'korea-k02-today');
-    await page.goto(`/trip/${f.trip}/expense`);await page.locator('button.fab-button').click();const modal=page.locator('.modal-content');
+    await page.goto(`/trip/${f.trip}/expense`);await openExpense(page);const modal=page.locator('.modal-content');
     await modal.getByPlaceholder('例如：晚餐、油錢').fill(expense);await modal.getByRole('combobox',{name:'支出幣別'}).selectOption('KRW');
     await modal.getByPlaceholder('0',{exact:true}).fill('12000');
-    await modal.locator('select').filter({has:page.locator(`option[value="${f.member.member}"]`)}).selectOption(f.member.member);
+    await modal.getByRole('radiogroup',{name:'代墊成員',exact:true}).getByRole('radio',{name:f.member.nickname,exact:true}).click();
     await modal.getByRole('button',{name:'儲存',exact:true}).click();await expect(page.getByRole('heading',{name:expense,exact:true})).toBeVisible();
     await expect(page.getByRole('region',{name:'多幣別總額'})).toContainText('KRW');await shot(page,'korea-k02-krw-expense');
     await page.goto(`/trip/${f.trip}`);const daily=page.getByRole('region',{name:'實際造訪'});
@@ -62,7 +63,7 @@ test('K01 → K02 → K03 / retained real Korea trip',async({page})=>{
       await page.goto(`/trip/${f.trip}/settings`);await settings.getByLabel('狀態變更原因').fill(reason);
       await settings.getByRole('button',{name:button,exact:true}).click();await expect(settings.getByText(state,{exact:true})).toBeVisible();await shot(page,`korea-k03-${file}`);
       await page.reload();await expect(settings.getByText(state,{exact:true})).toBeVisible();
-      if(file==='complete'){await page.goto(`/trip/${f.trip}/expense`);await expect(page.getByRole('button',{name:'新增支出',exact:true})).toBeDisabled();}
+      if(file==='complete'){await page.goto(`/trip/${f.trip}/expense`);await expect(expenseEntry(page)).toBeDisabled();}
     }
     await logout(page);await signIn(page,f.owner);await page.goto(`/trip/${f.trip}/settings`);await expect(settings.getByText('整理中',{exact:true})).toBeVisible();await shot(page,'korea-k03-login-persistence');
   });

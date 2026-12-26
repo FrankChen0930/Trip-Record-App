@@ -1,21 +1,23 @@
+import { openExpense } from '../helpers/expense-entry';
 import { mkdir } from 'node:fs/promises';
 import { test, expect, id } from './mock';
 test('KRW original, missing-rate warning, manual conversion, budgets and snapshot settlement', async ({ page, mock }) => {
   test.setTimeout(90_000);
   await page.goto(`/trip/${id(41)}/expense`);
   await expect(page.getByRole('region', { name: '多幣別總額' })).toContainText('TWD 900');
-  await page.locator('button.fab-button').click();
+  await openExpense(page);
   const modal = page.locator('.modal-content');
   await modal.getByPlaceholder('例如：晚餐、油錢').fill('合成韓元晚餐');
   await modal.getByRole('combobox', { name: '支出幣別' }).selectOption('KRW');
   await modal.getByPlaceholder('0', { exact: true }).fill('12000');
-  await modal.getByRole('combobox', { name: '支出分類' }).selectOption('food');
+  await modal.getByRole('radiogroup', { name: '支出分類', exact: true }).getByRole('radio', { name: '餐飲', exact: true }).click();
   await expect(modal).toContainText('缺少匯率');
   await modal.getByRole('button', { name: '儲存', exact: true }).click();
   await expect(page.getByRole('heading', { name: '合成韓元晚餐', exact: true })).toBeVisible();
   const settlement = page.getByRole('region', { name: '多幣別結算' });
   await expect(settlement).toContainText('缺少匯率');
   await expect(settlement.getByRole('button', { name: '清帳', exact: true })).toHaveCount(0);
+  await page.locator('summary').filter({ hasText: /^匯率$/ }).click();
   const rateSection = page.getByRole('region', { name: '手動匯率' });
   await rateSection.getByRole('textbox', { name: '手動匯率' }).fill('0.02375');
   await rateSection.getByRole('button', { name: '儲存匯率' }).evaluate(element => element.scrollIntoView({ block: 'center', behavior: 'instant' }));
@@ -23,6 +25,8 @@ test('KRW original, missing-rate warning, manual conversion, budgets and snapsho
   await expect(page.getByRole('region', { name: '多幣別總額' })).toContainText('結算幣別總額：TWD 1,185');
   await expect(settlement).toContainText('TWD 142.50');
   await expect(settlement).toContainText('0.02375');
+  await settlement.locator('summary').filter({ hasText: '各幣別結算摘要' }).click();
+  await page.locator('summary').filter({ hasText: '分類預算與比較' }).click();
   const budgets = page.getByRole('region', { name: '分類預算' });
   await budgets.getByRole('textbox', { name: '預算金額' }).fill('400');
   await budgets.getByRole('button', { name: '儲存預算' }).evaluate(element => element.scrollIntoView({ block: 'center', behavior: 'instant' }));
@@ -31,7 +35,7 @@ test('KRW original, missing-rate warning, manual conversion, budgets and snapsho
   await expect(budgets).toContainText('TWD 400');
   await expect.poll(() => mock.tables.trip_category_budgets).toEqual([expect.objectContaining({ trip_id: id(41), category: 'food', currency: 'TWD', amount_minor: '40000' })]);
   expect(mock.writes.find(w => w.table === 'trip_expenses' && w.method === 'POST')?.body).toEqual([expect.objectContaining({ currency: 'KRW', amount_minor: '12000', fx_source: 'none', payer: id(22), participants: [id(22), id(23)] })]);
-  await page.locator('button.fab-button').click();
+  await openExpense(page);
   await expect(modal.getByRole('combobox', { name: '支出幣別' })).toHaveValue('KRW');
   await modal.getByPlaceholder('例如：晚餐、油錢').fill('合成匯率快照');
   await modal.getByPlaceholder('0', { exact: true }).fill('100');

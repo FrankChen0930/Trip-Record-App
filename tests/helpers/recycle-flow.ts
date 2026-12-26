@@ -35,10 +35,10 @@ export async function recyclePersonalRows(page:Page,trip:string,relogin:()=>Prom
  const deleted=page.waitForResponse(r=>r.url().endsWith('/rest/v1/rpc/app_recycle_write'));
  await page.getByRole('button',{name:'刪除備忘錄',exact:true}).click();expect((await deleted).ok()).toBe(true);
  await expect(page.getByText('C08 共用筆記內容',{exact:true})).toHaveCount(0);
- await page.goto(`/trip/${trip}/expense`);await page.getByRole('button',{name:'刪除支出 C08 未付款支出',exact:true}).click();
+ await page.goto(`/trip/${trip}/expense`);await page.locator('.expense-row').filter({hasText:'C08 未付款支出'}).getByText('更多',{exact:true}).click();await page.getByRole('button',{name:'刪除支出 C08 未付款支出',exact:true}).click();
  await page.locator('.confirm-dialog').getByRole('button',{name:'刪除',exact:true}).click();
  await expect(page.getByRole('heading',{name:'C08 未付款支出',exact:true})).toHaveCount(0);
- await page.goto(`/trip/${trip}/wallet`);await page.getByRole('button',{name:'刪除票券 C08 未付款票券',exact:true}).click();
+ await page.goto(`/trip/${trip}/wallet`);await page.locator('.travel-ticket').filter({hasText:'C08 未付款票券'}).getByText('更多',{exact:true}).click();await page.getByRole('button',{name:'刪除票券 C08 未付款票券',exact:true}).click();
  await expect(page.getByRole('heading',{name:'C08 未付款票券',exact:true})).toHaveCount(0);
  await relogin();await page.goto(`/trip/${trip}/recycle`);await page.reload();
  for(const title of ['C08 共用筆記','C08 未付款支出','C08 未付款票券']) {

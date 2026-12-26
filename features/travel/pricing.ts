@@ -15,3 +15,10 @@ export function decimalPrice(minor: number | string | bigint | null | undefined,
  const digits=(sign?raw.slice(1):raw).padStart(exponent+1,'0');
  return sign+(exponent?`${digits.slice(0,-exponent)}.${digits.slice(-exponent)}`:digits);
 }
+
+/** Display formatting only; draft inputs and stored minor-unit values stay unchanged. */
+export function displayPrice(minor: number | string | bigint | null | undefined, currency: string | null | undefined): string {
+  const value = decimalPrice(minor, currency);
+  const [whole, fraction] = value.split('.');
+  return whole.replace(/\B(?=(\d{3})+(?!\d))/g, ',') + (fraction === undefined ? '' : `.${fraction}`);
+}

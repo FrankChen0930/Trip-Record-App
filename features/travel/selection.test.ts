@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { localDate, todayWallet, tonightStays, segmentHints, safeTravelUrl, nextItinerary } from './selection.ts';
+import { groupWallet, localDate, todayWallet, tonightStays, segmentHints, safeTravelUrl, nextItinerary } from './selection.ts';
 import { stayNights, flightMinutes } from '../../lib/domain/travel.ts';
 import type { Wallet, Stay } from './types.ts';
 const ticket=(id:string,time:string,tz='Asia/Seoul')=>({id,use_local:time,tz,reservation_status:'reserved',ticket_status:'received'} as Wallet);
@@ -54,4 +54,11 @@ test('B06 shared Day 0 selects the same local date, including untimed activities
  assert.equal(nextItinerary(items,'2027-01-16','Asia/Seoul',now,true)?.id,'fixed');
  assert.equal(nextItinerary([items[0]],'2027-01-16','Asia/Seoul',now,true)?.start_time,null);
  assert.equal(nextItinerary(items,'2027-01-16','Asia/Seoul',now,false)?.id,'next-day');
+});
+
+test('wallet buckets use ticket local calendars at midnight and retain untimed, used and cancelled tickets', () => {
+  const items = [ticket('seoul', '2027-01-16T08:00'), ticket('taipei', '2027-01-16T08:00', 'Asia/Taipei'), ticket('past', '2027-01-14T08:00'), { ...ticket('used', '2027-01-16T09:00'), ticket_status: 'used' } as Wallet, { ...ticket('cancelled', '2027-01-16T09:00'), reservation_status: 'cancelled' } as Wallet, { ...ticket('unknown', ''), use_local: null, tz: null }];
+  assert.deepEqual(groupWallet(items, new Date('2027-01-15T15:30:00Z')).map(g => [g.label, g.items.map(w => w.id)]), [
+    ['今天', ['seoul', 'used', 'cancelled']], ['之後', ['taipei', 'unknown']], ['已過', ['past']],
+  ]);
 });

@@ -29,3 +29,19 @@ export function safeTravelUrl(value: string | null) {
   if (!value) return null;
   try { const url=new URL(value); return ['https:','http:'].includes(url.protocol) ? url.href : null; } catch { return null; }
 }
+
+/** Calendar buckets use each ticket's zone; unknown dates stay in the upcoming list. */
+export function groupWallet(items: readonly Wallet[], now: Date) {
+  const groups = [
+    { label: '今天', items: [] as Wallet[] },
+    { label: '之後', items: [] as Wallet[] },
+    { label: '已過', items: [] as Wallet[] },
+  ];
+  for (const item of items) {
+    const date = item.use_local?.slice(0, 10);
+    const today = item.tz ? localDate(now, item.tz) : null;
+    const index = !date || !today ? 1 : date === today ? 0 : date > today ? 1 : 2;
+    groups[index].items.push(item);
+  }
+  return groups;
+}

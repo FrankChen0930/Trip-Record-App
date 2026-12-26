@@ -1,3 +1,4 @@
+import { expenseEntry } from '../helpers/expense-entry';
 import {test,expect,id,png} from './mock';
 test.use({phase1:true,member:21,clockTime:'2027-01-16T00:00:00Z'});
 test('K02→K03 daily retry, skip, ad-hoc, completion photos, archive and reasoned reopen (desktop + mobile)',async({page,mock})=>{
@@ -26,7 +27,7 @@ test('K02→K03 daily retry, skip, ad-hoc, completion photos, archive and reason
   expect(mock.tables.actual_visits).toHaveLength(3);expect(mock.tables.actual_visits.some(v=>v.location==='合成第3站')).toBe(false);
   await page.goto(`/trip/${trip.id}/settings`);const settings=page.getByRole('region',{name:'旅程狀態'});
   await settings.getByLabel('狀態變更原因').fill('合成帳目確認完成');await settings.getByRole('button',{name:'完成旅程',exact:true}).click();await expect(settings.getByText('已完成',{exact:true})).toBeVisible();
-  await page.goto(`/trip/${trip.id}/expense`);await expect(page.getByRole('button',{name:'新增支出',exact:true})).toBeDisabled();
+  await page.goto(`/trip/${trip.id}/expense`);await expect(expenseEntry(page)).toBeDisabled();
   await page.goto(`/trip/${trip.id}/photos`);await expect(page.getByRole('button',{name:'上傳照片',exact:true})).toBeEnabled();
   const before=mock.tables.trip_photos.length;await page.locator('input[type=file]').setInputFiles({name:'synthetic.png',mimeType:'image/png',buffer:png});await expect.poll(()=>mock.tables.trip_photos.length).toBe(before+1);expect(mock.tables.trip_photos.at(-1)).toMatchObject({trip_id:trip.id,is_storage:true,url:''});
   await page.goto(`/trip/${trip.id}/settings`);await settings.getByLabel('狀態變更原因').fill('合成封存原因');await settings.getByRole('button',{name:'封存旅程',exact:true}).click();await expect(settings.getByText('已封存',{exact:true})).toBeVisible();
