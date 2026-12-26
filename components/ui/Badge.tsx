@@ -20,8 +20,8 @@ export function Badge({ tone = 'brand', className = '', style, ...rest }: BadgeP
     <span
       className={`inline-flex items-center ${className}`}
       style={{
-        fontSize: 11,
-        fontWeight: 500,
+        fontSize: 12,
+        fontWeight: 700,
         lineHeight: 1.4,
         padding: '3px 9px',
         borderRadius: 'var(--radius-pill)',

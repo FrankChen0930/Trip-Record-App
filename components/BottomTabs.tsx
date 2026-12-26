@@ -1,11 +1,12 @@
 'use client';
 
 import { TransitionLink } from '@/features/transitions/TransitionLink';
+import { BookOpen, Camera, House, Route, Tags, Users, Wallet, type LucideIcon } from 'lucide-react';
 import { useParams, usePathname } from 'next/navigation';
 
 interface TabItem {
   label: string;
-  icon: string;
+  icon: LucideIcon;
   href: string;
   matchPath: string;
 }
@@ -18,16 +19,16 @@ export default function BottomTabs() {
   // 根據是否在旅程內，顯示不同的 Tab
   const tabs: TabItem[] = tripId
     ? [
-        { label: '行程', icon: '🧭', href: `/trip/${tripId}`, matchPath: `/trip/${tripId}` },
-        { label: '日記', icon: '📝', href: `/trip/${tripId}/journal`, matchPath: `/trip/${tripId}/journal` },
-        { label: '首頁', icon: '🏠', href: '/', matchPath: '/' },
-        { label: '照片', icon: '📸', href: `/trip/${tripId}/photos`, matchPath: `/trip/${tripId}/photos` },
-        { label: '支出', icon: '💰', href: `/trip/${tripId}/expense`, matchPath: `/trip/${tripId}/expense` },
+        { label: '行程', icon: Route, href: `/trip/${tripId}`, matchPath: `/trip/${tripId}` },
+        { label: '日記', icon: BookOpen, href: `/trip/${tripId}/journal`, matchPath: `/trip/${tripId}/journal` },
+        { label: '首頁', icon: House, href: '/', matchPath: '/' },
+        { label: '照片', icon: Camera, href: `/trip/${tripId}/photos`, matchPath: `/trip/${tripId}/photos` },
+        { label: '支出', icon: Wallet, href: `/trip/${tripId}/expense`, matchPath: `/trip/${tripId}/expense` },
       ]
     : [
-        { label: '首頁', icon: '🏠', href: '/', matchPath: '/' },
-        { label: '群組', icon: '🏷️', href: '/groups', matchPath: '/groups' },
-        { label: '成員', icon: '👤', href: '/members', matchPath: '/members' },
+        { label: '首頁', icon: House, href: '/', matchPath: '/' },
+        { label: '群組', icon: Tags, href: '/groups', matchPath: '/groups' },
+        { label: '成員', icon: Users, href: '/members', matchPath: '/members' },
       ];
 
   const isActive = (tab: TabItem) => {
@@ -36,7 +37,7 @@ export default function BottomTabs() {
   };
 
   return (
-    <nav className="btm-tabs">
+    <nav className="btm-tabs" aria-label="主要功能">
       <div className="btm-tabs-inner">
         {tabs.map((tab) => {
           const active = isActive(tab);
@@ -44,13 +45,13 @@ export default function BottomTabs() {
             <TransitionLink
               key={tab.href}
               href={tab.href}
+              aria-current={active ? 'page' : undefined}
               className={`btm-tab ${active ? 'btm-tab-active' : ''}`}
             >
               <span className={`btm-tab-icon ${active ? 'btm-tab-icon-active' : ''}`}>
-                {tab.icon}
+                <tab.icon aria-hidden="true" />
               </span>
               <span className="btm-tab-label">{tab.label}</span>
-              {active && <span className="btm-tab-dot" />}
             </TransitionLink>
           );
         })}

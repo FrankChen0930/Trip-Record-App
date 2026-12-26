@@ -1,6 +1,6 @@
-// 設計系統 primitives 統一出口
-// 用法：import { Button, Card, Badge, Input } from '@/components/ui';
+// Shared primitives: import { Button, Card, Notice } from '@/components/ui';
 export { Button } from './Button';
 export { Card } from './Card';
 export { Badge } from './Badge';
 export { Input } from './Input';
+export { Avatar, AvatarStack, Bubble, Disclosure, EmptyState, IconButton, Notice, PageHead, Person, type Tint } from './pieces';

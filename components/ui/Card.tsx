@@ -8,15 +8,8 @@ interface CardProps extends HTMLAttributes<HTMLDivElement> {
 export function Card({ padded = true, className = '', style, ...rest }: CardProps) {
   return (
     <div
-      className={className}
-      style={{
-        background: 'var(--color-surface)',
-        border: '0.5px solid var(--color-border-hairline)',
-        borderRadius: 'var(--radius-card)',
-        padding: padded ? '16px 18px' : undefined,
-        overflow: 'hidden',
-        ...style,
-      }}
+      className={`ui-panel ${className}`}
+      style={{ padding: padded ? undefined : 0, overflow: 'hidden', ...style }}
       {...rest}
     />
   );

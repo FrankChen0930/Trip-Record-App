@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState, createContext, useContext, useCallback, useRef } from 'react';
+import { CircleHelp, Trash2 } from 'lucide-react';
 
 interface ConfirmOptions {
   message: string;
@@ -30,10 +31,13 @@ export function ConfirmProvider({ children }: { children: React.ReactNode }) {
   });
 
   const [isAnimating, setIsAnimating] = useState(false);
+  const cancel = useRef<HTMLButtonElement>(null);
+  const opener = useRef<HTMLElement | null>(null);
   const animTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
   const confirm = useCallback((options: ConfirmOptions): Promise<boolean> => {
     return new Promise((resolve) => {
+      opener.current = document.activeElement as HTMLElement | null;
       setIsAnimating(false);
       setState({ isOpen: true, options, resolve });
     });
@@ -50,13 +54,29 @@ export function ConfirmProvider({ children }: { children: React.ReactNode }) {
     return () => clearTimeout(animTimer.current);
   }, [state.isOpen]);
 
-  const handleResponse = (value: boolean) => {
+  const handleResponse = useCallback((value: boolean) => {
     setIsAnimating(false);
     setTimeout(() => {
       state.resolve?.(value);
       setState(prev => ({ ...prev, isOpen: false, resolve: null }));
-    }, 280);
-  };
+      if (opener.current?.isConnected) opener.current.focus({ preventScroll: true });
+    }, 160);
+  }, [state]);
+
+  useEffect(() => {
+    if (!state.isOpen) return;
+    // The safe choice starts focused, so Enter never deletes by accident.
+    cancel.current?.focus({ preventScroll: true });
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') { event.preventDefault(); handleResponse(false); return; }
+      if (event.key !== 'Tab') return;
+      event.preventDefault();
+      const buttons = [...cancel.current?.parentElement?.querySelectorAll('button') ?? []];
+      buttons[(buttons.indexOf(document.activeElement as HTMLButtonElement) + 1) % buttons.length]?.focus();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [state.isOpen, handleResponse]);
 
   return (
     <ConfirmContext.Provider value={{ confirm }}>
@@ -67,15 +87,16 @@ export function ConfirmProvider({ children }: { children: React.ReactNode }) {
           onClick={() => handleResponse(false)}
         >
           <div
+            role="alertdialog" aria-modal="true" aria-describedby="confirm-message"
             className={`confirm-dialog ${isAnimating ? 'confirm-dialog-visible' : ''}`}
             onClick={(e) => e.stopPropagation()}
           >
             <div className="confirm-icon-wrapper">
-              {state.options.danger ? '⚠️' : 'ℹ️'}
+              <span className="ui-bubble mx-auto" data-tint={state.options.danger ? 'f' : 'a'} aria-hidden="true">{state.options.danger ? <Trash2 /> : <CircleHelp />}</span>
             </div>
-            <p className="confirm-message">{state.options.message}</p>
+            <p id="confirm-message" className="confirm-message">{state.options.message}</p>
             <div className="confirm-actions">
-              <button onClick={() => handleResponse(false)} className="confirm-cancel">
+              <button ref={cancel} onClick={() => handleResponse(false)} className="confirm-cancel">
                 {state.options.cancelText || '取消'}
               </button>
               <button
