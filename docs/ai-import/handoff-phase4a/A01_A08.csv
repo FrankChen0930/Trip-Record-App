@@ -1,0 +1,9 @@
+案例,驗收內容,證據路徑,資料層／方法,受測 SHA,結果／限制
+A01,對話到預覽：十筆含韓文、零元、未知費用、重複、分歧來源；預覽不改候選／投票／行程,final3/ai-candidates.log（第 1 案）；final3/shots-ai-candidates/ai-A01-preview.png；SAMPLES.json,真 C 層＋mock,0264935（C）；ce295c7（完整 mock）,通過；自然語言來源分歧不自動裁定
+A02,只選三筆，恰好新增三筆；依賴未選拒絕，不補選,final3/ai-candidates.log（第 1、3 案）；screenshots/mock-receipt-390-sky.png,真 C 層＋mock,0264935（C）；ce295c7（收據圖）,通過；六筆未勾選與一筆重複未寫入
+A03,雙擊、同批重送、兩視窗確認、查同收據、同 ID 異內容拒絕、舊版本重預覽,final3/ai-candidates.log（第 2 案）；screenshots/ai-A03-first-context.png；screenshots/ai-A03-second-context.png；final3/verify-import.log,真 C 層＋mock；回覆遺失注入僅 mock,0264935（C）；ce295c7（完整 mock）,通過；早期 DB 讀取競速已用 expect.poll 修正
+A04,旅伴看見候選並投票；私人來源隔離；人排入 Day 2 13:45,final3/ai-candidates.log（第 3 案）；screenshots/ai-A04-vote-human-placement.png,真 C 層,0264935,通過；AI 不投票、不改正式方案
+A05,撤銷移除未動一筆，保留旅伴編輯／私人備註與已排入項目；再撤銷／重載不重複改動,final3/ai-candidates.log（第 3 案）；screenshots/ai-A05-protected-undo.png,真 C 層,0264935,通過；收據列保留原因
+A06,未登入、非成員、跨旅程、撤權拒絕；未知欄位、超限、多段、換帳號與旅程清草稿,final3/ai-candidates.log（第 1、2 案）；my-trip-app-wt-fin/tests/e2e/ai-candidates.spec.ts；test-results/phase4a/REGRESSION.md,真 C 層＋mock／單元；輸入邊界與畫面切換以 mock／單元為主,0264935（C）；ce295c7（完整 mock）,通過於所列範圍；不宣稱所有排列都跑真庫
+A07,保留完整 JSON、選檔／貼上、收據、歷史、撤銷；手機錯誤保留輸入；K01–K03,final3/import.log；final3/korea.log；final3/feature-c01.log；my-trip-app-wt-fin/test-results/phase4a/REGRESSION.md,真 C 層＋mock,0264935（C）；ce295c7（完整 mock）,通過
+A08,畫面提示詞配全合成對話，首次回覆原樣通過轉接與驗證,a08/README.md；a08/PROMPT.txt；a08/conv.txt；a08/reply1.txt；a08/adapter-check.txt,代理產生回覆：Codex CLI；非 ChatGPT／MCP／真服務,241bb1b（提示詞取得／試驗）,首次回覆通過、無手改／重試；11 候選、12 來源；與十筆人工範例分開
