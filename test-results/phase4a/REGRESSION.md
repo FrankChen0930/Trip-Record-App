@@ -276,3 +276,92 @@ flock --close /tmp/trip-e2e.lock node --experimental-strip-types scripts/local/v
 ```
 
 上述真本機命令為待跑清單，不是本輪通過數字。真 OAuth／R2、外部模型／MCP、實體手機／系統鍵盤、正式環境與備份均未驗證；正式環境仍 NO-GO。
+
+
+---
+
+## Final SHA 0264935（工作者 M2，2026-12-27）
+
+本節全部檢查與完整 mock 矩陣均在 `0264935f489cc86de3c9fac9ee8d506321313656`、分支 `wt/phase-4a` 實跑，沒有沿用前輪數字。起始工作樹乾淨；本輪只提交本節回歸紀錄，沒有修改產品或測試程式。文件提交的父提交即為受測 SHA，文件提交本身未再跑矩陣。
+
+讀完 owner Phase 4A 規格、UI_REDESIGN、前輪五份交接與兩份 CSV，並查看 edge／after 圖及相關轉接、收據與測試啟動程式。工作樹及上層未找到 AGENTS.md。沒有操作其他工作樹、3000／3100、Docker、B／C 層、SQL／schema、套件或環境檔，沒有讀取 dotenv／credentials，沒有 push、merge 或 rebase。
+
+### 執行方式與原始證據
+
+每條建置／瀏覽器命令各自持有共用鎖，一次一個 project／config。非瀏覽器檢查也以相同鎖包裝；ESLint pipeline 啟用 pipefail。編排明確設定以下 library env：
+
+```bash
+export LD_LIBRARY_PATH=$HOME/.local/share/trip-record-pwlibs/root/usr/lib/x86_64-linux-gnu
+export FONTCONFIG_FILE=$HOME/.local/share/trip-record-pwlibs/fonts.conf
+```
+
+本輪完整日誌、各組原始 JSON、命令／exit／SHA／耗時在 git-ignored `test-results/phase4a/worker-m2-0264935/`；`runner.py`、`runner-host.py` 與 `matrix.jsonl` 保存編排及結果。下表日誌均相對於該目錄。
+
+### 非瀏覽器檢查
+
+| 實際命令 | exit | 通過 | 失敗 | 略過 | 證據 |
+| --- | ---: | ---: | ---: | ---: | --- |
+| `flock --close /tmp/trip-e2e.lock npm run typecheck` | 0 | — | 0 | — | 0 型別錯誤；typecheck.log |
+| `flock --close /tmp/trip-e2e.lock bash -o pipefail -c 'git diff --name-only -z 8fcc9e7 HEAD \| xargs -0 npx eslint'` | 0 | — | 0 | — | 0 errors／15 warnings：2 個既有 img 建議、13 個非支援檔案忽略提示；eslint.log |
+| `flock --close /tmp/trip-e2e.lock npm test` | 0 | 791 | 0 | 0 | unit.log |
+| `flock --close /tmp/trip-e2e.lock npm run test:scripts` | 0 | 169 | 0 | 0 | scripts.log |
+| `flock --close /tmp/trip-e2e.lock node scripts/dev/with-isolated-env.mjs -- npm run build` | 0 | — | 0 | — | 17/17 靜態頁；build-final-host.log |
+
+型別、lint 與建置不是測試案例，通過／略過標示「—」。Node module-type 提示維持原狀。
+
+### 完整 mock Playwright 矩陣
+
+| 實際命令 | exit | 通過 | 失敗 | 略過 | 日誌 |
+| --- | ---: | ---: | ---: | ---: | --- |
+| `flock --close /tmp/trip-e2e.lock env TRIP_E2E_PROJECTS=desktop-chromium npx playwright test --project=desktop-chromium` | 0 | 83 | 0 | 2 | default-desktop-chromium-host.log |
+| `flock --close /tmp/trip-e2e.lock env TRIP_E2E_PROJECTS=mobile-pixel npx playwright test --project=mobile-pixel` | 0 | 84 | 0 | 1 | default-mobile-pixel-host.log |
+| `flock --close /tmp/trip-e2e.lock env TRIP_E2E_PROJECTS=mobile-iphone npx playwright test --project=mobile-iphone` | 0 | 84 | 0 | 1 | default-mobile-iphone-host.log |
+| `flock --close /tmp/trip-e2e.lock env TRIP_E2E_PROJECTS=demo-smoke npx playwright test --project=demo-smoke` | 0 | 1 | 0 | 0 | default-demo-smoke-host.log |
+| `flock --close /tmp/trip-e2e.lock env TRIP_E2E_PROJECTS=travel-desktop npx playwright test --project=travel-desktop` | 0 | 5 | 0 | 0 | default-travel-desktop-host.log |
+| `flock --close /tmp/trip-e2e.lock env TRIP_E2E_PROJECTS=phase1-management npx playwright test --project=phase1-management` | 0 | 24 | 0 | 0 | default-phase1-management-host.log |
+| `flock --close /tmp/trip-e2e.lock env TRIP_E2E_PROJECTS=currency-mobile npx playwright test --project=currency-mobile` | 0 | 1 | 0 | 0 | default-currency-mobile-host.log |
+| `flock --close /tmp/trip-e2e.lock env TRIP_E2E_PROJECTS=travel-mobile npx playwright test --project=travel-mobile` | 0 | 5 | 0 | 0 | default-travel-mobile-host.log |
+| `flock --close /tmp/trip-e2e.lock env TRIP_E2E_PROJECTS=ai-import-mobile npx playwright test --project=ai-import-mobile` | 0 | 10 | 0 | 0 | default-ai-import-mobile-host.log |
+| `flock --close /tmp/trip-e2e.lock env TRIP_E2E_PROJECTS=phase4-features npx playwright test --project=phase4-features` | 0 | 7 | 0 | 0 | default-phase4-features-host.log |
+| `flock --close /tmp/trip-e2e.lock env TRIP_E2E_PROJECTS=home-finish npx playwright test --project=home-finish` | 0 | 30 | 0 | 0 | default-home-finish-host.log |
+| `flock --close /tmp/trip-e2e.lock npx playwright test --config=playwright.home.config.ts --project=desktop-chromium` | 0 | 30 | 0 | 0 | home-desktop-chromium-host.log |
+| `flock --close /tmp/trip-e2e.lock npx playwright test --config=playwright.home.config.ts --project=mobile-pixel` | 0 | 30 | 0 | 0 | home-mobile-pixel-host.log |
+| `flock --close /tmp/trip-e2e.lock npx playwright test --config=playwright.home.config.ts --project=mobile-iphone` | 0 | 30 | 0 | 0 | home-mobile-iphone-host.log |
+| `flock --close /tmp/trip-e2e.lock npx playwright test --config=playwright.finish.config.ts --project=integrated-production` | 0 | 30 | 0 | 0 | finish-integrated-production-host.log |
+| `flock --close /tmp/trip-e2e.lock npx playwright test --config=playwright.ai.config.ts --project=desktop-chromium` | 0 | 10 | 0 | 0 | ai-desktop-chromium-host.log |
+| `flock --close /tmp/trip-e2e.lock npx playwright test --config=playwright.ai.config.ts --project=mobile-pixel` | 0 | 10 | 0 | 0 | ai-mobile-pixel-host.log |
+| `flock --close /tmp/trip-e2e.lock npx playwright test --config=playwright.ai.config.ts --project=mobile-iphone` | 0 | 10 | 0 | 0 | ai-mobile-iphone-host.log |
+| `flock --close /tmp/trip-e2e.lock npx playwright test --config=playwright.phase4a.config.ts --project=phase4a-final` | 0 | 12 | 0 | 0 | screens-final-host.log |
+
+已完成要求的 4 條非瀏覽器檢查、1 建置、19 個瀏覽器組；最終瀏覽器合計 **496 passed／0 failed／4 skipped**，19 組皆 exit 0、flaky=0，沒有瀏覽器失敗或人工重跑。加單元與腳本為 **1456 passed／0 failed／4 skipped**。不同裝置／config 的相同案例分別計數，不代表不重複案例數。
+
+四個既有略過：desktop 的手機主題入口與手機相簿各 1 案，Pixel／iPhone 各 1 案滑鼠拖曳。兩款手機主題入口仍以正常成功斷言通過。未修改 timeout、重試設定或斷言，未使用 force click。
+
+### 建置中止與一次重跑
+
+第一次隔離建置啟動並輸出「Creating an optimized production build」後，外層執行 session 收到 SIGTERM、exit 143；編排未取得建置 exit／完成結果，未執行任何瀏覽器案例。不算建置通過，也不算產品測試失敗；原始 `build-final.log`、`runner.log` 保留。
+
+核對 sandbox 內已無該編排／建置程序後，依規則從主機程序視圖以完全相同命令重跑一次，35 秒 exit 0、17/17 靜態頁。隨後 19 組瀏覽器依序在主機程序視圖完成；沒有停止其他程序、清除隔離鎖或修改隔離器。iPhone 組曾等候共用鎖，正常等待後執行。
+
+### 畫面與範圍
+
+最終畫面組 12/12 通過，產生 360／390／430／1440 × sky／postcard／aurora × 六畫面，共 72 張 PNG；12 份 errors JSON 全為空陣列。原輸出為 `test-results/phase4a/final/`，本輪另複製保存於指定的 `test-results/finish/worker-m2-0264935/`。每組保留水平溢出、console／page error、首頁與旅程 Day 2 一致、收據六筆未勾選及歷史收據等斷言。管理 suite 自動改寫的 8 張 tracked `docs/screenshots/phase1-mgmt-*.png` 已精準還原。
+
+Mock 匯入 workspace 與規劃候選表獨立，導覽及收據結果不代表真 Supabase 持久化或旅伴可見性通過。A08 使用既有固定代理回覆樣本，本輪沒有呼叫模型或 MCP。
+
+### 協調者待跑的真本機清單
+
+本輪未執行真 Supabase、獨立 `npm run test:db`（PGlite）或 `npm run test:db:real`（真 PostgreSQL）全套。`npm test` 原有 SQL draft 單元不等於完整 DB 套件。請協調者在同版產品內容、以隔離合成 fixture／測試帳號及自己的測試 App URL 執行，保留上述 library env：
+
+```bash
+flock --close /tmp/trip-e2e.lock env LOCAL_LAYER=c LOCAL_SUITE=ai-candidates LOCAL_APP_URL="$COORDINATOR_C_APP_URL" npx playwright test --config=playwright.local.config.ts
+flock --close /tmp/trip-e2e.lock env LOCAL_LAYER=c LOCAL_SUITE=import LOCAL_APP_URL="$COORDINATOR_C_APP_URL" npx playwright test --config=playwright.local.config.ts
+flock --close /tmp/trip-e2e.lock env LOCAL_LAYER=c LOCAL_SUITE=korea LOCAL_APP_URL="$COORDINATOR_C_APP_URL" npx playwright test --config=playwright.local.config.ts
+flock --close /tmp/trip-e2e.lock env LOCAL_LAYER=c LOCAL_SUITE=feature-c01 LOCAL_APP_URL="$COORDINATOR_C_APP_URL" npx playwright test --config=playwright.local.config.ts
+flock --close /tmp/trip-e2e.lock env LOCAL_LAYER=c LOCAL_SUITE=feature-b06 LOCAL_APP_URL="$COORDINATOR_C_APP_URL" npx playwright test --config=playwright.local.config.ts
+flock --close /tmp/trip-e2e.lock node --experimental-strip-types scripts/local/verify-import.mjs --layer c
+flock --close /tmp/trip-e2e.lock node --experimental-strip-types scripts/local/verify-api.mjs --layer c
+flock --close /tmp/trip-e2e.lock node --experimental-strip-types scripts/local/verify-concurrency.mjs --layer c
+```
+
+以上是真本機待跑清單，不列入本輪通過數字。不使用 alpha／試用旅程。真 OAuth／R2、外部模型／遠端 MCP、實體手機／系統鍵盤、正式環境與備份均未驗證；正式環境維持 NO-GO。
