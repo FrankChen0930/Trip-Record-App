@@ -64,9 +64,22 @@ test('controller and reloaded worker configs preserve every project/server URL a
   assert.equal(result.status, 0, result.stderr);
 });
 
-test('bounded import plus desktop run starts exactly the default, membership and import servers', () => {
+test('bounded import plus desktop run starts exactly the default, membership, travel and import servers', () => {
   const configUrl = new URL('../../playwright.config.ts', import.meta.url).href;
-  const script = `const c=(await import(${JSON.stringify(configUrl)})).default; if(c.webServer.length!==3 || !c.webServer[0].command.endsWith(' e2e') || !c.webServer[1].command.endsWith('e2e-phase1') || !c.webServer[2].command.endsWith('e2e-import')) process.exit(1);`;
+  const script = `const c=(await import(${JSON.stringify(configUrl)})).default; if(c.webServer.length!==4 || !c.webServer[0].command.endsWith(' e2e') || !c.webServer[1].command.endsWith('e2e-phase1') || !c.webServer[2].command.endsWith('e2e-travel') || !c.webServer[3].command.endsWith('e2e-import')) process.exit(1);`;
   const result=spawnSync(process.execPath,['--experimental-strip-types','--input-type=module','-e',script],{env:{...isolatedEnv({},'test'),TRIP_E2E_PROJECTS:'desktop-chromium,ai-import-mobile'},encoding:'utf8',timeout:10000});
   assert.equal(result.status,0,result.stderr);
 });
+
+for (const project of ['desktop-chromium', 'mobile-pixel', 'mobile-iphone']) {
+  test(`bounded ${project} starts the servers used by every base-suite spec`, () => {
+    const configUrl = new URL('../../playwright.config.ts', import.meta.url).href;
+    const script = `const c=(await import(${JSON.stringify(configUrl)})).default;
+      const purposes=c.webServer.map(s=>s.command.split(' ').at(-1));
+      if(JSON.stringify(purposes)!==JSON.stringify(['e2e','e2e-phase1','e2e-travel'])) process.exit(1);`;
+    const result = spawnSync(process.execPath, ['--experimental-strip-types', '--input-type=module', '-e', script], {
+      env: { ...isolatedEnv({}, 'test'), TRIP_E2E_PROJECTS: project }, encoding: 'utf8', timeout: 10000,
+    });
+    assert.equal(result.status, 0, result.stderr);
+  });
+}
