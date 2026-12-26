@@ -37,6 +37,8 @@ test.beforeEach(async ({ mock, page }) => {
 async function hit(target: Locator) {
   await target.scrollIntoViewIfNeeded();
   await expect(target).toBeVisible();
+  // A partly visible control can still sit behind the fixed phone navigation.
+  await target.evaluate(el => el.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' }));
   const result = await target.evaluate(el => {
     const r = el.getBoundingClientRect();
     const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
