@@ -39,7 +39,8 @@ export async function logout(page:Page) {
 export async function shot(page:Page,name:string) {
   if(!process.env.LOCAL_SHOTS) throw new Error('LOCAL_SHOTS_REQUIRED');
   const dir=resolve(process.env.LOCAL_SHOTS);mkdirSync(dir,{recursive:true});
-  await page.screenshot({path:join(dir,`${name}.png`),fullPage:true,animations:'disabled'});
+  // Screenshot artifacts must not expose ticket codes, seats or editable private fields.
+  await page.screenshot({path:join(dir,`${name}.png`),fullPage:true,animations:'disabled',mask:[page.locator('.travel-private-fields, .travel-details form')]});
 }
 export function markerPath() {return resolve(process.env.LOCAL_MARKER ?? 'test-results/local-korea-marker.json');}
 export interface Marker {schema:1;layer:'c';api:string;trip:string;group:string;user:string;member:string;email:string;name:string;candidate:string;expense:string;ticket:string;startedAt:string;finishedAt:string;state:string;fingerprint:string;}
