@@ -39,6 +39,8 @@ for (const width of [390, 1440]) test(`ten candidates stay in place while voting
     await expect(cards).toHaveCount(10);
     await cards.first().getByRole('button',{name:'撤回',exact:true}).click();
     await expect(cards.first()).toContainText('我還沒投');
+    await expect(cards.first().getByRole('radiogroup')).not.toHaveAttribute('aria-busy','true');
+    expect(mock.tables.candidate_votes.some(v=>v.candidate_id===id(960)&&v.member_id===id(21))).toBe(false);
     await page.getByRole('combobox',{name:'候選清單',exact:true}).selectOption('__unvoted__');
     await expect(cards).toHaveCount(1);
     await cards.first().getByRole('radio',{name:'必去',exact:true}).click();
