@@ -1,4 +1,7 @@
-type DatedTrip = { id: string; start_date: string; end_date: string | null };
+import { fixedItineraryZone } from '../travel/today-status.ts';
+import { localDate } from '../travel/selection.ts';
+
+type DatedTrip = { id: string; start_date: string; end_date: string | null; start_timezone?: string | null };
 const DAY = 86_400_000;
 
 // 日期字串轉日曆日序號，避免時區與夏令時間造成一天誤差。
@@ -11,8 +14,11 @@ export function localToday() {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 }
 
-export function getTripStatus(trip: DatedTrip, today: string) {
-  const now = dayNumber(today);
+export function getTripStatus(trip: DatedTrip, today: string | Date) {
+  // A shared instant lets each trip use its declared clock, even when the
+  // browser is still on the preceding date. Calendar-only callers stay stable.
+  const date = today instanceof Date ? localDate(today, fixedItineraryZone(trip.start_timezone, today)) : today;
+  const now = dayNumber(date);
   const start = dayNumber(trip.start_date);
   const end = trip.end_date ? dayNumber(trip.end_date) : null;
   if (end !== null && now > end) {
@@ -36,7 +42,7 @@ export function tripTotals(trips: DatedTrip[]) {
   return { trips: trips.length, days: trips.reduce((sum, trip) => sum + tripDays(trip), 0) };
 }
 
-export function pickFeaturedTrip<T extends DatedTrip>(trips: T[], today: string): T | null {
+export function pickFeaturedTrip<T extends DatedTrip>(trips: T[], today: string | Date): T | null {
   const active = trips.find(trip => getTripStatus(trip, today).type === 'active');
   if (active) return active;
   const upcoming = trips.filter(trip => getTripStatus(trip, today).type === 'upcoming');

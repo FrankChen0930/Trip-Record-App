@@ -35,6 +35,7 @@ for (const width of [360, 390, 430, 1440]) for (const theme of ['sky', 'postcard
 
     await page.goto('/');
     await expect(page.getByTestId('travel-today')).toContainText('12:00 合成廣藏市場');
+    await expect(page.locator(`[data-trip-card="${id(41)}"] .home-cover-status`)).toHaveText('旅行中 Day 2');
     await capture(page, 'app-home', width, theme);
     await page.getByTestId('travel-today').getByRole('link', { name: '看今天', exact: true }).click();
     const day2 = page.getByRole('group', { name: '選擇行程日期' }).getByRole('button', { name: /^Day 2 / });

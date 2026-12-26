@@ -6,7 +6,7 @@ export interface HomeLayoutProps {
   trips: Trip[];
   groups: Group[];
   featured: Trip | null;
-  today: string;
+  today: string | Date;
   greeting: string;
   totals: { trips: number; days: number };
   photos: number | '—';

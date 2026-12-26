@@ -11,7 +11,7 @@ import QueryError from '@/components/QueryError';
 import { useEffect, useState, useRef, useMemo, useSyncExternalStore } from 'react';
 import { useAppTheme } from '@/features/theme/useAppTheme';
 import { useTripPhotoCount, useTripFootprints } from '@/features/trips/hooks/useHomeTripStats';
-import { getTripStatus, localToday, pickFeaturedTrip, timeGreeting, tripTotals } from '@/features/home/tripStats';
+import { getTripStatus, pickFeaturedTrip, timeGreeting, tripTotals } from '@/features/home/tripStats';
 import { filterHomeTrips, homeAvailableGroups } from '@/features/home/tripVisibility';
 import { tripGroupSelection } from '@/features/home/tripGroupSelection';
 import { useDesktopHome } from '@/features/home/useDesktopHome';
@@ -54,7 +54,11 @@ export default function HomePage() {
   const mounted = useSyncExternalStore(subscribeMounted, clientSnapshot, serverSnapshot);
   const { theme } = useAppTheme();
   const desktop = useDesktopHome();
-  const today = localToday();
+  const [today, setToday] = useState(() => new Date());
+  useEffect(() => {
+    const timer = setInterval(() => setToday(new Date()), 60_000);
+    return () => clearInterval(timer);
+  }, []);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingVersion, setEditingVersion] = useState<number | undefined>(undefined);
   const [name, setName] = useState('');

@@ -44,3 +44,13 @@ test('明信片旋轉固定且在正負三度內，大量旅程不受限制', ()
   const trips = Array.from({ length: 40 }, (_, i) => trip(`${i}`, '2026-01-01', '2026-01-02'));
   assert.equal(tripTotals(trips).trips, 40);
 });
+
+
+test('首頁徽章依旅程時區跨午夜，和今天卡共用同一個時間點', () => {
+  const korea = { ...trip('korea', '2026-12-26', '2026-12-30'), start_timezone: 'Asia/Taipei' };
+  assert.equal(getTripStatus(korea, new Date('2026-12-26T15:30:00Z')).label, '旅行中 Day 1');
+  assert.equal(getTripStatus(korea, new Date('2026-12-26T16:00:00Z')).label, '旅行中 Day 2');
+  assert.equal(getTripStatus({ ...korea, start_timezone: 'Asia/Seoul' }, new Date('2026-12-26T15:30:00Z')).label, '旅行中 Day 2');
+  assert.equal(getTripStatus({ ...korea, start_timezone: 'invalid' }, new Date('2026-12-26T16:00:00Z')).label, '旅行中 Day 2');
+  assert.equal(pickFeaturedTrip([korea], new Date('2026-12-25T16:00:00Z'))?.id, korea.id);
+});
