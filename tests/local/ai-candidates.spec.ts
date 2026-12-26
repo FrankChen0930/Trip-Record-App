@@ -52,7 +52,7 @@ test('A01 A02 A06 A07: real adapter page, preview counts, selection, input and a
   expect(count(f,'trip_bucket_list')).toBe(0);expect(count(f,'candidate_votes')).toBe(0);expect(count(f,'trip_itinerary')).toBe(0);
   await expect(page.locator('.import-item')).toHaveCount(10);await expect(page.getByLabel('選取 candidate-9',{exact:true})).toBeDisabled();await shot(page,'ai-A01-preview');
   for(const ref of [4,5,6,7,8,10]) await page.getByLabel(`選取 candidate-${ref}`,{exact:true}).uncheck();
-  await confirm(page);expect(count(f,'trip_bucket_list')).toBe(3);expect(count(f,'candidate_votes')).toBe(0);expect(count(f,'trip_itinerary')).toBe(0);
+  await confirm(page);await expect.poll(()=>count(f,'trip_bucket_list')).toBe(3);expect(count(f,'candidate_votes')).toBe(0);expect(count(f,'trip_itinerary')).toBe(0);
   await page.reload();await page.getByRole('button',{name:'查看收據',exact:true}).click();await expect(page.locator('.import-receipt')).toContainText('新增 3 筆');
   // Both direct RPC and the real page must reject unauthorised callers.
   const denied=await rpc(s,outsider,'app_import_read',{p_trip:f.trip});expect(denied.ok).toBe(false);
@@ -81,7 +81,7 @@ test('A03: two authenticated browser contexts race, replay/history, changed cont
     for(const page of pages) {await full(page,f.trip,request);await page.getByRole('button',{name:'確認所選項目',exact:true}).click();}
     await shot(pages[0],'ai-A03-first-context');await shot(pages[1],'ai-A03-second-context');
     await Promise.all(pages.map(page=>page.getByRole('dialog').getByRole('button',{name:'套用至 本機合成資料庫',exact:true}).click()));
-    for(const page of pages) await expect(page.locator('.import-receipt')).toContainText('新增 1 筆');expect(count(f,'trip_bucket_list')).toBe(1);
+    for(const page of pages) await expect(page.locator('.import-receipt')).toContainText('新增 1 筆');await expect.poll(()=>count(f,'trip_bucket_list')).toBe(1);
     await pages[0].reload();await expect(pages[0].locator('.import-history-card')).toHaveCount(1);await pages[0].getByRole('button',{name:'查看收據',exact:true}).click();await expect(pages[0].locator('.import-receipt')).toContainText('新增 1 筆');
     const changed=structuredClone(request);changed.items[0].payload.name_zh='合成異內容';await pages[0].goto(`/trip/${f.trip}/import`);await pages[0].getByText('進階：貼上 JSON',{exact:true}).click();await pages[0].getByLabel('貼上 JSON').fill(JSON.stringify(changed));await pages[0].getByRole('button',{name:'驗證並預覽',exact:true}).click();await expect(pages[0].getByRole('main').getByRole('alert')).toContainText('同一批次已有不同內容');
     const owner=serviceFor(f,f.owner),member=serviceFor(f,f.member);
@@ -116,7 +116,9 @@ test('A02 A04 A05: dependency rejection, companion vote/private note, human Day 
   await logout(page);await signIn(page,f.owner);await page.goto(`/trip/${f.trip}/plan`);await showCandidates(page);await card.getByText('更多',{exact:true}).click();await expect(card).not.toContainText('合成旅伴私人提醒');
   const panel=page.getByRole('region',{name:'候選與方案'});await openPlanManagement(panel);await panel.getByLabel('新方案名稱').fill('合成方案');await panel.getByRole('button',{name:'建立方案',exact:true}).click();
   const scheduledCard=page.getByTestId(`candidate-${scheduled}`);await scheduledCard.getByRole('button',{name:'安排至此方案：排入',exact:true}).click();await page.getByRole('dialog').getByRole('button',{name:/^Day 2 /}).click();await page.getByLabel('安排時間（可留空）',{exact:true}).fill('13:45');await page.getByRole('button',{name:'確認排入',exact:true}).click();
-  expect(count(f,'trip_itinerary')).toBe(1);expect(sql(s.DB_URL,`select day||'/'||start_time from trip_itinerary where trip_id=${q(f.trip)};`,{readonly:true}).trim()).toBe('2/13:45:00');
+  await expect(page.getByRole('dialog')).toBeHidden();
+  await expect.poll(()=>count(f,'trip_itinerary')).toBe(1);
+  await expect.poll(()=>sql(s.DB_URL,`select day||'/'||start_time from trip_itinerary where trip_id=${q(f.trip)};`,{readonly:true}).trim()).toBe('2/13:45:00');
   await shot(page,'ai-A04-vote-human-placement');
   const undo=await owner.service.undo(owner.actor,request,receipt.batchId);expect(undo.undoableIds).toEqual([untouched]);expect(undo.protectedRows.map(r=>r.id).sort()).toEqual([edited,scheduled].sort());
   expect(count(f,'trip_bucket_list')).toBe(2);expect(count(f,'trip_itinerary')).toBe(1);expect(count(f,'candidate_private_notes')).toBe(1);
