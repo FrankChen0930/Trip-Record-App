@@ -1,0 +1,127 @@
+{
+  "candidates": [
+    {
+      "name": "合成漢江散步",
+      "name_local": "합성 장소 1",
+      "city": "首爾",
+      "category": "attraction",
+      "reason": "合成推薦 1",
+      "status": "unconfirmed",
+      "cost": {
+        "amount_minor": "0",
+        "currency": "KRW",
+        "unit": "person"
+      },
+      "sources": []
+    },
+    {
+      "name": "合成首爾咖啡",
+      "name_local": "합성 장소 2",
+      "city": "首爾",
+      "category": "cafe",
+      "reason": "合成推薦 2",
+      "status": "unconfirmed",
+      "cost": null,
+      "sources": []
+    },
+    {
+      "name": "合成市場小吃",
+      "name_local": "합성 장소 3",
+      "city": "首爾",
+      "category": "restaurant",
+      "reason": "合成推薦 3",
+      "status": "unconfirmed",
+      "cost": {
+        "amount_minor": "12000",
+        "currency": "KRW",
+        "unit": "person"
+      },
+      "sources": []
+    },
+    {
+      "name": "合成韓屋展館",
+      "name_local": "합성 장소 4",
+      "city": "首爾",
+      "category": "attraction",
+      "reason": "合成推薦 4",
+      "status": "unconfirmed",
+      "cost": null,
+      "sources": []
+    },
+    {
+      "name": "合成書店",
+      "name_local": "합성 장소 5",
+      "city": "首爾",
+      "category": "attraction",
+      "reason": "合成推薦 5",
+      "status": "unconfirmed",
+      "cost": null,
+      "sources": []
+    },
+    {
+      "name": "合成公園",
+      "name_local": "합성 장소 6",
+      "city": "首爾",
+      "category": "attraction",
+      "reason": "合成推薦 6",
+      "status": "unconfirmed",
+      "cost": null,
+      "sources": []
+    },
+    {
+      "name": "合成夜景",
+      "name_local": "합성 장소 7",
+      "city": "首爾",
+      "category": "attraction",
+      "reason": "合成推薦 7",
+      "status": "unconfirmed",
+      "cost": null,
+      "sources": []
+    },
+    {
+      "name": "合成茶屋",
+      "name_local": "합성 장소 8",
+      "city": "首爾",
+      "category": "attraction",
+      "reason": "合成推薦 8",
+      "status": "unconfirmed",
+      "cost": null,
+      "sources": []
+    },
+    {
+      "name": "合成市場小吃",
+      "name_local": "합성 장소 3",
+      "city": "首爾",
+      "category": "restaurant",
+      "reason": "合成推薦 3",
+      "status": "unconfirmed",
+      "cost": {
+        "amount_minor": "12000",
+        "currency": "KRW",
+        "unit": "person"
+      },
+      "sources": []
+    },
+    {
+      "name": "合成來源分歧館",
+      "name_local": "합성 장소 10",
+      "city": "首爾",
+      "category": "attraction",
+      "reason": "合成推薦 10",
+      "status": "unconfirmed",
+      "cost": null,
+      "sources": [
+        {
+          "title": "合成來源甲",
+          "claim": "週一開放",
+          "date": "2026-12-20"
+        },
+        {
+          "title": "合成來源乙",
+          "claim": "週一不開放",
+          "date": "2026-12-21"
+        }
+      ]
+    }
+  ]
+}
