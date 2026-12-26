@@ -18,6 +18,7 @@ test.describe('MOCK BACKEND — detail, stays, CSV and themes', () => {
   });
   test('CSV preview has two synthetic rows and writes nothing before confirmation', async ({ page, mock }) => {
     await page.goto(`/trip/${id(41)}`);
+    await page.getByRole('button', { name: '更多', exact: true }).click();
     await page.getByRole('button', { name: '匯入試算表', exact: true }).click();
     await page.locator('#spreadsheet-file').setInputFiles('tests/e2e/fixtures/itinerary.csv');
     await expect(page.getByRole('heading', { name: '預覽匯入內容' })).toBeVisible();
@@ -54,6 +55,7 @@ for (const [extension, bookType] of [['xlsx', 'xlsx'], ['xls', 'biff8']] as cons
     ]), 'Synthetic');
     const buffer = XLSX.write(book, { type: 'buffer', bookType });
     await page.goto(`/trip/${id(41)}`);
+    await page.getByRole('button', { name: '更多', exact: true }).click();
     await page.getByRole('button', { name: '匯入試算表', exact: true }).click();
     await page.locator('#spreadsheet-file').setInputFiles({ name: `synthetic.${extension}`, mimeType: 'application/octet-stream', buffer });
     await expect(page.getByRole('heading', { name: '預覽匯入內容' })).toBeVisible();

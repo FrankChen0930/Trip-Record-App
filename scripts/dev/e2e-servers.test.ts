@@ -42,7 +42,7 @@ test('controller and reloaded worker configs preserve every project/server URL a
     ];
     const cases = [['phase1-management', 'phase1-management.spec.ts'], ['currency-mobile', 'multi-currency.spec.ts'], ['travel-mobile', 'travel.spec.ts'], ['travel-desktop', 'travel.spec.ts'], ['ai-import-mobile', 'ai-import.spec.ts'], ['phase4-features', 'feature-b06.spec.ts']];
     for (const config of configs) {
-      if (config.projects.length !== 10 || config.webServer.length !== 6) process.exit(1);
+      if (config.projects.length !== 11 || config.webServer.length !== 7) process.exit(1);
       const demo = config.projects.find(p => p.name === 'demo-smoke');
       if (!demo.testMatch.test('demo-mock.spec.ts')) process.exit(7);
       for (const base of config.projects.slice(0, 3)) {
@@ -56,7 +56,7 @@ test('controller and reloaded worker configs preserve every project/server URL a
           if (!base.testIgnore.some(pattern => pattern.test(file))) process.exit(4);
         }
       }
-      if (new Set(config.webServer.map(server => server.url)).size !== 6) process.exit(5);
+      if (new Set(config.webServer.map(server => server.url)).size !== 7) process.exit(5);
     }
     if (JSON.stringify(configs[0].webServer) !== JSON.stringify(configs[1].webServer)) process.exit(6);
   `;
@@ -64,9 +64,9 @@ test('controller and reloaded worker configs preserve every project/server URL a
   assert.equal(result.status, 0, result.stderr);
 });
 
-test('bounded import plus desktop run starts exactly two isolated servers', () => {
+test('bounded import plus desktop run starts exactly the default, membership and import servers', () => {
   const configUrl = new URL('../../playwright.config.ts', import.meta.url).href;
-  const script = `const c=(await import(${JSON.stringify(configUrl)})).default; if(c.webServer.length!==2 || !c.webServer[1].command.endsWith('e2e-import')) process.exit(1);`;
+  const script = `const c=(await import(${JSON.stringify(configUrl)})).default; if(c.webServer.length!==3 || !c.webServer[0].command.endsWith(' e2e') || !c.webServer[1].command.endsWith('e2e-phase1') || !c.webServer[2].command.endsWith('e2e-import')) process.exit(1);`;
   const result=spawnSync(process.execPath,['--experimental-strip-types','--input-type=module','-e',script],{env:{...isolatedEnv({},'test'),TRIP_E2E_PROJECTS:'desktop-chromium,ai-import-mobile'},encoding:'utf8',timeout:10000});
   assert.equal(result.status,0,result.stderr);
 });
