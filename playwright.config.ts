@@ -13,7 +13,8 @@ const local = process.env.E2E_LAYER === 'local';
 const selectedProjects = process.env.TRIP_E2E_PROJECTS?.split(',');
 const baseProjects = ['desktop-chromium', 'mobile-pixel', 'mobile-iphone'];
 if (selectedProjects?.some(name => ![...baseProjects, 'demo-smoke', 'travel-desktop', ...flaggedServers.map(s => s.name)].includes(name))) throw new Error('Unknown E2E project selection');
-const selectedServers = selectedProjects ? e2eServers.filter(s => s.name === 'default' ? selectedProjects.some(name => baseProjects.includes(name)) : (selectedProjects.includes(s.name)||(s.name==='travel-mobile'&&selectedProjects.includes('travel-desktop')))) : e2eServers;
+// The base browser projects also run ui-interactions against the phase 1 snapshot.
+const selectedServers = selectedProjects ? e2eServers.filter(s => s.name === 'default' ? selectedProjects.some(name => baseProjects.includes(name)) : (selectedProjects.includes(s.name)||(s.name==='phase1-management'&&selectedProjects.some(name => baseProjects.includes(name)))||(s.name==='travel-mobile'&&selectedProjects.includes('travel-desktop')))) : e2eServers;
 export default defineConfig({
   testDir: local ? './tests/e2e-local' : './tests/e2e',
   fullyParallel: false, workers: 1, retries: 0, timeout: 45_000,
