@@ -5,6 +5,7 @@ import { candidateCategories } from '@/features/plan/pretrip';
 import { currencyExponents } from '@/lib/domain/money';
 import type { CandidateDraft } from '@/lib/import/ai-candidates';
 import { protectionLabel } from './sourceClaims';
+import { isReceiptUnselected } from './receipt';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import Link from 'next/link';
 import { Button, Card, Badge, Disclosure, Notice, PageHead } from '@/components/ui';
@@ -256,6 +257,8 @@ function ImportWorkspace({ tripId, local, identity }: { tripId: string; local: b
     } catch { return false; }
   }
   const step = receipt ? 3 : dialog ? 2 : preview ? 1 : 0;
+  const unselected = receipt?.pending.filter(isReceiptUnselected) ?? [];
+  const unresolved = receipt?.pending.filter(row => !isReceiptUnselected(row)) ?? [];
   const required = new Set(preview?.items.filter(i => selected.includes(i.item.client_ref)).flatMap(i => i.item.depends_on) ?? []);
   return (
     <main className="import-page ui-page">
@@ -530,7 +533,7 @@ function ImportWorkspace({ tripId, local, identity }: { tripId: string; local: b
         <Card className="import-receipt">
           <span className="ui-bubble" data-tint="c"><Check aria-hidden="true" /></span>
           <h2>匯入收據</h2>
-          <p>{mode} 新增 {receipt.createdIds.length} 筆、更新 {receipt.updatedIds.length} 筆、待處理 {receipt.pending.length} 筆</p>
+          <p>{mode} 新增 {receipt.createdIds.length} 筆、更新 {receipt.updatedIds.length} 筆、未匯入 {receipt.pending.length} 筆</p>
           <div className="import-results">{Object.entries(receipt.committed).map(([ref, id], index) => <div key={ref}>
             <Check aria-hidden="true" size={18} />
             <strong>{preview?.items.find(i => i.item.client_ref === ref) ? itemTitle(preview.items.find(i => i.item.client_ref === ref)!.item) : `匯入項目 ${index + 1}`}</strong>
@@ -538,13 +541,17 @@ function ImportWorkspace({ tripId, local, identity }: { tripId: string; local: b
             <span className="sr-only">{id}</span>
           </div>)}</div>
           <p>重複略過 {receipt.counts.DUPLICATE} 筆：相同候選不重複新增。衝突待處理 {receipt.counts.CONFLICT} 筆：保留原內容，請先核對。</p>
-          {receipt.pending.map(i => <p key={i.item.client_ref}>{itemTitle(i.item)}：{i.reasons.length ? i.reasons.map(reasonLabel).join('、') : '本次未選取，尚未寫入'}</p>)}
+          {unselected.length > 0 && <section aria-label="未勾選項目">
+            <h3>未勾選 {unselected.length} 筆（未匯入，可重新預覽再加入）</h3>
+            {unselected.map(i => <p key={i.item.client_ref}>{itemTitle(i.item)}：未勾選，未匯入</p>)}
+          </section>}
+          {unresolved.map(i => <p key={i.item.client_ref}>{itemTitle(i.item)}：{labels[i.classification]} · {i.reasons.filter(reason => reason !== 'preview_confirmation_required').map(reasonLabel).join('、')}</p>)}
           <Link href={`/trip/${tripId}/plan`} className="ui-btn ui-btn-secondary">看這批候選</Link>
           <Link href={`/trip/${tripId}`} className="ui-btn ui-btn-ghost">查看旅程</Link>
           <Disclosure summary="來源">{receipt.sources?.map(row => <div key={row.client_ref}>
             <p>{row.client_ref}</p>
             {row.sources.map((source, index) => <p key={index}>{source.visibility === 'personal' ? '私人來源' : '來源'}：{source.title ?? source.platform} · {source.url ?? '無網址'} · {fieldLabels[source.field] ?? '其他欄位'} · {source.description ?? ''} · 貼入／取得：{source.obtained_on} · {source.status === 'verified' ? '已查證' : '待查'}</p>)}</div>)}</Disclosure>
-          <Disclosure summary="待處理與警告">{receipt.pending.map(i => <p key={i.item.client_ref}>{itemTitle(i.item)}：{labels[i.classification]} · {i.reasons.map(reasonLabel).join('、')}</p>)}{receipt.warnings.length > 0 && <p>部分來源仍需查證，檢查日期不代表公告日期。</p>}</Disclosure>
+          <Disclosure summary="未匯入項目與警告">{unresolved.map(i => <p key={i.item.client_ref}>{itemTitle(i.item)}：{labels[i.classification]} · {i.reasons.filter(reason => reason !== 'preview_confirmation_required').map(reasonLabel).join('、')}</p>)}{receipt.warnings.length > 0 && <p>部分來源仍需查證，檢查日期不代表公告日期。</p>}</Disclosure>
           <Disclosure summary="技術資料">
             <p>{receipt.batchId}</p>
             <p>{classes.map(c => `${labels[c]} ${receipt.counts[c]}`).join('；')}</p>
@@ -559,7 +566,7 @@ function ImportWorkspace({ tripId, local, identity }: { tripId: string; local: b
               setPreview(response.data.preview);
               setSelected(response.data.preview.confirmableRefs);
               setReceipt(undefined);
-            })}>重新預覽待處理項目</Button>}
+            })}>重新預覽未匯入項目</Button>}
         </Card>
       )}
       {undoResult && undoResult.protectedRows.length > 0 && <Card>

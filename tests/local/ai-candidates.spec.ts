@@ -53,7 +53,22 @@ test('A01 A02 A06 A07: real adapter page, preview counts, selection, input and a
   await expect(page.locator('.import-item')).toHaveCount(10);await expect(page.getByLabel('選取 candidate-9',{exact:true})).toBeDisabled();await shot(page,'ai-A01-preview');
   for(const ref of [4,5,6,7,8,10]) await page.getByLabel(`選取 candidate-${ref}`,{exact:true}).uncheck();
   await confirm(page);await expect.poll(()=>count(f,'trip_bucket_list')).toBe(3);expect(count(f,'candidate_votes')).toBe(0);expect(count(f,'trip_itinerary')).toBe(0);
-  await page.reload();await page.getByRole('button',{name:'查看收據',exact:true}).click();await expect(page.locator('.import-receipt')).toContainText('新增 3 筆');
+  const receipt = page.locator('.import-receipt');
+  await expect(receipt).toContainText('本機合成資料庫 新增 3 筆、更新 0 筆、未匯入 6 筆');
+  await expect(receipt.getByRole('heading', {name:'未勾選 6 筆（未匯入，可重新預覽再加入）',exact:true})).toBeVisible();
+  await expect(receipt.getByText(/：未勾選，未匯入$/)).toHaveCount(6);
+  await expect(receipt).not.toContainText('確認後才會匯入');
+  await page.getByRole('button', {name:'重新預覽未匯入項目',exact:true}).click();
+  for (const ref of [4,5,6,7,8,10]) await expect(page.getByLabel(`選取 candidate-${ref}`,{exact:true})).toBeChecked();
+  for (const ref of [1,2,3,9]) await expect(page.getByLabel(`選取 candidate-${ref}`,{exact:true})).toBeDisabled();
+  await page.reload();await page.getByRole('button',{name:'查看收據',exact:true}).click();await expect(receipt).toContainText('新增 3 筆');
+  for (const theme of ['sky','postcard','aurora']) {
+    await page.evaluate(value=>document.documentElement.setAttribute('data-app-theme',value),theme);
+    await expect(receipt).toContainText('未勾選 6 筆（未匯入，可重新預覽再加入）');
+    await expect(receipt.getByText(/：未勾選，未匯入$/)).toHaveCount(6);
+    await expect(receipt).not.toContainText('確認後才會匯入');
+    await expect(receipt).not.toContainText('待處理 6 筆');
+  }
   // Both direct RPC and the real page must reject unauthorised callers.
   const denied=await rpc(s,outsider,'app_import_read',{p_trip:f.trip});expect(denied.ok).toBe(false);
   const anon=await http(s.API_URL,'/rest/v1/rpc/app_import_read',s.ANON_KEY,{method:'POST',body:{p_trip:f.trip}});expect(anon.ok).toBe(false);

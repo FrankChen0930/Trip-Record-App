@@ -50,7 +50,20 @@ test('A01 A02 A07 A08: prompt, ten candidates, bare/fenced reply, preview has no
   await confirm(page);
   await expect(page.locator('.import-receipt')).toContainText('MOCK 新增 3 筆');
   await expect(page.getByRole('link',{name:'看這批候選',exact:true})).toHaveAttribute('href',`/trip/${id(41)}/plan`);
+  const receipt = page.locator('.import-receipt');
+  await expect(receipt).toContainText('MOCK 新增 3 筆、更新 0 筆、未匯入 6 筆');
+  await expect(receipt.getByRole('heading', { name: '未勾選 6 筆（未匯入，可重新預覽再加入）', exact: true })).toBeVisible();
+  for (const name of ['合成韓屋展館', '合成書店', '合成公園', '合成夜景', '合成茶屋', '合成來源分歧館']) {
+    await expect(receipt.getByText(`${name}：未勾選，未匯入`, { exact: true })).toBeVisible();
+  }
+  await expect(receipt).not.toContainText('確認後才會匯入');
+  await expect(receipt).not.toContainText('待處理 6 筆');
   await shot(page,'receipt');
+  await page.getByRole('button', { name: '重新預覽未匯入項目', exact: true }).click();
+  await expect(page.locator('.import-item')).toHaveCount(10);
+  for (const ref of [4, 5, 6, 7, 8, 10]) await expect(page.getByLabel(`選取 candidate-${ref}`, { exact: true })).toBeChecked();
+  for (const ref of [1, 2, 3, 9]) await expect(page.getByLabel(`選取 candidate-${ref}`, { exact: true })).toBeDisabled();
+
   // Same unedited draft keeps its request id after returning to the input.
   await page.getByRole('button',{name:'重新選擇',exact:true}).click();
   await expect(page.getByLabel('貼上 AI 回覆')).toHaveValue(`\`\`\`json\n${raw}\n\`\`\``);
@@ -60,9 +73,12 @@ test('A01 A02 A07 A08: prompt, ten candidates, bare/fenced reply, preview has no
   await page.getByLabel('貼上 AI 回覆').fill('{"candidates":[{"name":"合成新草稿不得混入舊收據"}]}');await preview(page);
   await page.getByRole('button',{name:'查看收據',exact:true}).click();await expect(page.locator('.import-receipt')).toContainText('MOCK 新增 3 筆');
   await expect(page.locator('.import-receipt')).not.toContainText('合成新草稿不得混入舊收據');
-  await expect(page.getByRole('button',{name:'重新預覽待處理項目',exact:true})).toHaveCount(0);
+  await expect(page.getByRole('button',{name:'重新預覽未匯入項目',exact:true})).toHaveCount(0);
   await page.reload();await page.getByRole('button',{name:'查看收據',exact:true}).click();
   await expect(page.locator('.import-receipt')).toContainText('MOCK 新增 3 筆');
+  await expect(receipt).toContainText('未勾選 6 筆（未匯入，可重新預覽再加入）');
+  await expect(receipt.getByText(/：未勾選，未匯入$/, { exact: false })).toHaveCount(6);
+  await expect(receipt).not.toContainText('確認後才會匯入');
   await page.getByRole('button',{name:'撤銷批次',exact:true}).click();await expect(page.getByText(/撤銷完成：3 筆/)).toBeVisible();
   await page.getByRole('button',{name:'撤銷批次',exact:true}).click();await expect(page.getByText(/已撤銷 3 筆/)).toBeVisible();
   expect(mock.writes).toEqual([]);
