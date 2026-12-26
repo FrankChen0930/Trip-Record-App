@@ -86,34 +86,10 @@ export default function CandidateCard({ candidate: c, data, myId, planId, tripId
       <div className="plan-vote-bar" aria-hidden="true">
         {preferences.map((p, i) => <span key={p.value} data-level={i} style={{ flex: tally.counts[i] }} />)}
       </div>
-      <div className="plan-vote-levels">
-        {preferences.map((p, i) => (<div key={p.value} data-level={i} data-empty={tally.counts[i] === 0}>
-          <span aria-label={`${p.label} ${tally.counts[i]}`}>{p.value === -3 ? '不安排' : p.label} {tally.counts[i]}</span>
-        </div>))}
-      </div>
-    </div>
-    <div className="plan-voter-row">
-      {preferences.map((p, i) => (
-        <span key={p.value} className="plan-voter-group" data-level={i}>
-          <span className="sr-only">{p.label}：</span>
-          {data.eligible.filter(m => votes.some(v => v.candidate_id === c.id && v.member_id === m.member_id && v.preference === p.value)).map(m => (
-            <Avatar key={m.member_id} id={m.member_id} name={m.nickname} size={22} labelled />
-          ))}
-        </span>
-      ))}
-      {tally.missing.length > 0 && (
-        <span
-          className="plan-missing"
-          aria-label={`尚未回覆：${data.eligible.filter(m => tally.missing.includes(m.member_id)).map(m => m.nickname).join('、')}`}
-        >
-          <span>還沒投：</span>
-          {data.eligible.filter(m => tally.missing.includes(m.member_id)).map(m => <Avatar key={m.member_id} id={m.member_id} name={m.nickname} size={22} labelled />)}
-        </span>
-      )}
     </div>
     <div className="plan-my-vote-label">
-      <span>我的意見</span>
-      {choice !== null && <button type="button" disabled={!writable || vote.isPending} onClick={() => choose(null)}>撤回</button>}
+      <span>我的意見：{choice === null ? '我還沒投' : preferences.find(p => p.value === choice)?.label}</span>
+      <button type="button" disabled={!writable || vote.isPending || choice === null} onClick={() => choose(null)}>撤回</button>
     </div>
     <div role="radiogroup" aria-label={`${c.title} 我的意見`} aria-busy={vote.isPending} className="plan-vote-buttons">
       {preferences.map((p, i) => {
@@ -151,6 +127,31 @@ export default function CandidateCard({ candidate: c, data, myId, planId, tripId
       onClick={onPlace}
     >排入</Button>
     <Disclosure summary="更多">
+      <div className="plan-vote-levels">
+        {preferences.map((p, i) => (<div key={p.value} data-level={i} data-empty={tally.counts[i] === 0}>
+          <span aria-label={`${p.label} ${tally.counts[i]}`}>{p.value === -3 ? '不安排' : p.label} {tally.counts[i]}</span>
+        </div>))}
+      </div>
+    <div className="plan-voter-row">
+      {preferences.map((p, i) => (
+        <span key={p.value} className="plan-voter-group" data-level={i}>
+          <span className="sr-only">{p.label}：</span>
+          {data.eligible.filter(m => votes.some(v => v.candidate_id === c.id && v.member_id === m.member_id && v.preference === p.value)).map(m => (
+            <Avatar key={m.member_id} id={m.member_id} name={m.nickname} size={22} labelled />
+          ))}
+        </span>
+      ))}
+      {tally.missing.length > 0 && (
+        <span
+          className="plan-missing"
+          aria-label={`尚未回覆：${data.eligible.filter(m => tally.missing.includes(m.member_id)).map(m => m.nickname).join('、')}`}
+        >
+          <span>還沒投：</span>
+          {data.eligible.filter(m => tally.missing.includes(m.member_id)).map(m => <Avatar key={m.member_id} id={m.member_id} name={m.nickname} size={22} labelled />)}
+        </span>
+      )}
+    </div>
+
       {c.note && <p>{c.note}</p>}
       {note?.note && <p>
         <Lock aria-hidden="true" size={14} />

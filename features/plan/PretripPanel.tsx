@@ -34,6 +34,7 @@ export default function PretripPanel({ trip, disabled = false, showDayZero = fal
 }) {
   const { toast } = useToast();
   const { confirm } = useConfirm();
+  const [unvoted, setUnvoted] = useState<Set<string> | null>(null);
   const [placing, setPlacing] = useState<BucketItem | null>(null);
   const [time, setTime] = useState('');
   const destination = useDestinations(trip.id);
@@ -92,7 +93,7 @@ export default function PretripPanel({ trip, disabled = false, showDayZero = fal
     </div>;
   if (!data)
     return null;
-  const visible = data.candidates.filter(c => (!listId || data.links.some(l => l.list_id === listId && l.candidate_id === c.id)) && (showPlaced || !placementCount(data.items, c.id, planId)));
+  const visible = [...data.candidates].sort((a, b) => (a.created_at ?? '').localeCompare(b.created_at ?? '') || a.id.localeCompare(b.id)).filter(c => (!unvoted || unvoted.has(c.id)) && (!listId || listId === '__unvoted__' || data.links.some(l => l.list_id === listId && l.candidate_id === c.id)) && (showPlaced || !placementCount(data.items, c.id, planId)));
   const selectedItems = data.items.filter(i => i.plan_id === planId).sort((a, b) => a.day - b.day || (a.start_time ?? '99').localeCompare(b.start_time ?? '99'));
   const dayCount = trip.end_date ? Math.round((Date.parse(trip.end_date) - Date.parse(trip.start_date)) / 86400000) + 1 : 1;
   const days = Array.from({ length: dayCount }, (_, i) => showDayZero ? i : i + 1);
@@ -123,13 +124,20 @@ export default function PretripPanel({ trip, disabled = false, showDayZero = fal
         >新增候選</Button>
       </div>
       <div className="plan-filter-row">
-        <select aria-label="候選清單" className={field} value={listId} onChange={e => setListId(e.target.value)}>
+        <select aria-label="候選清單" className={field} value={listId} onChange={e => {
+          const value = e.target.value;
+          setListId(value);
+          // Snapshot the filter: submitting a vote must not remove a card under the finger.
+          setUnvoted(value === '__unvoted__' ? new Set(data.candidates.filter(c => !data.votes.some(v => v.candidate_id === c.id && v.member_id === myId)).map(c => c.id)) : null);
+        }}>
           <option value="">全部候選</option>
+          <option value="__unvoted__">我還沒投</option>
           {data.lists.map(l => <option key={l.id} value={l.id}>{l.name}</option>)}</select>
         <label className="plan-check plan-placed-toggle" data-checked={showPlaced}>
           <input type="checkbox" checked={showPlaced} onChange={e => setShowPlaced(e.target.checked)} />
           顯示已安排</label>
       </div>
+      {unvoted && <p className="ui-muted text-xs">投票後留在原位；切換篩選可更新清單。</p>}
     </div>
     {error && <p role="alert">{error}</p>}
     {!writable && <p className="plan-shared-note">目前僅供檢視，無法投票或更改安排。</p>}

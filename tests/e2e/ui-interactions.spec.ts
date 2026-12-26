@@ -50,13 +50,19 @@ test('a burst of taps on a vote sends one write and shows the choice before the 
 
 test('a failed vote rolls back to the previous choice and says so', async ({ page, mock }) => {
   const { card, votes } = await candidate(page, mock);
-  await page.route('**/rest/v1/rpc/app_pretrip_write', async route => {
+  const fail = async (route: import('@playwright/test').Route) => {
     if (isVote(route.request().postData())) await route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ message: 'Synthetic vote failure' }) });
     else await route.fallback();
-  });
+  };
+  await page.route('**/rest/v1/rpc/app_pretrip_write', fail);
   const must = votes.getByRole('radio', { name: '必去', exact: true });
   await must.click();
   await expect(card).toContainText('投票失敗，已恢復原本意見，請重試。');
   await expect(must).toHaveAttribute('aria-checked', 'false');
   await expect(card).toContainText('已投 0／2');
+  await page.unroute('**/rest/v1/rpc/app_pretrip_write', fail);
+  await must.click();
+  await expect(must).toHaveAttribute('aria-checked', 'true');
+  await expect(card).toContainText('已投 1／2');
+  await expect(card.getByRole('alert')).toHaveCount(0);
 });
