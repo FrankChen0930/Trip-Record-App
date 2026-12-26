@@ -65,3 +65,8 @@ test('import verification owns a synthetic fixture instead of adding trial membe
   assert.match(source,/clientFor\(f\.member\)/);
   assert.doesNotMatch(source,/readCredentials|emailFor|uuid\(10\)|login\('alpha'\)/);
 });
+
+test('trial trip counter import has no service side effects',()=>{
+  const r=spawnSync(process.execPath,['--input-type=module','-e',"await import('./scripts/local/count-trial-trips.mjs')"],{encoding:'utf8',timeout:10000});
+  assert.equal(r.status,0,r.stderr);assert.equal(r.stdout,'');
+});
