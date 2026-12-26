@@ -76,7 +76,23 @@ node --experimental-strip-types scripts/import/bench-read-perf.mjs
 
 歷史上限案例先在 `/tmp` 複本換回 `108f226` 的 service，單獨執行新增測試：預期失敗 1/1（Missing expected rejection）；還原最終程式後 34/34 通過。沒有刪測試或放寬斷言。初版量測 fixture 的切換測試會推進 version，曾造成 equality 失敗；改為在相同狀態比較，仍完整斷言 version。
 
-最終瀏覽器／完整 DB／建置結果補列於交付段落。
+最終應用程式內容為 `60a540c`；SQL 提案與原始量測提交為 `72bca04`。最後的交付提交只補此驗證文件，不變動受測程式。
+
+最終 mock 在共用 `flock /tmp/trip-e2e.lock` 內依序執行，每次只一個 project；先設定使用者指定的 `LD_LIBRARY_PATH` 與 `FONTCONFIG_FILE`。外層實際命令為 `flock /tmp/trip-e2e.lock python3 /tmp/phase4a-perf-run-final.py`，其中每個子命令及結果如下（`TRIP_E2E_PROJECTS` 由 runner 設為該次 project）：
+
+| 子命令 | 結果 |
+| --- | --- |
+| `npx playwright test --config=playwright.ai.config.ts --project=desktop-chromium` | 10 passed／0 failed／0 skipped |
+| `npx playwright test --config=playwright.ai.config.ts --project=mobile-pixel` | 10 passed／0 failed／0 skipped |
+| `npx playwright test --config=playwright.ai.config.ts --project=mobile-iphone` | 10 passed／0 failed／0 skipped |
+| `npx playwright test --project=phase1-management tests/e2e/pretrip.spec.ts` | 2 passed／0 failed／0 skipped（390／1365 寬候選池） |
+| `node scripts/dev/with-isolated-env.mjs -- npm run build` | exit 0，17/17 靜態頁；與 dev/e2e 分開執行 |
+
+共 32 passed／0 failed／0 skipped／0 flaky。三個匯入 project 分別為 1440／390／390 寬，包含 360／430、三主題、錯誤保留輸入、選三筆、重送、舊版本、換帳號、原 JSON、歷史與撤銷。截圖與逐項 JSON／log 均在本 worktree 的 `test-results/finish/perf/`（git-ignored）；原始 PGlite 數字另有前述已提交 JSON。
+
+啟動失敗紀錄：早先 mobile-pixel 有一次 webServer 啟動失敗（0 案例執行），因已結束的桌面沙箱留下 PID 鎖，另一 PID namespace 的同號程序被誤判為存活。先以主機唯讀程序查核確認此 worktree 的隔離目錄沒有伺服器，才在共用鎖內移除本 worktree 的閒置鎖，改在可看見真 PID 的環境依序重跑全部最終 mock 與建置。沒有停止其他 worker、改 timeout、force click 或忽略失敗。
+
+本輪未執行真 PostgreSQL／PostgREST／Windows Edge 或 Docker；沒有套用 SQL 提案到 B/C 層。PGlite 的 251 個 DB 回歸測試載入原 upgrade manifest，並非把提案當成既有 migration；提案的相等／拒絕／rollback 證據來自非預設 benchmark。此界線不能以 mock 通過替代。
 
 協調者使用此 worker 分支的應用程式碼，在指定合成測試服務執行：
 
