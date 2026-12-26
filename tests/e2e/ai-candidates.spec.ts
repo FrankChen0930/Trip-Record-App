@@ -92,10 +92,10 @@ test('A03: two pages confirm the same batch concurrently, history recovers reply
 test('A02 A03 A06: missing dependency, stale version and foreign full JSON targets refuse without writes',async({page,context})=>{
   const request={schema_version:'1.0',request_id:'synthetic-deps',mode:'preview',target:{type:'trip',id:id(41)},items:[{client_ref:'a',kind:'candidate',payload:{name_zh:'合成依賴甲'},sources:[],depends_on:[]},{client_ref:'b',kind:'candidate',payload:{name_zh:'合成依賴乙'},sources:[],depends_on:['a']}]};
   await page.goto(path);await page.getByText('進階：貼上 JSON',{exact:true}).click();await page.getByLabel('貼上 JSON').fill(JSON.stringify({...request,target:{type:'trip',id:id(42)}}));await page.getByRole('button',{name:'驗證並預覽',exact:true}).click();await expect(page.getByRole('main').getByRole('alert')).toContainText('目標與目前旅程不同');
-  await page.getByLabel('貼上 JSON').fill(JSON.stringify(request));await page.getByRole('button',{name:'驗證並預覽',exact:true}).click();await expect(page.getByLabel('選取 a',{exact:true})).toBeVisible();await page.getByLabel('選取 a',{exact:true}).uncheck();await page.getByRole('button',{name:'確認所選項目',exact:true}).click();await page.getByRole('dialog').getByRole('button',{name:'套用至 MOCK',exact:true}).click();await expect(page.getByRole('main').getByRole('alert')).toContainText('請勾選需要的相依項目');await expect(page.getByLabel('選取 a',{exact:true})).not.toBeChecked();
+  await page.getByLabel('貼上 JSON').fill(JSON.stringify(request));await page.getByRole('button',{name:'驗證並預覽',exact:true}).click();await expect(page.getByLabel('選取 a',{exact:true})).toBeVisible();await page.getByLabel('選取 a',{exact:true}).uncheck();await page.getByRole('button',{name:'確認所選項目',exact:true}).click();await page.getByRole('dialog').getByRole('button',{name:'套用至 MOCK',exact:true}).click();await expect(page.getByRole('main').getByRole('alert')).toContainText('請勾選需要的相依項目');await expect(page.getByRole('dialog')).toHaveCount(0);await expect(page.getByRole('button',{name:'確認所選項目',exact:true})).toBeFocused();await expect(page.getByLabel('選取 a',{exact:true})).not.toBeChecked();
   await page.keyboard.press('Escape');
   const other=await context.newPage();await other.goto(path);await other.getByRole('button',{name:'從 AI 對話加入',exact:true}).click();await other.getByLabel('貼上 AI 回覆').fill('{"candidates":[{"name":"合成改變版本"}]}');await preview(other);await confirm(other);
-  await page.getByLabel('選取 a',{exact:true}).check();await page.getByRole('button',{name:'確認所選項目',exact:true}).click();await page.getByRole('dialog').getByRole('button',{name:'套用至 MOCK',exact:true}).click();await expect(page.getByRole('main').getByRole('alert')).toContainText('資料已變更');await other.close();
+  await page.getByLabel('選取 a',{exact:true}).check();await page.getByRole('button',{name:'確認所選項目',exact:true}).click();await page.getByRole('dialog').getByRole('button',{name:'套用至 MOCK',exact:true}).click();await expect(page.getByRole('main').getByRole('alert')).toContainText('資料已變更');await expect(page.getByRole('dialog')).toHaveCount(0);await other.close();
 });
 test('360/430 panels and text fit all themes, input changes require a fresh preview',async({page})=>{
   await enter(page);
@@ -143,7 +143,7 @@ test('A03: double clicks insert once; a lost action reply is recovered from hist
     else await route.fallback();
   });
   await page.getByRole('dialog').getByRole('button',{name:'套用至 MOCK',exact:true}).click();
-  await expect.poll(()=>lost).toBe(true);await expect(page.getByRole('main').getByRole('alert')).toBeVisible();
+  await expect.poll(()=>lost).toBe(true);await expect(page.getByRole('main').getByRole('alert')).toContainText('未收到操作結果');await expect(page.getByRole('dialog')).toHaveCount(0);
   await page.reload();await expect(page.locator('.import-history-card')).toHaveCount(2);
   await page.getByRole('button',{name:'查看收據',exact:true}).first().click();await expect(page.locator('.import-receipt')).toContainText('MOCK 新增 1 筆');
 });

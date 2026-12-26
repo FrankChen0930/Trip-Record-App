@@ -175,13 +175,14 @@ function ImportWorkspace({ tripId, local, identity }: { tripId: string; local: b
   const [atomic, setAtomic] = useState(false), [dialog, setDialog] = useState(false), [receipt, setReceipt] = useState<Receipt>(), [history, setHistory] = useState<Receipt[]>([]);
   const [undoResult, setUndoResult] = useState<UndoPlan>();
   const [error, setError] = useState(''), [message, setMessage] = useState(''), [busy, setBusy] = useState(false);
+  const confirmationKey = useId();
   function openConfirmation() {
-    if (!window.history.state?.importConfirm) window.history.pushState({ ...window.history.state, importConfirm: true }, '');
+    if (window.history.state?.importConfirm !== confirmationKey) window.history.pushState({ ...window.history.state, importConfirm: confirmationKey }, '');
     setDialog(true);
   }
   function closeConfirmation() {
     setDialog(false);
-    if (window.history.state?.importConfirm) window.history.back();
+    if (window.history.state?.importConfirm === confirmationKey) window.history.back();
   }
   useEffect(() => {
     if (!dialog) return;
@@ -190,12 +191,12 @@ function ImportWorkspace({ tripId, local, identity }: { tripId: string; local: b
     return () => window.removeEventListener('popstate', back);
   }, [dialog]);
   useEffect(() => () => {
-    if (window.history.state?.importConfirm) {
+    if (window.history.state?.importConfirm === confirmationKey) {
       const state = { ...window.history.state };
       delete state.importConfirm;
       window.history.replaceState(state, '');
     }
-  }, []);
+  }, [confirmationKey]);
 
   useEffect(() => {
     let active = true;
@@ -228,6 +229,7 @@ function ImportWorkspace({ tripId, local, identity }: { tripId: string; local: b
       await fn();
     } catch (e) {
       setError(e instanceof Error ? e.message : '操作失敗');
+      if (dialog) closeConfirmation();
     } finally {
       running.current = false;
       setBusy(false);
