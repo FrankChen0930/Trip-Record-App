@@ -27,7 +27,7 @@
 
 型別：`npm run typecheck`。單元：`npm test`。腳本：`npm run test:scripts`。對 git diff 所列 TS／TSX／MJS 執行 `npx eslint <changed files>`。
 
-Mock 使用 `playwright.ai.config.ts`，只開既有 import 旗標合成伺服器；桌面 1440、兩手機 390，另檢查 360／430 × 三主題。每次只跑一個 project：
+新案例也登錄到既有 ai-import-mobile 旗標分組；一般旗標關閉的 base projects 會依原矩陣規則排除。Mock 使用 `playwright.ai.config.ts`，只開既有 import 旗標合成伺服器；桌面 1440、兩手機 390，另檢查 360／430 × 三主題。每次只跑一個 project：
 
 ```bash
 export LD_LIBRARY_PATH=$HOME/.local/share/trip-record-pwlibs/root/usr/lib/x86_64-linux-gnu
