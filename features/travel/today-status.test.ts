@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { fixedItineraryZone, todayStatus, todayTransportLabel } from './today-status.ts';
+import { fixedItineraryZone, initialItineraryDay, itineraryTodayDay, todayStatus, todayTransportLabel } from './today-status.ts';
 import { localDate, todayWallet } from './selection.ts';
 import type { Wallet } from './types.ts';
 
@@ -86,4 +86,37 @@ test('persisted itinerary zone and stable legacy fallback never follow browser o
   assert.equal(fixedItineraryZone('Asia/Taipei', now, [{ start_date: '2026-12-26', end_date: '2026-12-30', timezone: 'Asia/Seoul' }], stays), 'Asia/Seoul');
   assert.equal(fixedItineraryZone(undefined, now, [], [], [{ dep_local: '2026-12-26T08:00', arr_tz: 'Asia/Seoul' }]), 'Asia/Seoul');
   assert.equal(fixedItineraryZone(undefined, now), 'Asia/Taipei');
+});
+
+
+test('first day selection shares today calendar across midnight, destinations and device zones', () => {
+  const days = [1, 2, 3, 4, 5];
+  for (const device of ['America/Los_Angeles', 'UTC', 'Asia/Seoul']) {
+    const previous = process.env.TZ;
+    try {
+      process.env.TZ = device;
+      for (const [time, declared, destination, expected] of [
+        ['2026-12-26T15:30Z', 'Asia/Taipei', false, 1],
+        ['2026-12-26T16:00Z', 'Asia/Taipei', false, 2],
+        ['2026-12-26T15:30Z', 'Asia/Seoul', false, 2],
+        ['2026-12-26T15:30Z', 'Asia/Taipei', true, 2],
+      ] as const) {
+        const now = new Date(time);
+        const zone = fixedItineraryZone(declared, now, destination ? [{ start_date: '2026-12-26', end_date: '2026-12-30', timezone: 'Asia/Seoul' }] : []);
+        assert.equal(initialItineraryDay(null, '2026-12-26', days, zone, now), expected);
+        assert.equal(itineraryTodayDay('2026-12-26', zone, now), expected);
+        assert.equal(initialItineraryDay('1', '2026-12-26', days, zone, now), 1);
+        assert.equal(initialItineraryDay('99', '2026-12-26', days, zone, now), expected);
+      }
+    } finally { if (previous === undefined) delete process.env.TZ; else process.env.TZ = previous; }
+  }
+});
+test('first day selection retains before/after defaults and valid Day 0 links', () => {
+  for (const now of ['2026-12-20T00:00Z', '2027-01-01T00:00Z']) {
+    assert.equal(initialItineraryDay(null, '2026-12-26', [1, 2, 3], 'Asia/Taipei', new Date(now)), 1);
+    assert.equal(initialItineraryDay('2', '2026-12-26', [1, 2, 3], 'Asia/Taipei', new Date(now)), 2);
+  }
+  const now = new Date('2026-12-26T16:00Z');
+  assert.equal(initialItineraryDay(null, '2026-12-26', [0, 1, 2], 'Asia/Taipei', now, true), 1);
+  assert.equal(initialItineraryDay('0', '2026-12-26', [0, 1, 2], 'Asia/Taipei', now, true), 0);
 });

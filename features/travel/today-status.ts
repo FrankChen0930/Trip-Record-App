@@ -24,13 +24,25 @@ export function fixedItineraryZone(declared: unknown, now: Date, destinations: r
   return [stayZone, arrivalZone].find(zone => zone && isTimeZone(zone)) ?? 'Asia/Taipei';
 }
 
+/** One calendar mapping for the today card, links and first day selection. */
+export function itineraryTodayDay(startDate: string, zone: string, now: Date, dayZero = false) {
+  return tripDay(startDate, localDate(now, zone)) - (dayZero ? 1 : 0);
+}
+
+/** Valid links win; outside the trip keep the existing first-day default. */
+export function initialItineraryDay(requested: string | null, startDate: string, days: readonly number[], zone: string, now: Date, dayZero = false) {
+  if (requested !== null && /^\d+$/.test(requested) && days.includes(Number(requested))) return Number(requested);
+  const today = itineraryTodayDay(startDate, zone, now, dayZero);
+  return days.includes(today) ? today : days[0];
+}
+
 /** Fixed trip zone, calendar day and wall clocks; never reads the browser zone.
  * Windows are [start, end). Without an end, a stop is a point in time.
  * Untimed stops remain pending after timed stops finish. Tickets are separate.
  */
 export function todayStatus<T extends Stop>(items: readonly T[], startDate: string, zone: string, now: Date, dayZero = false): TodayStatus<T> {
   const date = localDate(now, zone);
-  const day = tripDay(startDate, date) - (dayZero ? 1 : 0);
+  const day = itineraryTodayDay(startDate, zone, now, dayZero);
   const today = items.filter(item => item.day === day && item.item_type !== 'ticket');
   const base = { date };
   if (!today.length) return { ...base, label: '今天還沒排行程' };

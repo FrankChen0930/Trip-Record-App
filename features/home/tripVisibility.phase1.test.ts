@@ -17,3 +17,16 @@ test('summary merge is an allowlist: no accidental raw rows, spectator group or 
   assert.deepEqual(merged, [{ ...summary, group_id: null, shared_preview: true }]);
   assert.deepEqual(mergeTripSummaries([trip], [{ ...summary, id: trip.id }]), [trip]);
 });
+
+test('home counts each summary once, including summary-only trips; group filters use readable group fields', () => {
+  const preview = { id: 'summary-only', name: '合成共用摘要', start_date: '2027-01-18', end_date: null, cover_url: null };
+  const summaries = [{ id: trip.id, name: trip.name, start_date: trip.start_date, end_date: trip.end_date, cover_url: null }, preview];
+  const viewer = { myId: 'demo-member', isAdmin: false, myGroupIds: ['demo-other-group'] };
+  const merged = mergeTripSummaries([trip], summaries);
+  assert.equal(merged.length, summaries.length);
+  assert.equal(new Set(merged.map(t => t.id)).size, merged.length);
+  assert.equal(merged.filter(t => t.shared_preview).length, 1);
+  assert.deepEqual(filterHomeTrips(merged, viewer, 'demo-other-group', true), [trip]);
+  // A summary is not another copy of the participating trip.
+  assert.deepEqual(mergeTripSummaries([trip], [summaries[0]]), [trip]);
+});

@@ -14,7 +14,7 @@ import { travelEnabled } from '@/features/travel/api';
 import { FixedTimeline } from '@/features/travel/FixedTimeline';
 import { TodayCard } from '@/features/travel/TodayCard';
 import { useTravel } from '@/features/travel/hooks';
-import { fixedItineraryZone } from '@/features/travel/today-status';
+import { fixedItineraryZone, initialItineraryDay } from '@/features/travel/today-status';
 import { useEffect, useState, useRef, useMemo } from 'react';
 import { useParams } from 'next/navigation';
 import { TransitionLink } from '@/features/transitions/TransitionLink';
@@ -38,7 +38,7 @@ import DayStrip from '@/features/itinerary/components/DayStrip';
 import DaySummary from '@/features/itinerary/components/DaySummary';
 import DayTimeline from '@/features/itinerary/components/DayTimeline';
 import StayCard from '@/features/itinerary/components/StayCard';
-import { currentStopId, dayDate, isToday, numberedPoints, tripProgress, mapLinks, midpointTime } from '@/features/itinerary/detail';
+import { dayDate, numberedPoints, tripProgress, mapLinks, midpointTime } from '@/features/itinerary/detail';
 import { useGroups } from '@/features/groups/hooks/useGroups';
 import './detail.css';
 import { useDayTravelTimes } from '@/features/map/hooks/useOsrmRoute';
@@ -60,7 +60,7 @@ export default function TripMasterPage() {
   const tripZone = fixedItineraryZone(tripInfo && 'start_timezone' in tripInfo ? tripInfo.start_timezone : undefined, new Date(), DESTINATIONS ? destinations.query.data?.segments : [], travel.data?.stays, travel.data?.flights);
   // p9：票券名單限定為旅程所屬身分組的成員
   const { data: members, error: rosterError, isLoading: rosterLoading } = useTripMembers(tripId);
-  const { data: itineraryBundle, isLoading: loading, refetch: refetchItinerary } = useItinerary(tripId);
+  const { data: itineraryBundle, isLoading: loading, isPending: itineraryPending, isError: itineraryError, refetch: refetchItinerary } = useItinerary(tripId);
   const data = useMemo(() => itineraryBundle?.items ?? [], [itineraryBundle]);
   const accommodations = tripInfo?.legacy_eligible === false ? [] : itineraryBundle?.accommodations ?? [];
   const saveItinerary = useSaveItinerary(tripId);
@@ -72,8 +72,7 @@ export default function TripMasterPage() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [highlightedId, setHighlightedId] = useState<string | null>(null);
   const [mapExpanded, setMapExpanded] = useState(false);
-  const autoScrolled = useRef<string | null>(null);
-  const selectedDay = useRef(false);
+  const initializedTrip = useRef<string | null>(null);
   const { data: groups = [] } = useGroups();
   const [isImportOpen, setImportOpen] = useState(false);
   const [activeDay, setActiveDay] = useState(1);
@@ -97,20 +96,23 @@ export default function TripMasterPage() {
     return location.split(/[\/\+、，,]/).map(s => s.trim()).filter(Boolean);
   }, [location]);
   useEffect(() => {
+    if (!tripId || !tripInfo || initializedTrip.current === tripId ||
+      (DESTINATIONS && destinations.query.isPending) || (travelEnabled && travel.isPending)) return;
     const frame = requestAnimationFrame(() => {
+      // Resolve once per entry. Polling, midnight and destination updates must
+      // never take the selected day away from the person reading another day.
       let saved = false;
-      try { saved = DESTINATIONS ? (destinations.query.data?.day_zero ?? false) : localStorage.getItem(`trip_${tripId}_dayZero`) === 'true'; } catch { /* 儲存受限時保留預設日期。 */ }
+      try { saved = DESTINATIONS ? (destinations.query.data?.day_zero ?? false) : localStorage.getItem(`trip_${tripId}_dayZero`) === 'true'; } catch { /* Use the first numbered day when storage is unavailable. */ }
       setShowDayZero(saved);
-      const requested = new URLSearchParams(window.location.search).get('day');
-      const first = saved ? 0 : 1;
-      const count = tripInfo?.start_date ? tripProgress(tripInfo.start_date, tripInfo.end_date).total : 0;
-      const initial = requested !== null && /^\d+$/.test(requested) && Number(requested) >= first && Number(requested) < first + count ? Number(requested) : first;
+      const count = tripProgress(tripInfo.start_date, tripInfo.end_date).total;
+      const validDays = Array.from({ length: count }, (_, index) => index + (saved ? 0 : 1));
+      const initial = initialItineraryDay(new URLSearchParams(window.location.search).get('day'), tripInfo.start_date, validDays, tripZone, new Date(), saved);
+      initializedTrip.current = tripId;
       setActiveDay(initial);
       setDay(initial);
-      autoScrolled.current = null;
     });
     return () => cancelAnimationFrame(frame);
-  }, [tripId, destinations.query.data?.day_zero, tripInfo?.start_date, tripInfo?.end_date]);
+  }, [tripId, tripInfo, destinations.query.isPending, destinations.query.data?.day_zero, travel.isPending, tripZone]);
   const memberNicknames = useMemo(() => members.map(m => m.nickname), [members]);
   const updateMemberTicket = (itinerary_id: string, member_name: string, ticket_link: string | null, is_ready: boolean) => {
     updateTicket.mutate({ itinerary_id, member_name, ticket_link, is_ready });
@@ -133,19 +135,6 @@ export default function TripMasterPage() {
   const scrollToStop = (id: string) => {
     itemRefs.current[id]?.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth', block: 'center' });
   };
-  useEffect(() => {
-    if (!selectedDay.current || loading || !isToday(tripInfo?.start_date, activeDay, showDayZero, new Date(), tripZone)) return;
-    const key = `${tripId}:${activeDay}`;
-    if (autoScrolled.current === key) return;
-    const id = currentStopId(currentItems, new Date(), tripZone);
-    if (!id) return;
-    const frame = requestAnimationFrame(() => {
-      if (!itemRefs.current[id]) return;
-      autoScrolled.current = key;
-      itemRefs.current[id]?.scrollIntoView({ block: 'center', behavior: 'instant' });
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [loading, tripInfo?.start_date, activeDay, showDayZero, currentItems, tripId, tripZone]);
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!location) { toast('請填寫地點', 'warning'); return; }
@@ -268,8 +257,8 @@ export default function TripMasterPage() {
         </div>
         {tripId && <TripMore tripId={tripId} onSpreadsheet={() => setImportOpen(true)} />}
       </div>
-      {travelEnabled && tripInfo && <TodayCard trip={tripInfo} items={data} onSelectDay={value => {
-        selectedDay.current = true; setActiveDay(value); setDay(value); setHighlightedId(null);
+      {travelEnabled && tripInfo && <TodayCard trip={tripInfo} items={data} itemsState={itineraryPending ? 'loading' : itineraryError ? 'error' : 'ready'} onSelectDay={value => {
+        initializedTrip.current = tripId ?? null; setActiveDay(value); setDay(value); setHighlightedId(null);
         document.querySelector('.detail-days')?.scrollIntoView({ block: 'start', behavior: 'auto' });
       }} />}
       <DayStrip
@@ -280,7 +269,7 @@ export default function TripMasterPage() {
         dayZero={showDayZero}
         items={data}
         stays={accommodations}
-        onSelect={value => { selectedDay.current = true; setActiveDay(value); setDay(value); setHighlightedId(null); }}
+        onSelect={value => { initializedTrip.current = tripId ?? null; setActiveDay(value); setDay(value); setHighlightedId(null); }}
       />
       <main className="detail-body">
         <section className="trip-detail-tiles detail-main">

@@ -13,7 +13,7 @@ import { Button } from '@/components/ui/Button';
 import { useCurrentMember } from '@/features/members/hooks/useCurrentMember';
 import type { Trip, ItineraryItem } from '@/lib/types';
 import { todayWallet, tonightStays, localDate, instant, safeTravelUrl } from './selection';
-import { fixedItineraryZone, todayStatus, todayTransportLabel } from './today-status';
+import { fixedItineraryZone, itineraryTodayDay, todayStatus, todayTransportLabel } from './today-status';
 import { useTravel } from './hooks';
 import { isTimeZone } from '@/lib/domain/time';
 import { categories, type Wallet } from './types';
@@ -21,7 +21,7 @@ import { TravelDetails } from './TravelDetails';
 import { timeLabel, zoneCity } from './time-label';
 import './travel.css';
 export const categoryIcons = { flight: '✈️', lodging: '🏨', transport: '🚆', ticket: '🎟️', experience: '✨', restaurant: '🍴', rental: '🚗', internet: '📶', insurance: '🛡️', other: '📎' };
-export function TodayCard({ trip, items, home = false, onSelectDay }: { trip: Trip; items: ItineraryItem[]; home?: boolean; onSelectDay?: (day: number) => void }) {
+export function TodayCard({ trip, items, home = false, itemsState = 'ready', onSelectDay }: { trip: Trip; items: ItineraryItem[]; home?: boolean; itemsState?: 'loading' | 'error' | 'ready'; onSelectDay?: (day: number) => void }) {
   const destination = useDestinations(trip.id);
   const query = useTravel(trip.id);
   const { myId } = useCurrentMember();
@@ -57,6 +57,9 @@ export function TodayCard({ trip, items, home = false, onSelectDay }: { trip: Tr
   const todayZoneLabel = zone === 'UTC' ? zoneCity(zone) : `${zoneCity(zone)}時間`;
   const segments = [...(data?.flights ?? []).filter(f => data?.passengers.some(p => p.segment_id === f.id && p.member_id === myId)).map(f => ({ id: f.id, label: `${f.flight_no ?? '航班'} ${f.dep_airport ?? ''} → ${f.arr_airport ?? ''}`, dep: f.dep_local, arr: f.arr_local, depTz: f.dep_tz, arrTz: f.arr_tz })), ...(data?.transports ?? []).filter(t => t.dep_local && t.dep_tz).map(t => ({ id: t.id, label: `${t.from_station ?? ''} → ${t.to_station ?? ''}`, dep: t.dep_local!, arr: t.arr_local, depTz: t.dep_tz!, arrTz: t.arr_tz }))].filter(s => instant(s.dep, s.depTz) >= now.getTime()).sort((a, b) => instant(a.dep, a.depTz) - instant(b.dep, b.depTz));
   const status = todayStatus(items, trip.start_date, zone, now, DESTINATIONS && (destination.query.data?.day_zero ?? false));
+  const todayDay = itineraryTodayDay(trip.start_date, zone, now, DESTINATIONS && (destination.query.data?.day_zero ?? false));
+  const itineraryReady = itemsState === 'ready' && (!DESTINATIONS || destination.query.isSuccess);
+  const itineraryMessage = itemsState === 'loading' || (DESTINATIONS && destination.query.isPending) ? '載入今日行程中…' : '今日行程暫時無法讀取';
   const next = status.item;
   const nextLinks = next?.map_url ? (() => {
     try {
@@ -87,9 +90,9 @@ export function TodayCard({ trip, items, home = false, onSelectDay }: { trip: Tr
           <h2>{trip.name} · 今天</h2>
           <p className="ui-muted" title={zone}>行程今天：{date.slice(5).replace('-', '/')} · {todayZoneLabel}</p>
           {query.isPending ? <p role="status">載入旅行資料中…</p> : query.isError ? <div role="alert">旅行資料載入失敗 <Button variant="ghost" onClick={() => query.refetch()}>重試</Button></div> : <>
-            <p className="today-home-next" title={`${date} ${next?.start_time ?? ''} ${zone}`}>
+            {!itineraryReady ? <p className="today-home-next">{itineraryMessage}</p> : <p className="today-home-next" title={`${date} ${next?.start_time ?? ''} ${zone}`}>
               {status.label} {next && `${next.start_time?.slice(0, 5) ?? ''} ${next.location}`}
-            </p>
+            </p>}
             {tickets[0] ? <button className="today-home-ticket" onClick={() => setOpened(tickets[0])} title={`${tickets[0].use_local} ${tickets[0].tz}`}>
               <Ticket size={16} aria-hidden="true" />
               <span>{timeLabel(tickets[0].use_local, tickets[0].tz, false)} {tickets[0].title}</span>
@@ -103,7 +106,7 @@ export function TodayCard({ trip, items, home = false, onSelectDay }: { trip: Tr
         </div>
         <div className="today-home-actions">
           <Link className="ui-btn ui-btn-soft" aria-label="旅行票夾 · 開票夾" href={`/trip/${trip.id}/wallet`}><Ticket aria-hidden="true" />開票夾</Link>
-          <Link className="ui-btn ui-btn-primary" href={`/trip/${trip.id}`}>看今天</Link>
+          <Link className="ui-btn ui-btn-primary" href={itineraryReady ? `/trip/${trip.id}?day=${todayDay}` : `/trip/${trip.id}`}>{itineraryReady ? '看今天' : '查看今日行程'}</Link>
         </div>
         {detail}
       </section>
@@ -119,14 +122,15 @@ export function TodayCard({ trip, items, home = false, onSelectDay }: { trip: Tr
         <section className="today-next">
           <div className="today-next-art"><PlaceArt place={placeFor(next?.item_type, next?.location)} /></div>
           <div className="today-next-copy">
-            <h3>{status.label}</h3>
+            {!itineraryReady ? <p role="status">{itineraryMessage}</p> : <><h3>{status.label}</h3>
             {next && <p className="today-next-name">{`${next.start_time?.slice(0, 5) ?? ''} ${next.location}`}</p>}
             {relative && <p className="today-relative">{relative}</p>}
             {status.laterDay !== undefined && (onSelectDay
               ? <Button variant="soft" onClick={() => onSelectDay(status.laterDay!)}>看 Day {status.laterDay} 行程</Button>
               : <Link className="ui-btn ui-btn-soft" href={`/trip/${trip.id}?day=${status.laterDay}`}>看 Day {status.laterDay} 行程</Link>)}
             {status.label === '今天還沒排行程' && <Link className="ui-btn ui-btn-soft" href={`/trip/${trip.id}/plan`}>去規劃</Link>}
-            {nextLinks && <a href={nextLinks} target="_blank" rel="noreferrer" className="ui-btn ui-btn-soft"><Navigation aria-hidden="true" />導航</a>}
+            {nextLinks && <a href={nextLinks} target="_blank" rel="noreferrer" className="ui-btn ui-btn-soft"><Navigation aria-hidden="true" />導航</a>}</>}
+            {ongoing && onSelectDay && <Button variant="soft" onClick={() => onSelectDay(todayDay)}>看今天</Button>}
           </div>
         </section>
         <section className="today-tickets">
