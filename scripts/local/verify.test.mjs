@@ -56,3 +56,12 @@ test('all local browser suites list offline without starting an app or loading s
     assert.equal(r.status,0,r.stderr);assert.match(r.stdout,new RegExp(`${suite==='features'?'feature-c08':suite}\\.spec\\.ts`));assert.match(r.stdout,suite==='features'?/Total: 5 tests in 5 files/:/Total: 1 test in 1 file/);
   }
 });
+
+test('import verification owns a synthetic fixture instead of adding trial members', async()=>{
+  const { readFile }=await import('node:fs/promises');
+  const source=await readFile(new URL('./verify-import.mjs',import.meta.url),'utf8');
+  assert.match(source,/fixture\(s,'c'\)/);
+  assert.match(source,/clientFor\(f\.owner\)/);
+  assert.match(source,/clientFor\(f\.member\)/);
+  assert.doesNotMatch(source,/readCredentials|emailFor|uuid\(10\)|login\('alpha'\)/);
+});

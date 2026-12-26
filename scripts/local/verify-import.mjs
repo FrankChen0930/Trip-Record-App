@@ -3,31 +3,28 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { entry, options, request, status } from './common.mjs';
-import { emailFor, uuid, readCredentials } from './seed-data.mjs';
+import { fixture } from './verify-support.mjs';
 import { ImportService } from '../../lib/import/service.ts';
 import { SupabaseImportRepository, SupabaseImportAuthorizer, importRpc } from '../../lib/import/supabase.ts';
 export async function verifyImport(o) {
  if(o.layer!=='c')throw new Error('LOCAL_IMPORT_LAYER_C_REQUIRED');
- const s=status('c'),credentials=readCredentials('c'),sessions=[];
- async function login(who) {
-  const res=await request(s.API_URL,'/auth/v1/token?grant_type=password',s.ANON_KEY,{method:'POST',body:{email:emailFor(who),password:credentials.password}});
-  if(!res.ok)throw new Error('LOCAL_IMPORT_LOGIN');const session=await res.json();sessions.push(session);
-  const verified=await request(s.API_URL,'/auth/v1/user',s.ANON_KEY,{token:session.access_token});
-  if(!verified.ok)throw new Error('LOCAL_IMPORT_SESSION');const user=await verified.json();
-  const members=await request(s.API_URL,`/rest/v1/trip_members?select=id&user_id=eq.${user.id}`,s.ANON_KEY,{token:session.access_token});
-  if(!members.ok)throw new Error('LOCAL_IMPORT_MEMBER');const rows=await members.json();assert.equal(rows.length,1);
+ const s=status('c'),sessions=[];
+ // Each run owns a new synthetic group and accounts, separate from the trial roster.
+ // Retain the fixture and receipts for restart inspection, as in the Korea suite.
+ const f=await fixture(s,'c');
+ function clientFor(actor) {
+  const session=actor.session;sessions.push(session);
   const client={rpc:async(name,args)=>{
    const r=await request(s.API_URL,`/rest/v1/rpc/${name}`,s.ANON_KEY,{method:'POST',body:args,token:session.access_token});
    const data=r.status===204?null:await r.json();return {data:r.ok?data:null,error:r.ok?null:{message:data.message??'LOCAL_IMPORT_RPC'}};
   }};
-  return {client,actor:{id:rows[0].id},session};
+  return {client,actor:{id:actor.member},session};
  }
  try {
-  const owner=await login('owner'),alpha=await login('alpha');
-  const tripId=randomUUID(),name=`合成匯入驗證 ${randomUUID()}`;
-  const created=await request(s.API_URL,'/rest/v1/trips',s.ANON_KEY,{method:'POST',token:owner.session.access_token,body:{id:tripId,name,group_id:uuid(10),start_date:new Date(Date.now()+30*86400000).toISOString().slice(0,10),end_date:new Date(Date.now()+34*86400000).toISOString().slice(0,10)}});
-  if(!created.ok)throw new Error('LOCAL_IMPORT_CREATE_TRIP');
-  await importRpc(owner.client,'app_add_trip_participant',{p_trip:tripId,p_member:alpha.actor.id});
+  const owner=clientFor(f.owner),alpha=clientFor(f.member);
+  const tripId=f.trip,name=`合成匯入驗證 ${randomUUID()}`;
+  const created=await request(s.API_URL,`/rest/v1/trips?id=eq.${tripId}`,s.ANON_KEY,{method:'PATCH',token:owner.session.access_token,body:{name}});
+  if(!created.ok)throw new Error('LOCAL_IMPORT_NAME_TRIP');
   const target={type:'trip',id:tripId};
   const make=who=>new ImportService(new SupabaseImportRepository(who.client,target),new SupabaseImportAuthorizer(who.client,who.actor.id),{now:()=>new Date().toISOString()},{next:randomUUID});
   const service=make(alpha),req={schema_version:'1.0',request_id:randomUUID(),mode:'preview',target,items:[{client_ref:'candidate',kind:'candidate',payload:{name_zh:name,map_ids:{google:`synthetic-${randomUUID()}`}},sources:[],depends_on:[]}]};
