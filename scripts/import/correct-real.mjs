@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { entry, sql, request } from '../local/common.mjs';
+import { sql, request } from '../local/common.mjs';
+import { perfEntry } from '../local/perf-results.mjs';
 import { perfArgs, perfTarget } from '../local/perf-sql.mjs';
 import { literal as q, rpc } from '../local/verify-support.mjs';
 import { candidateFixture, dataSnapshot, reply } from './real-fixture.mjs';
@@ -100,4 +101,4 @@ export async function correctness(o) {
   // Keep exact synthetic fixture IDs for coordinator inspection until p teardown.
  }
 }
-entry({url:import.meta.url,run:()=>correctness(perfArgs(undefined,['run']))});
+perfEntry({url:import.meta.url,run:()=>correctness(perfArgs(undefined,['run']))});
