@@ -1,19 +1,25 @@
 /** Explicit development diagnostic. Production remains blocked independently. */
 import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { root, run, sql } from '../local/common.mjs';
 import { perfTarget, perfManifest, functionSnapshot, profilingCommand } from '../local/perf-sql.mjs';
 import { withPerfLock } from '../local/perf-lock.mjs';
 import { startSampler, startActivitySampler } from '../local/perf-sampler.mjs';
 import { assertDevMarker } from '../local/perf-dev-log.mjs';
 import { failureFields } from '../local/perf-results.mjs';
-import { assertRoundTarget, diagnosticMode, csv, summarizeAttempts, newAttempt } from './p4a2-plan.mjs';
+import { assertRoundTarget, diagnosticMode, getRound, csv, summarizeAttempts, newAttempt } from './p4a2-plan.mjs';
+export function assertDiagnosticRound(round) {
+  const expected = { ...getRound(round.id, diagnosticMode), mode: diagnosticMode };
+  if (!isDeepStrictEqual(round, expected)) throw new Error('LOCAL_PERF_DIAGNOSTIC_TARGET');
+}
 export async function runDiagnostic(o, child) {
   const parent = process.env;
   const env = { ...Object.fromEntries(['PATH','HOME','USER','TMPDIR','LANG','TERM','CI','SystemRoot','WSL_DISTRO_NAME','LD_LIBRARY_PATH','FONTCONFIG_FILE'].filter(k => parent[k]).map(k => [k,parent[k]])),
     LOCAL_LAYER: parent.LOCAL_LAYER ?? 'p', LOCAL_APP_URL: parent.LOCAL_APP_URL ?? 'http://127.0.0.1:3200', PERF_MODE: parent.PERF_MODE ?? diagnosticMode };
   assertRoundTarget(env);
-  if (env.PERF_MODE !== diagnosticMode || o.round.size !== 200) throw new Error('LOCAL_PERF_DIAGNOSTIC_TARGET');
+  if (env.PERF_MODE !== diagnosticMode) throw new Error('LOCAL_PERF_DIAGNOSTIC_TARGET');
+  assertDiagnosticRound(o.round);
   return withPerfLock(async () => {
     mkdirSync(o.output, { recursive: true, mode: 0o700 });
     const directory = join(o.output, o.round.id); mkdirSync(directory, { mode: 0o700 });

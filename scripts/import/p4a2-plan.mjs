@@ -10,7 +10,9 @@ export function roundPlan(mode = 'production') {
   return mode === diagnosticMode ? plan.filter(r => r.size === 200) : plan;
 }
 export function getRound(id, mode = 'production') {
-  if (id === '200-resend' && mode === diagnosticMode) return { id, size: 200, attempts: 6, devices: ['desktop-chromium'] };
+  if (mode === diagnosticMode && ['50-resend', '200-resend'].includes(id)) {
+    return { id, size: id === '50-resend' ? 50 : 200, attempts: 6, devices: ['desktop-chromium'] };
+  }
   const round = roundPlan(mode).find(r => r.id === id);
   if (!round) throw new Error('LOCAL_PERF_ROUND');
   return round;

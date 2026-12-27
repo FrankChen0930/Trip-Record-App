@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { roundPlan, getRound, assertRoundTarget, assertProductionBackend, newAttempt, csv, finishStage, summarizeAttempts } from './p4a2-plan.mjs';
 import { driverArgs, productionCapability } from './p4a2-run.mjs';
+import { assertDiagnosticRound } from './p4a2-diagnostic.mjs';
 import { sessionCookies, actionReceipt } from './browser-perf-auth.mjs';
 test('fixed plan preserves all six rounds, six attempts and alternating sequential 200 devices', () => {
  const plan = roundPlan(); assert.deepEqual(plan.map(r => r.id), ['5-r1', '15-r1', '50-r1', '200-r1', '200-r2', '200-r3']);
@@ -12,6 +13,34 @@ test('fixed plan preserves all six rounds, six attempts and alternating sequenti
  for (const bad of [{ LOCAL_LAYER: 'c' }, { LOCAL_APP_URL: 'http://127.0.0.1:3000' }, { LOCAL_APP_URL: 'http://localhost:3200' }, { PERF_MODE: 'development' }]) assert.throws(() => assertRoundTarget({ ...env, ...bad }));
  assert.equal(driverArgs(['--round', '5-r1', '--out', '/tmp/synthetic']).round.size, 5);
  for (const args of [[], ['--round', '5-r1'], ['--round', '5-r1', '--out', '/tmp/synthetic', '--round', '200-r1'], ['--profile', 'yes']]) assert.throws(() => driverArgs(args));
+});
+test('only the two named resend rounds bypass the diagnostic 200-only matrix', () => {
+ const mode = 'development-diagnostic';
+ const regular = roundPlan(mode);
+ assert.deepEqual(regular.map(r => [r.id, r.size, r.attempts]), [['200-r1', 200, 6], ['200-r2', 200, 6], ['200-r3', 200, 6]]);
+ for (const size of [50, 200]) {
+  const id = `${size}-resend`, expected = { id, size, attempts: 6, devices: ['desktop-chromium'] };
+  assert.deepEqual(getRound(id, mode), expected);
+  const parsed = driverArgs(['--mode', 'dev-diagnostic', '--round', id, '--out', '/tmp/synthetic']);
+  assert.deepEqual(parsed.round, { ...expected, mode });
+  assert.doesNotThrow(() => assertDiagnosticRound(parsed.round));
+  for (const bad of [{ size: size + 1 }, { attempts: 5 }, { devices: ['mobile-pixel'] }, { mode: 'production' }]) {
+   assert.throws(() => assertDiagnosticRound({ ...parsed.round, ...bad }), /LOCAL_PERF_DIAGNOSTIC_TARGET/);
+  }
+  const rows = Array.from({ length: parsed.round.attempts }, (_, run) => newAttempt(parsed.round, 'desktop-chromium', run));
+  assert.deepEqual(rows.map(row => row.warm), [false, true, true, true, true, true]);
+  assert.ok(rows.every(row => row.size === size && row.mode === mode));
+  assert.throws(() => getRound(id), /LOCAL_PERF_ROUND/);
+  assert.throws(() => driverArgs(['--round', id, '--out', '/tmp/synthetic']), /LOCAL_PERF_ROUND/);
+ }
+ for (const id of ['5-resend', '15-resend', '51-resend', '050-resend', '50-resend-r1', '50-resend/extra', '50-r1', '15-r1', '5-r1']) {
+  assert.throws(() => getRound(id, mode), /LOCAL_PERF_ROUND/);
+  assert.throws(() => assertDiagnosticRound({ id, size: 50, attempts: 6, devices: ['desktop-chromium'], mode }), /LOCAL_PERF_ROUND/);
+  assert.throws(() => driverArgs(['--mode', 'dev-diagnostic', '--round', id]), /LOCAL_PERF_ROUND/);
+ }
+ assert.deepEqual(roundPlan(mode), regular);
+ for (const round of regular) assert.doesNotThrow(() => assertDiagnosticRound({ ...round, mode }));
+ assert.deepEqual(roundPlan().map(r => r.id), ['5-r1', '15-r1', '50-r1', '200-r1', '200-r2', '200-r3']);
 });
 test('upstream timeout leaves confirm and resend not_reached; nested HTTP never creates extra attempts', () => {
  const r = getRound('200-r2'), rows = Array.from({ length: 6 }, (_, n) => newAttempt(r, 'mobile-pixel', n));
