@@ -1,0 +1,14 @@
+{
+  "schema": 1,
+  "layer": "p",
+  "reviewed_md5": "e47f7a2468fab08224dcfaf302bad3af",
+  "candidate_md5": "7abf1fb0324e2c5c0ea49f4d31851ad8",
+  "apply": {
+    "path": "supabase/phase4b/20261228000100_import_read_ab.sql",
+    "sha256": "ea99019b81e06da6e3791d576b9c366a79ea061ecb9a58584ff93aff2e6a94eb"
+  },
+  "rollback": {
+    "path": "supabase/phase4b/20261228000100_import_read_ab.rollback.sql",
+    "sha256": "b2620d78f24203a3dfdd817e670e81271df1c333a17bd220c7f44d6ebcab8b20"
+  }
+}
