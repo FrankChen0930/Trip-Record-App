@@ -12,11 +12,12 @@ export type ReadInput =
 export interface TripSummary { id: string; name: string; startDate: string; endDate: string | null; timezone: string | null; availableOperations: ReadOperation[] }
 export interface Candidate { id: string; name: string; category: string }
 export interface ItineraryStop { id: string; name: string; startTime: string | null; endTime: string | null; category: string }
+export interface FixedStop { id: string; name: string; type: 'flight' | 'lodging'; startLocal: string; endLocal: string; startTimezone: string; endTimezone: string }
 export interface VoteSummary { candidateId: string; counts: { '3': number; '2': number; '0': number; '-1': number; '-3': number }; score: number; validVoteCount: number; eligibleCount: number }
 export interface Page<T> { items: T[]; nextCursor: string | null }
 export interface ReadOutputs {
  list_trips: Page<TripSummary>;
- get_itinerary: { tripId: string; date: string; day: number; timezone: string; plan: { kind: 'official' } | { kind: 'draft'; id: string; name: string }; timed: ItineraryStop[]; timeTbd: ItineraryStop[] };
+ get_itinerary: { tripId: string; date: string; day: number; timezone: string; plan: { kind: 'official' } | { kind: 'draft'; id: string; name: string }; timed: ItineraryStop[]; timeTbd: ItineraryStop[]; fixed: FixedStop[] };
  list_candidates: Page<Candidate>;
  get_vote_summary: Page<VoteSummary>;
 }

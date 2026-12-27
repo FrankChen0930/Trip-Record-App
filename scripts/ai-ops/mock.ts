@@ -37,6 +37,9 @@ export function mockFixture() {
   votesData: VoteRow[] = votes;
   async summaries(after: string | null, count: number) { return repository.trips.map(r => ({ id: r.trip.id, name: r.trip.name, start_date: r.trip.startLocalDate, end_date: r.trip.endLocalDate })).filter(r => r.id === trip.id && (!after || r.id > after)).slice(0, count); }
   async candidates(tripId: string, after: string | null, count: number) { return structuredClone(this.candidatesData.filter(r => r.trip_id === tripId && (!after || r.id > after)).sort((a, b) => a.id.localeCompare(b.id)).slice(0, count)); }
+  dayZeroData = false;
+  async dayZero() { return this.dayZeroData; }
+  async fixed() { return []; }
   async activePlan() { return id(100); }
   async plan(tripId: string, planId: string) { return structuredClone(this.plansData.find(r => r.trip_id === tripId && r.id === planId) ?? null); }
   async itinerary() { return structuredClone(this.itemsData); }

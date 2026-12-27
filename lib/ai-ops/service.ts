@@ -34,8 +34,8 @@ export function parseInput(value: unknown): ReadInput {
  }
  return i as unknown as ReadInput;
 }
-/** Date is a calendar date in the trip timezone, never the host timezone or a UTC instant. Day 1 = start date; Day 0 is pre-departure. */
-export function resolveDay(trip: Trip, input: { day?: number; date?: string }) {
+/** Date is a calendar date in the trip timezone, never the host timezone or a UTC instant. Day numbering follows the caller-readable destination setting. */
+export function resolveDay(trip: Trip, input: { day?: number; date?: string }, dayZero = false) {
  try { new Intl.DateTimeFormat('en', { timeZone: trip.startTimezone }).format(0); } catch { return fail('DATA_UNAVAILABLE', 503); }
  const parse = (s: string) => {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return fail('DATA_UNAVAILABLE', 503);
@@ -44,9 +44,10 @@ export function resolveDay(trip: Trip, input: { day?: number; date?: string }) {
   return ms;
  };
  const start = parse(trip.startLocalDate), end = parse(trip.endLocalDate);
- const ms = input.date !== undefined ? parse(input.date) : start + ((input.day ?? 1) - 1) * 86400000;
- const day = (ms - start) / 86400000 + 1;
- if (end < start || ms < start - 86400000 || ms > end) return fail('DATE_OUT_OF_RANGE', 400);
+ const first = dayZero ? 0 : 1;
+ const ms = input.date !== undefined ? parse(input.date) : start + ((input.day ?? first) - first) * 86400000;
+ const day = (ms - start) / 86400000 + first;
+ if (end < start || ms < start || ms > end) return fail('DATE_OUT_OF_RANGE', 400);
  return { date: new Date(ms).toISOString().slice(0, 10), day, timezone: trip.startTimezone };
 }
 function scope(ctx: RequestContext, i: ReadInput) { return [1, ctx.userId, ctx.memberId, i.operation, 'tripId' in i ? i.tripId : '']; }
@@ -101,7 +102,8 @@ export async function executeRead<O extends ReadOperation>(ctx: RequestContext, 
   } else if (i.operation === 'get_itinerary') {
    const permission = i.draft ? 'drafts' : 'itinerary';
    const { trip } = await field(ctx, i.tripId, permission);
-   const day = resolveDay(trip, i);
+   const dayZero = await port.dayZero(i.tripId);
+   const day = resolveDay(trip, i, dayZero);
    const active = await port.activePlan(i.tripId);
    let plan: ReadOutputs['get_itinerary']['plan'] = { kind: 'official' };
    if (i.draft) {
@@ -111,9 +113,12 @@ export async function executeRead<O extends ReadOperation>(ctx: RequestContext, 
    }
    const items = (await port.itinerary(i.tripId, !!i.draft, day.day)).filter(r => r.trip_id === i.tripId && r.day === day.day && r.item_type === 'activity' && (i.draft ? r.plan_id === i.draft.id : r.plan_id === null || r.plan_id === active));
    items.sort((a, b) => (a.start_time ?? '').localeCompare(b.start_time ?? '') || a.id.localeCompare(b.id));
-   data = { tripId: i.tripId, ...day, plan, timed: items.filter(r => !!r.start_time).map(stop), timeTbd: items.filter(r => !r.start_time).map(stop) };
+   const fixed = (await port.fixed(i.tripId)).filter(r => r.trip_id === i.tripId && r.startLocal.slice(0, 10) <= day.date && (r.type === 'flight' ? day.date <= r.endLocal.slice(0, 10) : day.date < r.endLocal.slice(0, 10)))
+    .sort((a, b) => a.startLocal.localeCompare(b.startLocal) || a.id.localeCompare(b.id))
+    .map(r => ({ id: r.id, name: r.name, type: r.type, startLocal: r.startLocal, endLocal: r.endLocal, startTimezone: r.startTimezone, endTimezone: r.endTimezone }));
+   data = { tripId: i.tripId, ...day, plan, fixed, timed: items.filter(r => !!r.start_time).map(stop), timeTbd: items.filter(r => !r.start_time).map(stop) };
    await field(ctx, i.tripId, permission);
-   if (await port.activePlan(i.tripId) !== active) fail('DATA_UNAVAILABLE', 503);
+   if (await port.activePlan(i.tripId) !== active || await port.dayZero(i.tripId) !== dayZero) fail('DATA_UNAVAILABLE', 503);
   } else {
    const permission = i.operation === 'list_candidates' ? 'places' : 'vote_summary';
    await field(ctx, i.tripId, permission);

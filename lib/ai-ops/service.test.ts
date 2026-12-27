@@ -64,7 +64,8 @@ test('stable bounded keyset pagination scopes cursor to user, trip, operation', 
 test('Day mapping handles leap date, Day 0, timezone and rejects normalized dates and instants', async () => {
  const f = mockFixture(), trip = { ...f.repository.trips[0].trip, startLocalDate: '2028-02-28', endLocalDate: '2028-03-01' };
  assert.equal(resolveDay(trip, { day: 2 }).date, '2028-02-29'); assert.equal(resolveDay(trip, { date: '2028-03-01' }).day, 3);
- assert.equal(resolveDay(trip, { day: 0 }).date, '2028-02-27');
+ assert.throws(() => resolveDay(trip, { day: 0 }), /DATE_OUT_OF_RANGE/);
+ assert.equal(resolveDay(trip, { day: 0 }, true).date, '2028-02-28');
  for (const date of ['2028-02-30', '2028-03-02', '2028-02-26']) assert.throws(() => resolveDay(trip, { date }), /DATE_OUT_OF_RANGE/);
  assert.throws(() => resolveDay({ ...trip, startTimezone: 'fake/zone' }, { day: 2 }), /DATA_UNAVAILABLE/);
  for (const args of [{}, { day: 2, date: '2035-01-17' }, { date: '2035-01-16T15:00:00Z' }, { day: -1 }, { day: 1, actor: 'organizer' }]) assert.deepEqual(await executeRead(f.context('member'), f.port, { operation: 'get_itinerary', tripId: f.tripId, ...args }), error('INVALID_INPUT', 400));
@@ -110,4 +111,24 @@ test('plan switch during a read refuses a mixed official/draft response', async 
  const f = mockFixture(); let calls = 0;
  f.port.activePlan = async () => ++calls === 1 ? id(100) : id(101);
  assert.deepEqual(await executeRead(f.context('member'), f.port, { operation: 'get_itinerary', tripId: f.tripId, day: 2 }), { ok: false, error: { code: 'DATA_UNAVAILABLE', status: 503 } });
+});
+
+test('caller destination setting controls first/last day, date equivalence and range', async () => {
+ const f = mockFixture();
+ for (const zero of [false, true]) {
+  f.port.dayZeroData = zero;
+  const read = (input: object) => executeRead<'get_itinerary'>(f.context('member'), f.port, { operation: 'get_itinerary', tripId: f.tripId, ...input });
+  const first = zero ? 0 : 1, last = zero ? 4 : 5;
+  for (const [day, date] of [[first, '2035-01-16'], [last, '2035-01-20']] as const) {
+   const byDay = data(await read({ day }));
+   assert.equal(byDay.date, date); assert.equal(byDay.day, day);
+   assert.deepEqual(data(await read({ date })), byDay);
+  }
+  for (const input of [{ day: last + 1 }, { date: '2035-01-15' }, { date: '2035-01-21' }, ...(!zero ? [{ day: 0 }] : [])]) assert.deepEqual(await read(input), error('DATE_OUT_OF_RANGE', 400));
+ }
+});
+test('destination setting changed during read refuses a mixed day mapping', async () => {
+ const f = mockFixture(); let calls = 0;
+ f.port.dayZero = async () => ++calls > 1;
+ assert.deepEqual(await executeRead(f.context('member'), f.port, { operation: 'get_itinerary', tripId: f.tripId, day: 2 }), error('DATA_UNAVAILABLE', 503));
 });

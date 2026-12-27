@@ -3,8 +3,8 @@ import { stagingDatabase } from '../../tests/db/staging-bootstrap.mjs';
 import { loadLayer, fileSql } from '../staging/common.mjs';
 import { scenarioIds, scenarioSql, snapshotSql } from './scenario.mjs';
 const id = n => `44000000-0000-4000-8000-${String(n).padStart(12,'0')}`;
-const allowedTables = ['trip_members','trip_bucket_list','trips','trip_plans','candidate_votes'];
-const functions = ['app_current_membership','app_trip_authorization_facts','app_trip_summaries','app_formal_itinerary','app_pretrip_items','app_pretrip_voters'];
+const allowedTables = ['trip_members','trip_bucket_list','trips','trip_plans','candidate_votes','travel_timeline_refs','flight_segments','lodging_stays'];
+const functions = ['app_current_membership','app_trip_authorization_facts','app_trip_summaries','app_formal_itinerary','app_pretrip_items','app_pretrip_voters','app_destinations_read'];
 function name(s) { if (!/^[a-z_]+$/.test(s)) throw new Error('OFFLINE_QUERY'); return `"${s}"`; }
 export function pgliteClient(db, actor) {
  const query = (source, params, rpc) => {
@@ -17,14 +17,15 @@ export function pgliteClient(db, actor) {
     try {
      const args=[]; const bind=v=>{args.push(v);return '$'+args.length;};
      const from = rpc ? `public.${name(source)}(${Object.values(params).map(bind).join(',')})` : `public.${name(source)}`;
-     const scalar = rpc && ['app_current_membership','app_trip_authorization_facts'].includes(source);
-     const select = scalar ? 'r as value' : columns === '*' ? '*' : columns.split(',').map(name).join(',');
+     const scalar = rpc && ['app_current_membership','app_trip_authorization_facts','app_destinations_read'].includes(source);
+     const select = scalar ? 'r as value' : columns === '*' ? '*' : columns.split(',').map(k=>k.endsWith('_local')?`replace(${name(k)}::text,' ','T') as ${name(k)}`:name(k)).join(',');
      const where = filters.map(([k,op,v])=>op==='in'?`${name(k)}=any(${bind(v)}::uuid[])`:`${name(k)}${op}${bind(v)}`).join(' and ');
      await db.query("select set_config('request.jwt.claims',$1,false)",[JSON.stringify({sub:actor.user,role:'authenticated'})]);
      await db.exec('set role authenticated');
      let rows;
      try { rows=(await db.query(`select ${select} from ${from} r${where?' where '+where:''}${order.length?' order by '+order.join(','):''}${limit!==null?' limit '+bind(limit):''}${offset?' offset '+bind(offset):''}`,args)).rows; }
      finally { await db.exec('reset role'); }
+     // Keep timestamp WITHOUT timezone as local text before the driver applies host TZ.
      // PostgREST serializes SQL DATE as YYYY-MM-DD; PGlite returns a JS Date.
      rows=rows.map(row=>Object.fromEntries(Object.entries(row).map(([k,v])=>[k,v instanceof Date && k.endsWith('_date')?v.toISOString().slice(0,10):v])));
      resolve({data:scalar?rows[0]?.value??null:single?rows[0]??null:rows,error:null});
@@ -39,7 +40,7 @@ export function pgliteClient(db, actor) {
   auth: { async getUser(token) { return {data:{user:token===`offline-${actor.user}`?{id:actor.user}:null},error:null}; } },
  };
 }
-export async function pgliteFixture({ disposableReal = false } = {}) {
+export async function pgliteFixture({ disposableReal = false, extras = true } = {}) {
  // Only the existing DB test runner may opt into its guarded disposable PG17.
  if (process.env.DB_TEST_URL && !(disposableReal && process.env.DB_TEST_DISPOSABLE === '1')) throw new Error('AI_OPS_OFFLINE_ONLY');
  const db = await stagingDatabase();
@@ -56,7 +57,7 @@ export async function pgliteFixture({ disposableReal = false } = {}) {
   await db.query("insert into trips(id,name,group_id,organizer_member_id,start_date,end_date) values($1,'合成',$2,$3,'2035-01-16','2035-01-20')",[trip,group,actors[0].member]);
   await db.query("insert into trip_participants(trip_id,member_id,kind) values($1,$2,'group_member'),($1,$3,'group_member') on conflict do nothing",[trip,actors[0].member,actors[1].member]);
   const fixture=scenarioIds({trip,group,actors});
-  await db.exec(scenarioSql(fixture));
+  await db.exec(scenarioSql(fixture, {extras}));
   return { db, fixture, client:role=>pgliteClient(db,actors[['organizer','member','summary','uninvited','revoked'].indexOf(role)]), snapshot:async()=>(await db.query(snapshotSql(fixture))).rows[0].snapshot };
  } catch(e) { await db.close();throw e; }
 }

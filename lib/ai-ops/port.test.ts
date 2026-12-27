@@ -32,3 +32,35 @@ test('oversized result and provider errors fail explicitly rather than returning
  await assert.rejects(transport(1, true).port.votes('trip', ['candidate']), e => e instanceof Error && e.message === 'DATA_UNAVAILABLE');
  assert.deepEqual(await transport(1).port.votes('trip', []), []);
 });
+
+test('fixed timeline intersects caller-visible refs and bookings and selects no private fields', async () => {
+ const calls: { table: string; columns: string; trip?: string }[] = [];
+ const tables: Record<string, object[]> = {
+  travel_timeline_refs: [{ ref_type: 'flight_segment', ref_id: 'visible' }, { ref_type: 'flight_segment', ref_id: 'denied-by-booking-rls' }, { ref_type: 'lodging_stay', ref_id: 'stay' }],
+  flight_segments: [{ id: 'visible', trip_id: 'trip', flight_no: 'SYN101', dep_airport: 'TPE', arr_airport: 'ICN', dep_local: '2035-01-16T23:30:00', arr_local: '2035-01-17T03:00:00', dep_tz: 'Asia/Taipei', arr_tz: 'Asia/Seoul', notes: 'PRIVATE_SENTINEL' }, { id: 'no-ref', trip_id: 'trip' }],
+  lodging_stays: [{ id: 'stay', trip_id: 'trip', name: '合成住宿', check_in_local: '2035-01-16T15:00:00', check_out_local: '2035-01-18T11:00:00', tz: 'Asia/Seoul', booking_code: 'PRIVATE_SENTINEL' }],
+ };
+ const client = { from(table: string) {
+  const call = { table, columns: '', trip: '' }; calls.push(call);
+  const builder = { select(columns: string) { call.columns = columns; return builder; }, eq(key: string, value: string) { assert.equal(key, 'trip_id'); call.trip = value; return builder; }, order() { return builder; }, range() { return builder; }, then(resolve: (value: unknown) => void) { resolve({ data: tables[table], error: null }); } };
+  return builder;
+ } } as unknown as SupabaseClient;
+ const result = await new SupabaseReadPort(client).fixed('trip');
+ assert.deepEqual(result.map(r => r.id), ['visible', 'stay']);
+ assert.equal(result[0].startTimezone, 'Asia/Taipei'); assert.equal(result[0].endTimezone, 'Asia/Seoul');
+ assert.equal(result[1].startTimezone, result[1].endTimezone);
+ assert.doesNotMatch(JSON.stringify(result), /SENTINEL|booking_code|notes/);
+ assert.deepEqual(calls.map(c => c.table), ['travel_timeline_refs', 'flight_segments', 'lodging_stays']);
+ assert.ok(calls.every(c => c.trip === 'trip' && !/\*|booking|ticket|notes|created_by/.test(c.columns)));
+ await assert.rejects(transport(10000).port.fixed('trip'), /DATA_UNAVAILABLE/);
+ await assert.rejects(transport(1, true).port.fixed('trip'), /DATA_UNAVAILABLE/);
+});
+
+test('destination setting uses the caller RPC and fails closed on missing or invalid data', async () => {
+ for (const value of [{ day_zero: true }, { day_zero: false }, null, {}, { day_zero: 'true' }]) {
+  const client = { async rpc(fn: string, args: object) { assert.equal(fn, 'app_destinations_read'); assert.deepEqual(args, { p_trip: 'trip' }); return { data: value, error: null }; } } as unknown as SupabaseClient;
+  const port = new SupabaseReadPort(client);
+  if (value && typeof value.day_zero === 'boolean') assert.equal(await port.dayZero('trip'), value.day_zero);
+  else await assert.rejects(port.dayZero('trip'), /DATA_UNAVAILABLE/);
+ }
+});
