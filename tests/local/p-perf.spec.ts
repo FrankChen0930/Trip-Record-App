@@ -1,11 +1,16 @@
 import { test, expect, type Page } from '@playwright/test';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { candidateFixture, clearPreviews, dataSnapshot, reply } from '../../scripts/import/real-fixture.mjs';
+import { candidateFixture as rawCandidateFixture, clearPreviews, dataSnapshot, reply } from '../../scripts/import/real-fixture.mjs';
 import { strictPerfLabel } from '../../scripts/local/perf-results.mjs';
+import type { LocalFixture } from './support';
+const candidateFixture = (s: Parameters<typeof rawCandidateFixture>[0], size: number) => rawCandidateFixture(s, size) as unknown as Promise<LocalFixture>;
 import { perfTarget } from '../../scripts/local/perf-sql.mjs';
 import { measureAction, matchesAction, browserPerfPlan, invalidSmallAssertions, type Timing, type TimingMeta } from './perf-measurement';
 import { signIn, preventExternalTraffic } from './support';
+import { defineProductionTests } from './p-perf-production';
+if (process.env.PERF_MODE === 'production') defineProductionTests();
+else {
 const label=process.env.PERF_LABEL;
 const device=process.env.LOCAL_PERF_DEVICE ?? 'desktop-chromium';
 if(!label || !['original','optimized','restored','reapplied'].includes(label)) throw new Error('LOCAL_PERF_LABEL');
@@ -92,3 +97,5 @@ test(`p built-in 10-item sample: ${runs} run(s) previews`,async({page})=>{
  }
  } finally {await f.cleanup();}
 });
+
+}

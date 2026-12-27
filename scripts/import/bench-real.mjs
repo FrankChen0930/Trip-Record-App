@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
 import { mkdirSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
+import { withPerfLock } from '../local/perf-lock.mjs';
 import { request, sql } from '../local/common.mjs';
 import { attempt, failureFields, sanitizedMessage, perfEntry } from '../local/perf-results.mjs';
 import { perfArgs, perfTarget, perfSql, functionSnapshot } from '../local/perf-sql.mjs';
@@ -23,9 +24,10 @@ export function timedClient(s,actor,record=()=>{}) {
   const start=performance.now();let recorded=false;
   try {
    const r=await request(s.API_URL,`/rest/v1/rpc/${name}`,s.ANON_KEY,{method:'POST',body:args,token:actor.session.access_token});
-   const data=r.status===204?null:await r.json();
+   const body=await r.text(),response_bytes=Buffer.byteLength(body);
+   const data=r.status===204?null:JSON.parse(body);
    const outcome=r.ok?'success':data.code==='57014'?'timeout':'failure';
-   record({step:name,outcome,real_pg_ms:r.ok?+(performance.now()-start).toFixed(3):null,pglite_ms:null,error_code:r.ok?'':data.code??'HTTP_'+r.status,error_message:r.ok?'':sanitizedMessage(data.message),
+   record({step:name,outcome,response_bytes,real_pg_ms:r.ok?+(performance.now()-start).toFixed(3):null,pglite_ms:null,error_code:r.ok?'':data.code??'HTTP_'+r.status,error_message:r.ok?'':sanitizedMessage(data.message),
     // Internal read duration is included in prepare/apply, never fabricated separately.
     explicit_read_count:name==='app_import_read'?1:0,internal_read_upper_bound:['app_import_prepare','app_import_apply'].includes(name)?1:0});
    recorded=true;
@@ -240,4 +242,4 @@ export async function main(args=process.argv.slice(2)) {
  }
  await verifyReads(o.command);await bench(o.command);
 }
-perfEntry({url:import.meta.url,run:()=>main()});
+perfEntry({url:import.meta.url,run:()=>withPerfLock(()=>main())});

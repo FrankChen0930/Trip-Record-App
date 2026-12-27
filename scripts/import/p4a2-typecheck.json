@@ -1,0 +1,10 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": { "incremental": false },
+  "include": [
+    "../../env.check.d.ts",
+    "../../tests/local/p-perf-production.ts",
+    "../../tests/local/p-perf.spec.ts",
+    "../../playwright.p4a2.config.ts"
+  ]
+}
