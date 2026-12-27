@@ -63,7 +63,7 @@ export async function realRunner() {
   }
   return sessions.get(role);
  };
- return { fixture:f, read:async(role,input,channel='human')=>{const a=await clientFor(role);return sessionRead(a.client,a.token,input,channel);}, snapshot:async()=>JSON.parse(sql(s.DB_URL,snapshotSql(f),{readonly:true})),
+ return { fixture:f, session:clientFor, read:async(role,input,channel='human')=>{const a=await clientFor(role);return sessionRead(a.client,a.token,input,channel);}, snapshot:async()=>JSON.parse(sql(s.DB_URL,snapshotSql(f),{readonly:true})),
   setMemberStatus:status=>{assert.ok(['active','suspended'].includes(status));sql(s.DB_URL,`update trip_members set status=${q(status)} where id=${q(f.actors[1].member)};`);} };
 }
 
