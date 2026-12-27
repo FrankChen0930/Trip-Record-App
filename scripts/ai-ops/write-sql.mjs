@@ -29,12 +29,18 @@ export function confirmationTransaction(source,baseline,policies) {
  end $check$;notify pgrst,'reload schema';commit;`;
 }
 export const confirmationMetadataSQL=`select p.proname name,md5(p.prosrc) digest,p.prosecdef definer,p.proconfig config,
+ owner.rolname owner,owner.rolsuper,owner.rolbypassrls,
  has_function_privilege('authenticated',p.oid,'execute') authenticated,has_function_privilege('anon',p.oid,'execute') anon,
  exists(select 1 from aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) where grantee=0 and privilege_type='EXECUTE') public_execute
- from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='public' and p.proname like 'ai_ops_p4b2_%' order by p.proname`;
+ from pg_proc p join pg_namespace n on n.oid=p.pronamespace join pg_roles owner on owner.oid=p.proowner where n.nspname='public' and p.proname like 'ai_ops_p4b2_%' order by p.proname`;
 export function assertConfirmationMetadata(rows,m=confirmationManifest()) {
  assert.deepEqual(rows.map(r=>r.name),Object.keys(m.functions).sort());
- for(const r of rows) assert.deepEqual(r,{name:r.name,digest:m.functions[r.name],definer:true,config:['search_path=""'],authenticated:true,anon:false,public_execute:false});
+ for(const r of rows) {
+  assert.equal(typeof r.owner,'string');assert.ok(r.owner.length>0);
+  assert.equal(typeof r.rolsuper,'boolean');assert.equal(typeof r.rolbypassrls,'boolean');
+  assert.ok(r.owner==='postgres' || !r.rolbypassrls,'P4B2_UNEXPECTED_OWNER_BYPASSRLS');
+  assert.deepEqual(r,{name:r.name,digest:m.functions[r.name],definer:true,config:['search_path=""'],owner:r.owner,rolsuper:r.rolsuper,rolbypassrls:r.rolbypassrls,authenticated:true,anon:false,public_execute:false});
+ }
 }
 export function confirmationSql(o) {
  if(o.layer!=='p') throw new Error('P4B2_P_ONLY');
@@ -55,7 +61,9 @@ export function confirmationSql(o) {
   assert.equal(sql(s.DB_URL,"select to_regnamespace('ai_ops_p4b2') is null;",{readonly:true}).trim(),'t');
   assert.deepEqual(JSON.parse(sql(s.DB_URL,`select coalesce(jsonb_agg(r),'[]') from (${confirmationMetadataSQL}) r`,{readonly:true})),[]);
  } else {
-  const rows=JSON.parse(sql(s.DB_URL,`select jsonb_agg(r) from (${confirmationMetadataSQL}) r`,{readonly:true}));assertConfirmationMetadata(rows,m);
+  const rows=JSON.parse(sql(s.DB_URL,`select jsonb_agg(r) from (${confirmationMetadataSQL}) r`,{readonly:true}));
+  for(const r of rows) console.log(JSON.stringify({function:r.name,owner:r.owner,rolsuper:r.rolsuper,rolbypassrls:r.rolbypassrls}));
+  assertConfirmationMetadata(rows,m);
   assert.equal(sql(s.DB_URL,"select has_table_privilege('authenticated','ai_ops_p4b2.confirmations','select');",{readonly:true}).trim(),'f');
  }
  console.log(`PASS P4B2_${o.command.toUpperCase()} baseline=B existing_functions=exact policies=exact`);

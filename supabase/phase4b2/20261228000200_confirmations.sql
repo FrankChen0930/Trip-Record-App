@@ -7,7 +7,7 @@ create table ai_ops_p4b2.confirmations(
  trip uuid not null references public.trips(id) on delete cascade, operation text not null check(operation in ('add_candidates','undo_action')),
  request_id text not null, content jsonb not null, body jsonb not null,
  expires_at timestamptz not null default now()+interval '10 minutes', confirmed boolean not null default false,
- result jsonb, seq bigint generated always as identity unique
+ result jsonb, effective_operations jsonb, seq bigint generated always as identity unique
 );
 revoke all on ai_ops_p4b2.confirmations from public,anon,authenticated;
 -- Read the same protection predicates as reviewed undo. No private values/identities leave this function.
@@ -98,7 +98,19 @@ declare c ai_ops_p4b2.confirmations; v jsonb; r jsonb; begin
   if p_action='confirm' and c.result is null then
    if c.expires_at<=now() or c.body->>'version' is distinct from public.app_import_read(p_trip)->>'version' then raise exception 'RECONFIRM_REQUIRED'; end if;
    if c.operation='undo_action' and public.ai_ops_p4b2_undo_preview(p_trip,(c.body->>'batchId')::uuid) is distinct from c.body->'undo' then raise exception 'RECONFIRM_REQUIRED'; end if;
-   update ai_ops_p4b2.confirmations set confirmed=true where id=c.id returning * into c;
+   if c.operation='add_candidates' then
+    -- Derive the complete add-only set from the saved preview, never caller operations.
+    -- DUPLICATE selections are confirmed but must not produce writes.
+    v:=c.body->'preview';
+    select coalesce(jsonb_agg(jsonb_build_object('clientRef',i#>>'{item,client_ref}',
+     'kind','candidate','action','add','payload',i#>'{item,payload}',
+     'sources',i#>'{item,sources}') order by i#>>'{item,client_ref}'),'[]'::jsonb) into r
+    from jsonb_array_elements(v->'items') i
+    where (c.body->'selection') ? (i#>>'{item,client_ref}')
+     and (v->'confirmableRefs') ? (i#>>'{item,client_ref}')
+     and i->>'classification' is distinct from 'DUPLICATE';
+   end if;
+   update ai_ops_p4b2.confirmations set confirmed=true,effective_operations=r where id=c.id returning * into c;
   end if;
  else raise exception 'INVALID_CONFIRMATION_ACTION'; end if;
  return to_jsonb(c)-'actor'-'member';
@@ -111,7 +123,12 @@ declare c ai_ops_p4b2.confirmations; r jsonb; v jsonb; begin
  if not found or not c.confirmed then raise exception 'CONFIRMATION_REQUIRED'; end if;
  if c.operation='add_candidates' then
   if p_input->'preview' is distinct from c.body->'preview' then raise exception 'CONFIRMATION_SCOPE_CHANGED'; end if;
+  if jsonb_typeof(p_input->'operations') is distinct from 'array' or c.effective_operations is null then raise exception 'CONFIRMATION_SCOPE_CHANGED'; end if;
   if exists(select 1 from jsonb_array_elements(p_input->'operations') op where not (c.body->'selection') ? (op->>'clientRef') or op->>'kind' is distinct from 'candidate' or op->>'action' is distinct from 'add' or op->'payload' ? 'place_ref') then raise exception 'CONFIRMATION_SCOPE_CHANGED'; end if;
+  -- Sorting ignores order only; exact array comparison preserves multiplicity and all fields.
+  select coalesce(jsonb_agg(op order by op->>'clientRef'),'[]'::jsonb) into v
+   from jsonb_array_elements(p_input->'operations') op;
+  if v is distinct from c.effective_operations then raise exception 'CONFIRMATION_SCOPE_CHANGED'; end if;
  end if;
  if c.result is not null then return jsonb_build_object('result',c.result,'replayed',true); end if;
  if c.expires_at<=now() or c.body->>'version' is distinct from public.app_import_read(p_trip)->>'version' then raise exception 'RECONFIRM_REQUIRED'; end if;

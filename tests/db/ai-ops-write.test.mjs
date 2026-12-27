@@ -2,6 +2,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { writeFixture } from '../../scripts/ai-ops/write-fixture.mjs';
+import { confirmationMetadataSQL } from '../../scripts/ai-ops/write-sql.mjs';
 let f; const receipts=[];
 before(async()=>{f=await writeFixture();});
 after(async()=>f?.close());
@@ -15,7 +16,9 @@ async function apply(i,role='organizer') {
  const r=await (await f.session(role)).execute({...i,authorizationId:p.authorizationId});return {...r,authorizationId:p.authorizationId};
 }
 const undoInput=async(r,id)=>({operation:'undo_action',scope:{tripId:f.fixture.trip,requestId:id,expectedVersion:await (await f.session()).version(f.fixture.trip)},batchId:r.batchId,receiptId:r.batchId});
-test('B baseline and new-object ACL; paste/preview/select zero/confirm do not write',async()=>{
+test('B baseline and new-object ACL; paste/preview/select zero/confirm do not write',async(t)=>{
+ const metadata=(await f.db.query(confirmationMetadataSQL)).rows;
+ for(const r of metadata) t.diagnostic(JSON.stringify({function:r.name,owner:r.owner,rolsuper:r.rolsuper,rolbypassrls:r.rolbypassrls}));
  assert.equal((await f.db.query("select md5(prosrc) d from pg_proc where oid='app_import_read(uuid)'::regprocedure")).rows[0].d,'7abf1fb0324e2c5c0ea49f4d31851ad8');
  const i=await add('zero',[]),n=await count(),s=await f.session(),p=await s.prepare(i);
  assert.equal(await count(),n);assert.equal(p.items.filter(x=>x.selected).length,0);
@@ -140,6 +143,35 @@ test('direct authenticated input cannot set confirmed or turn add into fill',asy
  const beforeUndo=await count();await assert.rejects(s.execute({...u,authorizationId:up.authorizationId}),/RECONFIRM_REQUIRED/);assert.equal(await count(),beforeUndo);
  const fresh=await s.prepare(u);assert.notEqual(fresh.authorizationId,up.authorizationId);await s.confirm(f.fixture.trip,fresh.authorizationId);
  assert.equal((await s.execute({...u,authorizationId:fresh.authorizationId})).data.undo.undoableIds.length,3);
+});
+for(const mutation of ['missing','duplicate','extra']) test(`complete confirmed operation set rejects ${mutation} item without consuming confirmation`,async()=>{
+ const i=await add(`set-${mutation}`),s=await f.session(),p=await s.prepare(i),n=await count();
+ let row=(await f.db.query('select body,effective_operations from ai_ops_p4b2.confirmations where id=$1',[p.authorizationId])).rows[0];
+ assert.equal(row.effective_operations,null);
+ await s.confirm(f.fixture.trip,p.authorizationId);
+ row=(await f.db.query('select body,effective_operations from ai_ops_p4b2.confirmations where id=$1',[p.authorizationId])).rows[0];
+ const operations=structuredClone(row.effective_operations);assert.equal(operations.length,3);
+ if(mutation==='missing') operations.pop();
+ if(mutation==='duplicate') operations[2]=structuredClone(operations[0]); // Equal cardinality still fails.
+ if(mutation==='extra') operations.push({...operations[0],clientRef:'unselected'});
+ const actor=f.fixture.actors[0];await f.db.query("select set_config('request.jwt.claims',$1,false)",[JSON.stringify({sub:actor.user})]);await f.db.exec('set role authenticated');
+ try {
+  await assert.rejects(f.db.query('select ai_ops_p4b2_execute($1,$2,$3::jsonb)',[f.fixture.trip,p.authorizationId,JSON.stringify({preview:row.body.preview,operations,receipt:{}})]),/CONFIRMATION_SCOPE_CHANGED/);
+ } finally {await f.db.exec('reset role');}
+ assert.equal(await count(),n);
+ assert.equal((await f.db.query('select result from ai_ops_p4b2.confirmations where id=$1',[p.authorizationId])).rows[0].result,null);
+ const result=await s.execute({...i,authorizationId:p.authorizationId});assert.equal(result.fullReceipt.createdIds.length,3);assert.equal(await count(),n+3);
+});
+test('confirmation stores only effective operations; selected batch duplicate remains unwritten',async()=>{
+ const i=await add('set-dedupe');i.candidates[1]={...i.candidates[0],clientRef:'two'};
+ const s=await f.session(),p=await s.prepare(i),n=await count();
+ assert.equal(p.items.find(x=>x.clientRef==='two').classification,'DUPLICATE');
+ await s.confirm(f.fixture.trip,p.authorizationId);
+ const ops=(await f.db.query('select effective_operations from ai_ops_p4b2.confirmations where id=$1',[p.authorizationId])).rows[0].effective_operations;
+ assert.deepEqual(ops.map(x=>x.clientRef),['one','three']);
+ const result=await s.execute({...i,authorizationId:p.authorizationId});assert.equal(result.fullReceipt.createdIds.length,2);assert.equal(await count(),n+2);
+ assert.equal(Object.hasOwn(result.fullReceipt.committed,'two'),false);
+ const replay=await s.execute({...i,authorizationId:p.authorizationId});assert.deepEqual(replay.fullReceipt,result.fullReceipt);assert.equal(await count(),n+2);
 });
 test('draft blocker fails before DB work, including Day 0 and invalid references; rollback new objects only',async()=>{
  const s=await f.session(),n=await count();

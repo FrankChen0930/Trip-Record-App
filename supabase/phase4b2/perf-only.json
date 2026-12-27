@@ -5,12 +5,12 @@
   "baselineReadMd5": "7abf1fb0324e2c5c0ea49f4d31851ad8",
   "functions": {
     "ai_ops_p4b2_undo_preview": "fbacaacfa12662956021d6149f1aec42",
-    "ai_ops_p4b2_confirmation": "74c496734df477335f962807fbfc282c",
-    "ai_ops_p4b2_execute": "4c6b4d662f79d3bd20a556ed28dcfa09"
+    "ai_ops_p4b2_confirmation": "eca421ea5407c54d6a8557d9975932fb",
+    "ai_ops_p4b2_execute": "3fb25207537de10d5c8ca3209e672e65"
   },
   "apply": {
     "path": "supabase/phase4b2/20261228000200_confirmations.sql",
-    "sha256": "2dc5cf419ae249e335d72a20b7ff3e66fc48e5195d4467462e8bf330b1dbe91e"
+    "sha256": "d7bd44ded912ee0d4973bb18b71b58c47b7375ade542dd645f62ae96ef32d140"
   },
   "rollback": {
     "path": "supabase/phase4b2/20261228000200_confirmations.rollback.sql",
