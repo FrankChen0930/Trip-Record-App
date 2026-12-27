@@ -7,6 +7,14 @@ export function sessionCookies(session, origin = 'http://127.0.0.1:3200') {
     domain: '127.0.0.1', path: '/', httpOnly: false, secure: false, sameSite: /** @type {'Lax'} */ ('Lax'), expires: session.expires_at }));
 }
 
+/** Browser Response and APIResponse may decode text differently. Read bytes
+ * through their shared body() API and always decode Flight as UTF-8.
+ * @param {{ body: () => Promise<Buffer> }} response
+ */
+export async function flightResponseText(response) {
+  return (await response.body()).toString('utf8');
+}
+
 /** Decode the JSON receipt reached by Flight root.a, including outlined values.
  * This is deliberately a JSON-contract subset, not a general React renderer.
  * Unknown tags, dangling/cyclic references and oversized payloads fail closed.

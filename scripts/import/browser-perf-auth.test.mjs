@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { actionReceipt } from './browser-perf-auth.mjs';
+import { actionReceipt, flightResponseText } from './browser-perf-auth.mjs';
 
 const receipt = {
   batchId: 'synthetic-batch', actorId: 'synthetic-member', target: { type: 'trip', id: 'synthetic-trip' },
@@ -13,6 +13,25 @@ const receipt = {
 };
 const flightJSON = value => JSON.stringify(value, (_key, v) => typeof v === 'string' && v.startsWith('$') ? '$' + v : v);
 const inline = value => '0:{"a":"$@1","f":"","b":"synthetic-build"}\n1:' + flightJSON({ ok: true, data: value }) + '\n';
+
+test('browser apply and API replay decode UTF-8 bytes identically despite different text decoders', async () => {
+  const sample = { ...receipt, warnings: ['首爾 서울 café 🧳 e\u0301'] };
+  const wire = inline(sample), bytes = Buffer.from(wire, 'utf8');
+  let bodyReads = 0;
+  const response = encoding => ({
+    body: async () => { bodyReads++; return Buffer.from(bytes); },
+    text: async () => bytes.toString(encoding),
+  });
+  const browserApply = response('latin1'), apiReplay = response('utf8');
+  // Reproduce the old mismatch before exercising the shared byte decoder.
+  assert.notDeepEqual(actionReceipt(await browserApply.text()), actionReceipt(await apiReplay.text()));
+  const initialText = await flightResponseText(browserApply), replayText = await flightResponseText(apiReplay);
+  assert.equal(bodyReads, 2);
+  assert.equal(initialText, wire);
+  assert.equal(replayText, wire);
+  assert.deepEqual(actionReceipt(initialText), sample);
+  assert.deepEqual(actionReceipt(replayText), actionReceipt(initialText));
+});
 
 test('initial apply deduplicated pending objects and replay inline JSON decode to the entire same receipt', () => {
   // Dev Flight can outline values emitted earlier by debug/async chunks. The

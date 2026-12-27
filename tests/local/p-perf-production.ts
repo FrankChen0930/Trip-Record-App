@@ -10,7 +10,7 @@ import { evidenceText, snapshotDiff, assertionEvidence, verifyReplay } from '../
 import { boundedWriter } from '../../scripts/local/perf-sampler.mjs';
 import { failureFields } from '../../scripts/local/perf-results.mjs';
 import { csv, finishStage, getRound, newAttempt, summarizeAttempts, assertRoundTarget } from '../../scripts/import/p4a2-plan.mjs';
-import { sessionCookies, actionReceipt } from '../../scripts/import/browser-perf-auth.mjs';
+import { sessionCookies, actionReceipt, flightResponseText } from '../../scripts/import/browser-perf-auth.mjs';
 import { measureAction, matchesAction, type Timing } from './perf-measurement';
 
 // The current browser client uses supabase-js localStorage. Also install the
@@ -186,13 +186,13 @@ export function defineProductionTests() {
        const response = await page.request.post(original!.url(), { data: original!.postData()!, headers: Object.fromEntries(
         ['content-type', 'next-action', 'next-router-state-tree', 'origin', 'accept'].filter(key => headers[key]).map(key => [key, headers[key]])) });
        try {
-        const replayBody = await response.text(); elapsed = performance.now() - start;
+        const replayBody = await flightResponseText(response); elapsed = performance.now() - start;
         diagnostics({ mode, round: round.id, device, run: row.run, stage: 'resend', kind: 'server_action_post', id: ++requestNumber, at: row.resend_started_at, ended_at: new Date().toISOString(), status: response.status(), response_bytes: Buffer.byteLength(replayBody), outcome: 'finished' });
         row.resend_response_bytes = Buffer.byteLength(replayBody);
         expect(response.ok()).toBe(true);
         const originalResponse = await original!.response();
         expect(originalResponse).not.toBeNull();
-        const initialReceipt = actionReceipt(await originalResponse!.text()), replayReceipt = actionReceipt(replayBody);
+        const initialReceipt = actionReceipt(await flightResponseText(originalResponse!)), replayReceipt = actionReceipt(replayBody);
         expect(initialReceipt.createdIds).toHaveLength(3);
         expect(replayReceipt.createdIds).toEqual(initialReceipt.createdIds);
         expect(replayReceipt).toEqual(initialReceipt);

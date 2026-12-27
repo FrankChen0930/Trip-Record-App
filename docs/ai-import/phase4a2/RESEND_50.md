@@ -1,5 +1,7 @@
 # 50 筆桌機重送診斷
 
+後續真 p 已到達重送，但首次與重送收據的文字解碼不同。UTF-8 修正與新輸出目錄 `perf-dev-resend-50b` 的重驗命令見 [RESEND_UTF8.md](RESEND_UTF8.md)；以下保留原輪指引與檢查紀錄。
+
 協調者回報 `perf-dev-resend-fix` 的 200 筆預覽約 13.5–14.5 秒，六次 confirm_preview 皆逾時，未進入 resend。本次新增獨立 `50-resend`，用 50 筆候選驗收能到達確認的瀏覽器重送路徑；不能以本輪結果取代 200 筆失敗或正式建置效能證據。
 
 `50-resend` 與 `200-resend` 只允許 development-diagnostic、桌機 Chromium、首輪一次加五次暖機。一般 diagnostic 計畫仍只有 `200-r1..r3`；production 計畫不變。driver 核對完整回合定義，拒絕其他 resend 名稱、尺寸、次數或裝置變更。單元測試涵蓋 CLI、driver guard、首輪／暖機及兩種模式的拒絕條件。
