@@ -6,6 +6,8 @@ import { candidateFixture as rawCandidateFixture, clearPreviews, dataSnapshot, r
 import type { LocalFixture } from './support';
 const candidateFixture = (s: Parameters<typeof rawCandidateFixture>[0], size: number) => rawCandidateFixture(s, size) as unknown as Promise<LocalFixture>;
 import { perfTarget } from '../../scripts/local/perf-sql.mjs';
+import { evidenceText, snapshotDiff } from '../../scripts/import/p4a2-evidence.mjs';
+import { boundedWriter } from '../../scripts/local/perf-sampler.mjs';
 import { failureFields } from '../../scripts/local/perf-results.mjs';
 import { csv, finishStage, getRound, newAttempt, summarizeAttempts, assertRoundTarget } from '../../scripts/import/p4a2-plan.mjs';
 import { sessionCookies, actionReceipt } from '../../scripts/import/browser-perf-auth.mjs';
@@ -25,18 +27,20 @@ async function signIn(page: Page, actor: { freshSession: () => Promise<Session> 
 }
 export function defineProductionTests() {
  assertRoundTarget(process.env);
- const round = getRound(process.env.PERF_ROUND), device = process.env.LOCAL_PERF_DEVICE!;
+ const mode = process.env.PERF_MODE!;
+ const round = getRound(process.env.PERF_ROUND, mode), device = process.env.LOCAL_PERF_DEVICE!;
  if (!round.devices.includes(device)) throw new Error('LOCAL_PERF_DEVICE');
  const directory = process.env.PERF_OUTPUT!;
  if (!directory) throw new Error('LOCAL_PERF_OUTPUT');
- const rows = Array.from({ length: 6 }, (_, run) => newAttempt(round, device, run));
+ const rows = Array.from({ length: 6 }, (_, run) => newAttempt({ ...round, mode }, device, run));
  const save = () => {
   writeFileSync(join(directory, `browser-${device}.csv`), csv(rows), { mode: 0o600 });
   writeFileSync(join(directory, `browser-${device}.attempts.json`), JSON.stringify(rows) + '\n', { mode: 0o600 });
   writeFileSync(join(directory, `browser-${device}.summary.csv`), csv(summarizeAttempts(rows)), { mode: 0o600 });
  };
  save();
- test(`production p ${round.id} ${device}: first + five warm`, async ({ page }) => {
+ const diagnostics = boundedWriter(join(directory, `browser-${device}.evidence.jsonl`));
+ test(`${mode} p ${round.id} ${device}: first + five warm`, async ({ page }) => {
   test.setTimeout(720_000);
   const s = perfTarget();
   const violations: string[] = [];
@@ -48,21 +52,41 @@ export function defineProductionTests() {
   });
   let current: ReturnType<typeof newAttempt> | undefined;
   const pending = new Set<Promise<void>>();
+  let stageNow = 'setup';
+  let requestNumber = 0;
+  const posts = new Map<Request, { id: number; stage: string; row: ReturnType<typeof newAttempt>; at: string }>();
   const owners = new Map<Request, ReturnType<typeof newAttempt>>();
   const onRequest = (req: Request) => {
    if (!current) return;
    owners.set(req, current);
    if (new URL(req.url()).pathname.startsWith('/rest/v1/rpc/')) current.browser_rpc_count++;
-   if (req.headers()['next-action']) current.action_count++;
+   if (req.method() === 'POST' && req.headers()['next-action']) {
+    current.action_count++;
+    posts.set(req, { id: ++requestNumber, row: current, stage: stageNow, at: new Date().toISOString() });
+   }
   };
   page.on('request', onRequest);
+  page.on('requestfailed', req => {
+   const post = posts.get(req); posts.delete(req); owners.delete(req);
+   if (post) diagnostics({ mode, round: round.id, device, run: post.row.run, stage: post.stage, kind: 'server_action_post', id: post.id, at: post.at, ended_at: new Date().toISOString(), status: null, response_bytes: null, outcome: 'network_failure' });
+  });
   page.on('requestfinished', req => {
    const row = owners.get(req); owners.delete(req);
    if (!row) return;
-   const task = req.sizes().then(size => {
-    row.browser_response_bytes += size.responseBodySize;
-    if (new URL(req.url()).pathname.startsWith('/rest/v1/rpc/')) row.browser_rpc_response_bytes += size.responseBodySize;
-   }).catch(() => { row.network_size_unavailable = true; });
+   const post = posts.get(req); posts.delete(req);
+   const task = (async () => {
+    let bytes: number | null = null;
+    try {
+     const size = await req.sizes(); bytes = size.responseBodySize;
+     row.browser_response_bytes += size.responseBodySize;
+     if (new URL(req.url()).pathname.startsWith('/rest/v1/rpc/')) row.browser_rpc_response_bytes += size.responseBodySize;
+    } catch { row.network_size_unavailable = true; }
+    if (post) {
+     let status: number | null = null;
+     try { status = (await req.response())?.status() ?? null; } catch { /* Explicit unknown status. */ }
+     diagnostics({ mode, round: round.id, device, run: row.run, stage: post.stage, kind: 'server_action_post', id: post.id, at: post.at, ended_at: new Date().toISOString(), status, response_bytes: bytes, outcome: 'finished' });
+    }
+   })();
    pending.add(task); void task.finally(() => pending.delete(task));
   });
   const read = await candidateFixture(s, round.size).catch(error => {
@@ -70,12 +94,14 @@ export function defineProductionTests() {
   }), baseline = dataSnapshot(s, read.trip);
   try {
    for (const row of rows) {
-    current = row; row.started_at = new Date().toISOString();
+    current = row; stageNow = 'setup'; row.started_at = new Date().toISOString();
     let write: Awaited<ReturnType<typeof candidateFixture>> | undefined;
     try {
      await signIn(page, read.owner);
      row.setup_outcome = 'success';
      const measure = async (stage: string, trip: string, action: () => Promise<void>, validate: () => void | Promise<void>, prefix: unknown[] = [reply(), false]) => {
+      const beforeStage = dataSnapshot(s, trip);
+      stageNow = stage;
       const timings: Timing[] = [];
       const requests: Request[] = [];
       const observe = (req: Request) => { if (matchesAction(req, trip, prefix)) requests.push(req); };
@@ -85,11 +111,18 @@ export function defineProductionTests() {
        return await measureAction(page, { size: round.size, sample: 'A08-11', run: row.run, warm: row.warm }, stage,
         action, timings, () => {}, validate, req => matchesAction(req, trip, prefix), { kind: stage === 'confirm' ? 'receipt' : 'preview', count: stage === 'confirm' ? 3 : 11 });
       } finally {
+       row[`${stage}_ended_at`] = new Date().toISOString();
+       try {
+        diagnostics({ mode, round: round.id, device, run: row.run, stage, kind: 'db_diff', at: new Date().toISOString(), diff: snapshotDiff(beforeStage, dataSnapshot(s, trip)) });
+       } catch { diagnostics({ mode, round: round.id, device, run: row.run, stage, kind: 'db_diff', outcome: 'unavailable' }); }
+       try {
+        const alerts = await page.getByRole('alert').allTextContents();
+        diagnostics({ mode, round: round.id, device, run: row.run, stage, kind: 'alerts', at: new Date().toISOString(), count: alerts.length, alerts: alerts.map(text => evidenceText(text)) });
+       } catch { diagnostics({ mode, round: round.id, device, run: row.run, stage, kind: 'alerts', outcome: 'unavailable' }); }
        page.off('request', observe);
        finishStage(row, stage, timings);
        row[`${stage}_action_request_count`] = requests.length;
        row[`${stage}_http_observed_ms`] = requests.length === 1 && requests[0].timing().responseEnd >= 0 ? requests[0].timing().responseEnd : null;
-       row[`${stage}_ended_at`] = new Date().toISOString();
        save();
       }
      };
@@ -138,20 +171,25 @@ export function defineProductionTests() {
       }, [['candidate-1', 'candidate-2', 'candidate-3']]);
      } finally { page.off('request', capture); }
      if (!confirmed) continue;
+     stageNow = 'resend';
+     row.resend_started_at = new Date().toISOString();
      row.resend_outcome = 'failure';
      try {
       expect(original, 'Original apply request is required for a real resend').toBeDefined();
       const applied = dataSnapshot(s, copy.trip), headers = original!.headers();
       const start = performance.now();
+      row.resend_action_request_count = 1;
+      row.action_count++;
       const response = await page.request.post(original!.url(), { data: original!.postData()!, headers: Object.fromEntries(
        ['content-type', 'next-action', 'next-router-state-tree', 'origin', 'accept'].filter(key => headers[key]).map(key => [key, headers[key]])) });
       const replayBody = await response.text(), elapsed = performance.now() - start;
+      diagnostics({ mode, round: round.id, device, run: row.run, stage: 'resend', kind: 'server_action_post', id: ++requestNumber, at: row.resend_started_at, ended_at: new Date().toISOString(), status: response.status(), response_bytes: Buffer.byteLength(replayBody), outcome: 'finished' });
+      row.resend_response_bytes = Buffer.byteLength(replayBody);
       expect(response.ok()).toBe(true);
       const originalResponse = await original!.response();
       expect(originalResponse).not.toBeNull();
       const initialReceipt = actionReceipt(await originalResponse!.text()), replayReceipt = actionReceipt(replayBody);
       expect(initialReceipt.createdIds).toHaveLength(3); expect(replayReceipt).toEqual(initialReceipt);
-      row.resend_response_bytes = Buffer.byteLength(replayBody);
       await response.dispose();
       const replayed = dataSnapshot(s, copy.trip);
       row.replay_diff = replayed.candidates.length - applied.candidates.length;
@@ -161,17 +199,31 @@ export function defineProductionTests() {
       expect(dataSnapshot(s, copy.trip)).toEqual(applied);
       row.resend_outcome = 'success'; row.resend_ms = elapsed;
      } catch (error) {
+      if (row.resend_action_request_count === 1 && row.resend_response_bytes === undefined) diagnostics({ mode, round: round.id, device, run: row.run, stage: 'resend', kind: 'server_action_post', id: ++requestNumber, at: row.resend_started_at, ended_at: new Date().toISOString(), status: null, response_bytes: null, outcome: 'network_failure' });
       const f = failureFields(error); row.resend_outcome = f.outcome; row.resend_error_code = f.error_code; row.resend_error_message = f.error_message;
+     } finally {
+      row.resend_ended_at = new Date().toISOString();
+      const alerts = await page.getByRole('alert').allTextContents();
+      diagnostics({ mode, round: round.id, device, run: row.run, stage: 'resend', kind: 'alerts', at: new Date().toISOString(), count: alerts.length, alerts: alerts.map(text => evidenceText(text)) });
      }
     } catch (error) {
      const f = failureFields(error); row.setup_outcome = 'failure'; row.setup_error_code = f.error_code; row.setup_error_message = f.error_message;
     } finally {
      try {
+      const alerts = await page.getByRole('alert').allTextContents();
+      diagnostics({ mode, round: round.id, device, run: row.run, stage: stageNow, kind: 'attempt_final_alerts', at: new Date().toISOString(), count: alerts.length, alerts: alerts.map(text => evidenceText(text)) });
+     } catch { diagnostics({ mode, round: round.id, device, run: row.run, kind: 'attempt_final_alerts', outcome: 'unavailable' }); }
+     stageNow = 'cleanup';
+     try {
       if (write) await write.cleanup();
       clearPreviews(s, read.trip, read.owner); row.cleanup_outcome = 'success';
      } catch (error) {
       const f = failureFields(error); row.cleanup_outcome = 'failure'; row.cleanup_error_code = f.error_code; row.cleanup_error_message = f.error_message; throw error;
-     } finally { await Promise.all(pending); row.ended_at = new Date().toISOString(); current = undefined; save(); }
+     } finally { await Promise.all(pending);
+      for (const [req, post] of posts) if (post.row === row) {
+       diagnostics({ mode, round: round.id, device, run: row.run, stage: post.stage, kind: 'server_action_post', id: post.id, at: post.at, ended_at: null, status: null, response_bytes: null, outcome: 'unfinished' }); posts.delete(req);
+      }
+      row.ended_at = new Date().toISOString(); current = undefined; save(); }
     }
    }
   } finally { await read.cleanup(); save(); }

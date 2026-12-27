@@ -1,5 +1,7 @@
+import { assertRoundTarget } from './scripts/import/p4a2-plan.mjs';
 import { defineConfig, devices } from '@playwright/test';
-if (process.env.LOCAL_LAYER !== 'p' || process.env.LOCAL_APP_URL !== 'http://127.0.0.1:3200' || process.env.PERF_MODE !== 'production' || !process.env.PERF_OUTPUT) throw new Error('LOCAL_PERF_PRODUCTION_TARGET');
+assertRoundTarget(process.env);
+if (!process.env.PERF_OUTPUT) throw new Error('LOCAL_PERF_OUTPUT');
 const device = process.env.LOCAL_PERF_DEVICE;
 if (device !== 'desktop-chromium' && device !== 'mobile-pixel') throw new Error('LOCAL_PERF_DEVICE');
 export default defineConfig({

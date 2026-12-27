@@ -1,17 +1,24 @@
 /** Pure plan and evidence formatting. Never infer writes from a UI/HTTP result. */
 export const devices = ['desktop-chromium', 'mobile-pixel'];
-export function roundPlan() {
-  return [5, 15, 50, 200, 200, 200].map((size, i) => ({
+export const diagnosticMode = 'development-diagnostic';
+export function roundPlan(mode = 'production') {
+  if (!['production', diagnosticMode].includes(mode)) throw new Error('LOCAL_PERF_MODE');
+  const plan = [5, 15, 50, 200, 200, 200].map((size, i) => ({
     id: `${size}-r${size === 200 ? i - 2 : 1}`, size, attempts: 6,
     devices: size === 200 && i === 4 ? [...devices].reverse() : [...devices],
   }));
+  return mode === diagnosticMode ? plan.filter(r => r.size === 200) : plan;
 }
-export function getRound(id) {
-  const round = roundPlan().find(r => r.id === id);
+export function getRound(id, mode = 'production') {
+  const round = roundPlan(mode).find(r => r.id === id);
   if (!round) throw new Error('LOCAL_PERF_ROUND');
   return round;
 }
 export function assertRoundTarget(env) {
+  if (env.PERF_MODE === diagnosticMode) {
+    if (env.LOCAL_LAYER !== 'p' || env.LOCAL_APP_URL !== 'http://127.0.0.1:3200') throw new Error('LOCAL_PERF_DIAGNOSTIC_TARGET');
+    return;
+  }
   if (env.LOCAL_LAYER !== 'p' || env.LOCAL_APP_URL !== 'http://127.0.0.1:3200' || env.PERF_MODE !== 'production') throw new Error('LOCAL_PERF_PRODUCTION_TARGET');
 }
 export function assertProductionBackend(enabled) {
@@ -23,7 +30,7 @@ export const stages = ['preview', 'confirm_preview', 'confirm', 'resend'];
  * @returns {PerfAttempt}
  */
 export function newAttempt(round, device, run, engine = 'browser') {
-  return { round: round.id, size: round.size, device, engine, run, warm: run > 0, started_at: null, ended_at: null,
+  return { mode: round.mode ?? 'production', round: round.id, size: round.size, device, engine, run, warm: run > 0, started_at: null, ended_at: null,
     ...Object.fromEntries(stages.flatMap(stage => [[`${stage}_outcome`, 'not_reached'], [`${stage}_ms`, null], [`${stage}_http_ms`, null], [`${stage}_http_outcome`, 'not_reached'], [`${stage}_error_code`, ''], [`${stage}_error_message`, ''], [`${stage}_started_at`, null], [`${stage}_ended_at`, null], [`${stage}_action_request_count`, 0], [`${stage}_http_observed_ms`, null]])),
     cleanup_outcome: 'not_reached', cleanup_error_code: '', cleanup_error_message: '', setup_outcome: 'not_reached', setup_error_code: '', setup_error_message: '',
     browser_rpc_count: 0, browser_rpc_response_bytes: 0, browser_response_bytes: 0, action_count: 0,
@@ -38,7 +45,7 @@ export function summarizeAttempts(rows) {
   for (const {stage, key, metric} of metrics) for (const warm of [false, true]) {
     const group = rows.filter(r => r.warm === warm);
     const ms = group.filter(r => r[`${key}_outcome`] === 'success' && Number.isFinite(r[`${key}_ms`])).map(r => r[`${key}_ms`]).sort((a, b) => a - b);
-    out.push({ round: rows[0]?.round, size: rows[0]?.size, device: rows[0]?.device, engine: rows[0]?.engine, stage, metric, warm,
+    out.push({ mode: rows[0]?.mode, round: rows[0]?.round, size: rows[0]?.size, device: rows[0]?.device, engine: rows[0]?.engine, stage, metric, warm,
       attempts: group.length, success: group.filter(r => r[`${key}_outcome`] === 'success').length,
       timeout: group.filter(r => r[`${key}_outcome`] === 'timeout').length,
       other: group.filter(r => r[`${key}_outcome`] === 'failure').length,

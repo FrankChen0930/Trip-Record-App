@@ -9,7 +9,7 @@ import { perfTarget } from '../../scripts/local/perf-sql.mjs';
 import { measureAction, matchesAction, browserPerfPlan, invalidSmallAssertions, type Timing, type TimingMeta } from './perf-measurement';
 import { signIn, preventExternalTraffic } from './support';
 import { defineProductionTests } from './p-perf-production';
-if (process.env.PERF_MODE === 'production') defineProductionTests();
+if (['production', 'development-diagnostic'].includes(process.env.PERF_MODE ?? '')) defineProductionTests();
 else {
 const label=process.env.PERF_LABEL;
 const device=process.env.LOCAL_PERF_DEVICE ?? 'desktop-chromium';

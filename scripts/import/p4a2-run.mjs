@@ -1,4 +1,4 @@
-/** Coordinator entrypoint. No fallback to dev/mock, no automatic SQL changes. */
+/** Coordinator entrypoint. Explicit diagnostic mode; no automatic fallback or SQL changes. */
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -8,7 +8,7 @@ import { productionDirectory, verifiedProduction, productionEnv } from '../local
 import { withPerfLock } from '../local/perf-lock.mjs';
 import { failureFields } from '../local/perf-results.mjs';
 import { startSampler } from '../local/perf-sampler.mjs';
-import { assertProductionBackend, assertRoundTarget, getRound, roundPlan, newAttempt, csv, summarizeAttempts } from './p4a2-plan.mjs';
+import { diagnosticMode, assertProductionBackend, assertRoundTarget, getRound, roundPlan, newAttempt, csv, summarizeAttempts } from './p4a2-plan.mjs';
 
 export function driverArgs(args) {
   if (args.length === 1 && args[0] === '--plan') return { plan: true };
@@ -16,11 +16,14 @@ export function driverArgs(args) {
   const values = {};
   for (let i = 0; i < args.length; i += 2) {
     const key = args[i];
-    if (!['--round', '--out'].includes(key) || !args[i + 1] || values[key]) throw new Error('LOCAL_PERF_ARGUMENTS');
+    if (!['--round', '--out', '--mode'].includes(key) || !args[i + 1] || values[key]) throw new Error('LOCAL_PERF_ARGUMENTS');
     values[key] = args[i + 1];
   }
+  if (values['--mode'] && values['--mode'] !== 'dev-diagnostic') throw new Error('LOCAL_PERF_ARGUMENTS');
+  if (values['--mode'] === 'dev-diagnostic' && !values['--out']) values['--out'] = '/home/frank/trip-record-handoffs/ai-preview-release/run-20261227-2130/perf-dev';
   if (!values['--round'] || !values['--out']) throw new Error('LOCAL_PERF_ARGUMENTS');
-  return { round: getRound(values['--round']), output: resolve(values['--out']) };
+  const mode = values['--mode'] ? diagnosticMode : 'production';
+  return { mode, round: { ...getRound(values['--round'], mode), mode }, output: resolve(values['--out']) };
 }
 export async function productionCapability() {
   // Execute the existing predicate with the production inputs; don't rewrite it
@@ -51,6 +54,10 @@ export async function runRound(args = process.argv.slice(2)) {
   const o = driverArgs(args);
   if (o.plan) { console.log(JSON.stringify(roundPlan(), null, 2)); return; }
   if (o.check) { assertProductionBackend(await productionCapability()); console.log('PASS LOCAL_PERF_PRODUCTION_IMPORT'); return; }
+  if (o.mode === diagnosticMode) {
+    const { runDiagnostic } = await import('./p4a2-diagnostic.mjs');
+    return runDiagnostic(o, child);
+  }
   // Reject inherited target overrides instead of silently ignoring them.
   const parent = process.env;
   const env = { ...Object.fromEntries(['PATH','HOME','USER','TMPDIR','LANG','TERM','CI','SystemRoot','WSL_DISTRO_NAME','LD_LIBRARY_PATH','FONTCONFIG_FILE'].filter(key => parent[key]).map(key => [key, parent[key]])), LOCAL_LAYER: process.env.LOCAL_LAYER ?? 'p', LOCAL_APP_URL: process.env.LOCAL_APP_URL ?? 'http://127.0.0.1:3200', PERF_MODE: process.env.PERF_MODE ?? 'production' };
