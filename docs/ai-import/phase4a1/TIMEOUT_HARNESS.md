@@ -34,7 +34,7 @@ fatal entry 錯誤仍印固定 LOCAL_*（其他錯誤印 LOCAL_FAILED）。兩�
 
 原 suite 的 measured() catch 記錄後直接 throw，會停止該尺寸的剩餘輪次；寫入 fixture 的準備預覽也未量測。現在已知 action alert（包含 hidden 技術資料內的 57014）或 HTTP 錯誤會記錄失敗、返回 false，清理獨立寫入 fixture 並繼續下一輪／尺寸。另列 confirm_preview 的準備耗時；準備失敗時不能假造 confirm 成功。UI／收據／資料斷言失敗記為 ASSERTION，繼續剩餘輪次；其他未預期程式錯誤仍拋錯。保留原有成功路徑全部斷言，所有 fixture 以 finally 清理。
 
-只有 optimized／reapplied 的 suite 最終 afterAll 要求全部量測列成功；original／restored 的已知 action timeout／failure 留在 CSV，測試可通過，不代表效能通過。不要單以 Playwright passed 數取代 CSV。一次只跑一個裝置：
+optimized／reapplied 的 suite 最終 afterAll 要求全部量測列成功；所有 label 的 5／15 筆 ASSERTION 都會使 suite 失敗。original／restored 的已知 action timeout／failure 留在 CSV，測試可通過，不代表效能通過。後續 POST 辨識、error_message、診斷輪次及新命令見 [BROWSER_DIAGNOSTIC.md](BROWSER_DIAGNOSTIC.md)。不要單以 Playwright passed 數取代 CSV。一次只跑一個裝置：
 
 ```bash
 export LD_LIBRARY_PATH=$HOME/.local/share/trip-record-pwlibs/root/usr/lib/x86_64-linux-gnu
