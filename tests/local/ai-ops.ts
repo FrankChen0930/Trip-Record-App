@@ -1,4 +1,5 @@
-/** Coordinator-only real-p acceptance entry. No browser/server registration. */
+/** Coordinator-only real-p acceptance: nine checks including Day 0, fixed items and recycle.
+ * Existing schema:1 seeds need demo seed-extra first. No browser/server registration. */
 import { demoArgs } from '../../scripts/ai-ops/args.mjs';
 import { verifyScenario } from '../../scripts/ai-ops/verify.mjs';
 async function main() {

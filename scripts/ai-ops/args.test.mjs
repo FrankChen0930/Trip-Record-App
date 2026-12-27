@@ -11,3 +11,10 @@ test('CLI refuses other layers, custom identities, production and extra transpor
  for(const api of ['https://example.test','http://127.0.0.1:3000','http://127.0.0.1:55521','http://localhost:55621']) assert.throws(()=>exactApi({API_URL:api}),/P_API_ONLY/);
  exactApi({API_URL:'http://127.0.0.1:55621'});
 });
+
+test('seed-extra accepts only p organizer and no payload',()=>{
+ assert.equal(demoArgs(['--layer','p','--as','organizer','seed-extra'],{}).operation,'seed-extra');
+ for(const layer of ['mock','pglite']) assert.throws(()=>demoArgs(['--layer',layer,'--as','organizer','seed-extra'],{}),/SEED_P_ORGANIZER/);
+ assert.throws(()=>demoArgs(['--layer','p','--as','member','seed-extra'],{}),/SEED_P_ORGANIZER/);
+ assert.throws(()=>demoArgs(['--layer','p','--as','organizer','seed-extra','{"day":0}'],{}),/ARGUMENTS/);
+});

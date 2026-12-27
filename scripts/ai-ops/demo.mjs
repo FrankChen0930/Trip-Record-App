@@ -8,6 +8,7 @@ async function main() {
   process.env.LOCAL_DEBUG='0';
   const real=await import('./real.mjs');
   if(options.operation==='seed') {await real.seedReal();console.log('PASS AI_OPS_SEED');return;}
+  if(options.operation==='seed-extra') {await real.seedExtraReal();console.log('PASS AI_OPS_SEED_EXTRA');return;}
   runner=await real.realRunner();
  } else if(options.layer==='pglite') {
   const {pgliteFixture}=await import('./pglite.mjs');

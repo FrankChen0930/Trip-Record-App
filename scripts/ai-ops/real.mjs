@@ -7,7 +7,7 @@ import { perfTarget } from '../local/perf-sql.mjs';
 import { instance, request, sql } from '../local/common.mjs';
 import { fixture, literal as q } from '../local/verify-support.mjs';
 import { resumeActor } from '../import/real-fixture.mjs';
-import { scenarioIds, scenarioSql, snapshotSql } from './scenario.mjs';
+import { scenarioIds, scenarioSql, scenarioExtraSql, snapshotSql } from './scenario.mjs';
 import { sessionRead } from './session.ts';
 import { namedRoles } from './args.mjs';
 const seedPath=()=>join(instance('p').directory,'ai-ops-seed.json');
@@ -65,4 +65,11 @@ export async function realRunner() {
  };
  return { fixture:f, read:async(role,input,channel='human')=>{const a=await clientFor(role);return sessionRead(a.client,a.token,input,channel);}, snapshot:async()=>JSON.parse(sql(s.DB_URL,snapshotSql(f),{readonly:true})),
   setMemberStatus:status=>{assert.ok(['active','suspended'].includes(status));sql(s.DB_URL,`update trip_members set status=${q(status)} where id=${q(f.actors[1].member)};`);} };
+}
+
+/** Coordinator only: extend the already seeded current p. Repeats refuse atomically. */
+export async function seedExtraReal() {
+ const s=perfTarget(); exactApi(s); await authReady(s);
+ const f=loadReal(s);
+ sql(s.DB_URL,scenarioExtraSql(f));
 }

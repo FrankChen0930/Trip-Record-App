@@ -13,13 +13,17 @@
 | 操作 | 輸入 | data 白名單 |
 | --- | --- | --- |
 | `list_trips` | `operation`；可選 `limit,cursor` | `items:[{id,name,startDate,endDate,timezone,availableOperations}],nextCursor` |
-| `get_itinerary` | `operation,tripId`；`day` 或 `date` 擇一；可選 `draft:{id,name}` | `tripId,date,day,timezone,plan,timed,timeTbd`；每個行程項目只有 `id,name,startTime,endTime,category` |
+| `get_itinerary` | `operation,tripId`；`day` 或 `date` 擇一；可選 `draft:{id,name}` | `tripId,date,day,timezone,plan,timed,timeTbd,fixed`；活動項目只有 `id,name,startTime,endTime,category` |
 | `list_candidates` | `operation,tripId`；可選 `limit,cursor` | `items:[{id,name,category}],nextCursor` |
 | `get_vote_summary` | `operation,tripId`；可選 `limit,cursor` | `items:[{candidateId,counts,score,validVoteCount,eligibleCount}],nextCursor`；counts 只有 `3,2,0,-1,-3` |
 
-`plan` 是 `{kind:'official'}` 或 `{kind:'draft',id,name}`。正式行程使用 `app_formal_itinerary` 與目前 active plan，保留 plan_id 為 null 的共同行程；不混入 inactive plan。草案必須指定同旅程、可讀、名稱相符且非 active 的方案，另用 `app_pretrip_items`。只輸出 activity，不輸出票券。沒有 start_time 的項目只放 timeTbd；有時間的項目按開始時間、ID 排序。
+`plan` 是 `{kind:'official'}` 或 `{kind:'draft',id,name}`。正式行程使用 `app_formal_itinerary` 與目前 active plan，保留 plan_id 為 null 的共同行程；不混入 inactive plan。草案必須指定同旅程、可讀、名稱相符且非 active 的方案，另用 `app_pretrip_items`。活動只輸出 activity，不輸出票券。固定航班與住宿另放 fixed，不受方案切換影響。沒有 start_time 的項目只放 timeTbd；有時間的項目按開始時間、ID 排序。
 
-date 是旅程起點時區中的 `YYYY-MM-DD` 曆日，不接受 UTC timestamp，不使用伺服器本地日期。Day 1 是 start_date，沿用 App 的 Day 0（出發前一天）；允許到 end_date。先檢查時區與真實曆日，再做曆日加減，避免 DST／主機時區改變映射。缺少可用日期或時區時拒絕讀取行程。
+date 是旅程起點時區中的 `YYYY-MM-DD` 曆日，不接受 UTC timestamp，不使用伺服器本地日期。每次以 caller session 呼叫 `app_destinations_read` 讀 day_zero，與 App 日檢視使用同一設定。關閉時 start_date 是 Day 1；開啟時 start_date 是 Day 0。兩者有效日期都是 start_date 至 end_date（含首末日），天數不增加；五天旅程分別是 Day 1–5 或 Day 0–4，不包含出發前一天。讀取結束再核對 day_zero，設定中途改變時回 DATA_UNAVAILABLE。先檢查時區與真實曆日，再做曆日加減，避免 DST／主機時區改變映射。缺少可用日期或時區時拒絕讀取行程。
+
+`fixed` 每項只回 `id,name,type,startLocal,endLocal,startTimezone,endTimezone`，type 為 flight 或 lodging。沿用 FixedTimeline 的 caller RLS 來源：`travel_timeline_refs` 與 `flight_segments`／`lodging_stays` 的可讀列交集，沒有 reference 的訂單不列入。航班只能由既有 passenger RLS 可讀，主辦人不繞過限制。所有來源都窄選欄位；不查 `booking_private_details`、票碼、訂位代碼、notes 或私人訂單內容。
+
+固定項目沿用 App 的曆日條件：航班出發當地日期 ≤ date ≤ 抵達當地日期；住宿入住當地日期 ≤ date < 退房當地日期。時間是來源原有的無時區 local timestamp 文字，出發與抵達各保留自己的 IANA 時區；住宿兩端使用住宿時區。不得把 fixed 的時間套成回應頂層的旅程時區，也不把跨夜航班裁成當日時間。fixed 按 startLocal、ID 排序，這是穩定呈現順序，不表示跨時區的絕對時間排序。正式與草案使用相同固定項目。
 
 既有 `app_trip_summaries` 供摘要使用者讀日期，但 `app_trip_authorization_facts` 只向參與者提供時區。因此摘要使用者的 `timezone` 是 **null**，不是假定 UTC；endDate 也可為 null。參與者取得真實旅程時區。這是本輪禁止修改 SQL 投影下的已知規格缺口，仍需後續獨立審查才可讓摘要使用者取得時區。
 
@@ -27,7 +31,7 @@ date 是旅程起點時區中的 `YYYY-MM-DD` 曆日，不接受 UTC timestamp�
 
 票數只計 `app_pretrip_voters` 認定的 active、已綁定參與者；RLS 再排除失效身分的票。服務排除五級以外的值，沿用既有每人每候選一票彙總。0 是有效回覆；未回覆不補成 0。有效票數不包含失權者。從不傳回個人票、成員 ID、暱稱、逐人意見或未回覆名單。
 
-為避免 PostgREST 1000 列上限造成漏票／漏行程，行程按日、票及有效身分以 500 列讀取，最多 10000 列；達到安全上限明確回 DATA_UNAVAILABLE，絕不回截斷的成功摘要。DB authenticated 的 8 秒限制不變。
+為避免 PostgREST 1000 列上限造成漏票／漏行程，活動行程按日、固定來源、票及有效身分以 500 列讀取，最多 10000 列；達到安全上限明確回 DATA_UNAVAILABLE，絕不回截斷的成功摘要。DB authenticated 的 8 秒限制不變。
 
 ## 權限矩陣
 
@@ -59,7 +63,7 @@ date 是旅程起點時區中的 `YYYY-MM-DD` 曆日，不接受 UTC timestamp�
 | INVALID_INPUT | 400 | 未知欄位／操作、參數錯誤或超出分頁限制 |
 | INVALID_ID | 400 | UUID 格式錯誤 |
 | INVALID_CURSOR | 400 | cursor 無效或不屬目前帳號／旅程／操作 |
-| DATE_OUT_OF_RANGE | 400 | 無效曆日或不在旅程 Day 0 至結束日內 |
+| DATE_OUT_OF_RANGE | 400 | 無效曆日或不在旅程起訖日內，或 Day 不在目前 day_zero 對應範圍 |
 | AUTHORIZATION_UNAVAILABLE | 503 | 無法確認授權資料 |
 | DATA_UNAVAILABLE | 503 | 資料讀取失敗、必要日期／時區缺失或安全上限 |
 | WRITE_TOOLS_DISABLED | 403 | 四個未來操作全部拒絕，包含 list_activity |

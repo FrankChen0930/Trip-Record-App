@@ -12,13 +12,14 @@ export function demoArgs(args, env=process.env) {
  if(!['mock','pglite','p'].includes(result.layer)) throw new Error('AI_OPS_LAYER_P_OR_OFFLINE_ONLY');
  if(!namedRoles.includes(result.role)) throw new Error('AI_OPS_NAMED_ROLE_ONLY');
  result.operation=args[i++];
- if(!['flow','seed','verify','list_trips','get_itinerary','list_candidates','get_vote_summary','add_candidates','create_plan_draft','list_activity','undo_action'].includes(result.operation)) throw new Error('AI_OPS_OPERATION');
+ if(!['flow','seed','seed-extra','verify','list_trips','get_itinerary','list_candidates','get_vote_summary','add_candidates','create_plan_draft','list_activity','undo_action'].includes(result.operation)) throw new Error('AI_OPS_OPERATION');
  if(args.length>i+1) throw new Error('AI_OPS_ARGUMENTS');
  if(args[i]) {
   try {result.input=JSON.parse(args[i]);} catch {throw new Error('AI_OPS_ARGUMENTS');}
   if(!result.input || Array.isArray(result.input) || typeof result.input!=='object') throw new Error('AI_OPS_ARGUMENTS');
   if(Object.keys(result.input).some(k=>!['tripId','day','date','draft','cursor','limit'].includes(k))) throw new Error('AI_OPS_ARGUMENTS');
  }
- if(['seed','verify','flow'].includes(result.operation) && Object.keys(result.input).length) throw new Error('AI_OPS_ARGUMENTS');
+ if(['seed','seed-extra','verify','flow'].includes(result.operation) && Object.keys(result.input).length) throw new Error('AI_OPS_ARGUMENTS');
+ if (['seed','seed-extra'].includes(result.operation) && (result.layer!=='p' || result.role!=='organizer')) throw new Error('AI_OPS_SEED_P_ORGANIZER_ONLY');
  return result;
 }
