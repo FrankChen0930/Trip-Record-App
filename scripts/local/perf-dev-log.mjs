@@ -5,7 +5,7 @@ import { join, resolve } from 'node:path';
 import { entry, root, run } from './common.mjs';
 import { boundedWriter } from './perf-sampler.mjs';
 import { evidenceText } from '../import/p4a2-evidence.mjs';
-import { diagnosticMode, roundPlan } from '../import/p4a2-plan.mjs';
+import { diagnosticMode, getRound } from '../import/p4a2-plan.mjs';
 export const devCommand = ['scripts/local/perf-layer.mjs', '--layer', 'p', 'app'];
 export function assertDevMarker(marker, output, sha) {
   if (marker.mode !== diagnosticMode || marker.root !== root || marker.output !== resolve(output) || marker.sha !== sha ||
@@ -23,7 +23,7 @@ export async function launchDev(output) {
     const active = join(output, 'active-round.json');
     if (existsSync(active)) {
       const { round } = JSON.parse(readFileSync(active, 'utf8'));
-      if (!roundPlan(diagnosticMode).some(r => r.id === round)) throw new Error('LOCAL_PERF_DEV_LOG_ROUND');
+      getRound(round, diagnosticMode); // Includes the dedicated desktop resend round.
       if (!writers.has(round)) writers.set(round, boundedWriter(join(output, round, 'next-dev.jsonl'), 1024 * 1024));
       writers.get(round)(row);
     } else startup(row);

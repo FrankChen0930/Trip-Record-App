@@ -7,14 +7,57 @@ export function sessionCookies(session, origin = 'http://127.0.0.1:3200') {
     domain: '127.0.0.1', path: '/', httpOnly: false, secure: false, sameSite: /** @type {'Lax'} */ ('Lax'), expires: session.expires_at }));
 }
 
-/** Decode only a plain receipt action result; retain no Flight text in evidence. */
+/** Decode the JSON receipt reached by Flight root.a, including outlined values.
+ * This is deliberately a JSON-contract subset, not a general React renderer.
+ * Unknown tags, dangling/cyclic references and oversized payloads fail closed.
+ * Never persist Flight text (it may contain action arguments / credentials).
+ */
 export function actionReceipt(text) {
-  for (const line of String(text).split('\n')) {
-    const value = line.replace(/^[0-9a-f]+:/, '');
-    try {
-      const result = JSON.parse(value);
-      if (result?.ok === true && typeof result.data?.batchId === 'string' && Array.isArray(result.data?.createdIds)) return result.data;
-    } catch { /* Other Flight chunks are not action receipts. */ }
+  const fail = () => { throw new Error('LOCAL_PERF_ACTION_RECEIPT_NOT_FOUND'); };
+  text = String(text);
+  if (Buffer.byteLength(text) > 2 * 1024 * 1024) fail();
+  const chunks = new Map();
+  for (const line of text.split('\n')) {
+    const match = /^([0-9a-f]+):(.*)$/.exec(line);
+    if (!match) continue;
+    try { chunks.set(match[1], JSON.parse(match[2])); }
+    catch { /* Debug/module/error rows are not JSON model rows. */ }
   }
-  throw new Error('LOCAL_PERF_ACTION_RECEIPT_NOT_FOUND');
+  let nodes = 0;
+  const active = new Set();
+  const resolve = (value, depth = 0) => {
+    if (++nodes > 100000 || depth > 100) fail();
+    if (typeof value === 'string' && value.startsWith('$')) {
+      if (value.startsWith('$$')) return value.slice(1);
+      const ref = /^\$(@?)([0-9a-f]+)((?::[^:]+)*)$/.exec(value);
+      if (!ref || active.has(value) || !chunks.has(ref[2])) return fail();
+      active.add(value);
+      try {
+        let target = chunks.get(ref[2]);
+        for (const key of ref[3].split(':').slice(1)) {
+          // Paths may traverse another outlined object. Resolve only that
+          // intermediate reference; do not expand unrelated root/debug trees.
+          if (typeof target === 'string' && target.startsWith('$')) target = resolve(target, depth + 1);
+          if (!target || typeof target !== 'object' || !Object.hasOwn(target, key)) fail();
+          target = target[key];
+        }
+        return resolve(target, depth + 1);
+      } finally { active.delete(value); }
+    }
+    if (Array.isArray(value)) return value.map(v => resolve(v, depth + 1));
+    if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, resolve(v, depth + 1)]));
+    return value;
+  };
+  const root = chunks.get('0');
+  if (!root || !Object.hasOwn(root, 'a')) fail();
+  const result = resolve(root.a), receipt = result?.data;
+  const strings = value => Array.isArray(value) && value.every(v => typeof v === 'string');
+  if (result?.ok !== true || !receipt ||
+      !['batchId', 'actorId', 'requestId', 'digest', 'at'].every(k => typeof receipt[k] === 'string') ||
+      !receipt.target || typeof receipt.target.type !== 'string' || typeof receipt.target.id !== 'string' ||
+      !receipt.counts || typeof receipt.counts !== 'object' ||
+      !['createdIds', 'updatedIds', 'warnings', 'appliedHashes'].every(k => strings(receipt[k])) ||
+      !Array.isArray(receipt.pending) || !receipt.committed || typeof receipt.committed !== 'object' ||
+      (receipt.sources !== undefined && !Array.isArray(receipt.sources))) fail();
+  return receipt; // Preserve every field: full deep equality remains mandatory.
 }

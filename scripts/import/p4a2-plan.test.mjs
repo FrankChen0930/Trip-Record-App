@@ -52,7 +52,7 @@ test('HTTP and direct RPC summaries keep separate spans and preserve not_reached
 });
 
 test('HTTP 200 without a successful receipt cannot count as an accepted replay', () => {
- const receipt={batchId:'synthetic-batch',createdIds:['synthetic-1','synthetic-2','synthetic-3']};
+ const receipt={batchId:'synthetic-batch',actorId:'synthetic-member',target:{type:'trip',id:'synthetic-trip'},requestId:'synthetic-request',digest:'synthetic',at:'2026-12-28T00:00:00Z',counts:{NEW:3},createdIds:['synthetic-1','synthetic-2','synthetic-3'],updatedIds:[],pending:[],warnings:[],committed:{},appliedHashes:['synthetic-hash']};
  assert.deepEqual(actionReceipt('0:{"a":"$@1"}\n1:'+JSON.stringify({ok:true,data:receipt})+'\n'),receipt);
  for(const text of ['1:{"ok":false,"error":"synthetic denied"}', '1:{"ok":true,"data":{}}', '<html>synthetic error</html>']) assert.throws(()=>actionReceipt(text),/ACTION_RECEIPT_NOT_FOUND/);
 });

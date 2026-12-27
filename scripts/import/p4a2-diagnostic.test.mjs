@@ -80,3 +80,39 @@ test('resource analysis exposes p CPU/memory/IO and DB waits while unavailable s
   assert.equal(result.database.activity[0].wait_event,'IO');
   assert.equal(resourceEvidence({...row,containers:{outcome:'unavailable'}}).containers,null);
 });
+
+test('dedicated resend round keeps six desktop attempts without changing the diagnostic matrix', () => {
+  const o = driverArgs(['--mode', 'dev-diagnostic', '--round', '200-resend', '--out', '/tmp/synthetic']);
+  assert.deepEqual(o.round.devices, ['desktop-chromium']); assert.equal(o.round.attempts, 6); assert.equal(o.round.size, 200);
+  assert.equal(roundPlan(diagnosticMode).length, 3);
+  assert.throws(() => getRound('200-resend', 'production'));
+});
+
+test('assertion evidence keeps multiline diffs up to 8 KiB and redacts quoted credentials', async () => {
+  const { assertionEvidence } = await import('./p4a2-evidence.mjs');
+  const diff = '- Expected - 83\n+ Received + 83\n' + '合成 pending\n'.repeat(90);
+  assert.equal(assertionEvidence(new Error(diff)).text, diff);
+  const capped = assertionEvidence(new Error(diff.repeat(20)));
+  assert.ok(capped.truncated); assert.ok(capped.bytes <= 8192); assert.ok(!capped.text.includes('\ufffd'));
+  const safe = assertionEvidence(new Error('"access_token": "synthetic-access"\n"refresh_token":"synthetic-refresh"\nauthorization=Bearer synthetic-bearer\neyJsynthetic.signature\npostgresql://postgres:synthetic-pass@127.0.0.1'));
+  for (const secret of ['synthetic-access', 'synthetic-refresh', 'synthetic-bearer', 'eyJsynthetic', 'synthetic-pass']) assert.ok(!safe.text.includes(secret));
+});
+
+test('receipt failure always checks DB equality and records both independent failures before throwing', async () => {
+  const { verifyReplay } = await import('./p4a2-evidence.mjs');
+  for (const dbFails of [false, true]) {
+    const events = [], receiptError = new Error('synthetic receipt parse failed');
+    let checked = false;
+    await assert.rejects(verifyReplay(() => { throw receiptError; }, () => {
+      checked = true;
+      if (dbFails) assert.deepEqual({ candidates: [1, 2, 3, 4] }, { candidates: [1, 2, 3] });
+    }, event => events.push(event)), error => error === receiptError);
+    assert.ok(checked);
+    assert.deepEqual(events.map(e => [e.check, e.outcome]), [['receipt', 'failure'], ['database', dbFails ? 'failure' : 'success']]);
+    assert.equal(events[0].error.text, receiptError.message);
+    if (dbFails) assert.match(events[1].error.text, /candidates/);
+  }
+  const events = [];
+  await verifyReplay(() => {}, () => {}, event => events.push(event));
+  assert.deepEqual(events.map(e => e.outcome), ['success', 'success']);
+});

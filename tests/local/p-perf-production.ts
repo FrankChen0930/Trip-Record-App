@@ -6,7 +6,7 @@ import { candidateFixture as rawCandidateFixture, clearPreviews, dataSnapshot, r
 import type { LocalFixture } from './support';
 const candidateFixture = (s: Parameters<typeof rawCandidateFixture>[0], size: number) => rawCandidateFixture(s, size) as unknown as Promise<LocalFixture>;
 import { perfTarget } from '../../scripts/local/perf-sql.mjs';
-import { evidenceText, snapshotDiff } from '../../scripts/import/p4a2-evidence.mjs';
+import { evidenceText, snapshotDiff, assertionEvidence, verifyReplay } from '../../scripts/import/p4a2-evidence.mjs';
 import { boundedWriter } from '../../scripts/local/perf-sampler.mjs';
 import { failureFields } from '../../scripts/local/perf-results.mjs';
 import { csv, finishStage, getRound, newAttempt, summarizeAttempts, assertRoundTarget } from '../../scripts/import/p4a2-plan.mjs';
@@ -109,7 +109,7 @@ export function defineProductionTests() {
       row[`${stage}_started_at`] = new Date().toISOString();
       try {
        return await measureAction(page, { size: round.size, sample: 'A08-11', run: row.run, warm: row.warm }, stage,
-        action, timings, () => {}, validate, req => matchesAction(req, trip, prefix), { kind: stage === 'confirm' ? 'receipt' : 'preview', count: stage === 'confirm' ? 3 : 11 });
+        action, timings, () => {}, validate, req => matchesAction(req, trip, prefix), { kind: stage === 'confirm' ? 'receipt' : 'preview', count: stage === 'confirm' ? 3 : 11 }, error => diagnostics({ mode, round: round.id, device, run: row.run, stage, kind: 'assertion_error', error: assertionEvidence(error) }));
       } finally {
        row[`${stage}_ended_at`] = new Date().toISOString();
        try {
@@ -174,32 +174,45 @@ export function defineProductionTests() {
      stageNow = 'resend';
      row.resend_started_at = new Date().toISOString();
      row.resend_outcome = 'failure';
+     const applied = dataSnapshot(s, copy.trip);
      try {
-      expect(original, 'Original apply request is required for a real resend').toBeDefined();
-      const applied = dataSnapshot(s, copy.trip), headers = original!.headers();
-      const start = performance.now();
-      row.resend_action_request_count = 1;
-      row.action_count++;
-      const response = await page.request.post(original!.url(), { data: original!.postData()!, headers: Object.fromEntries(
-       ['content-type', 'next-action', 'next-router-state-tree', 'origin', 'accept'].filter(key => headers[key]).map(key => [key, headers[key]])) });
-      const replayBody = await response.text(), elapsed = performance.now() - start;
-      diagnostics({ mode, round: round.id, device, run: row.run, stage: 'resend', kind: 'server_action_post', id: ++requestNumber, at: row.resend_started_at, ended_at: new Date().toISOString(), status: response.status(), response_bytes: Buffer.byteLength(replayBody), outcome: 'finished' });
-      row.resend_response_bytes = Buffer.byteLength(replayBody);
-      expect(response.ok()).toBe(true);
-      const originalResponse = await original!.response();
-      expect(originalResponse).not.toBeNull();
-      const initialReceipt = actionReceipt(await originalResponse!.text()), replayReceipt = actionReceipt(replayBody);
-      expect(initialReceipt.createdIds).toHaveLength(3); expect(replayReceipt).toEqual(initialReceipt);
-      await response.dispose();
-      const replayed = dataSnapshot(s, copy.trip);
-      row.replay_diff = replayed.candidates.length - applied.candidates.length;
-      expect(replayed).toEqual(applied); expect(row.replay_diff).toBe(0);
+      let elapsed = 0;
+      await verifyReplay(async () => {
+       expect(original, 'Original apply request is required for a real resend').toBeDefined();
+       const headers = original!.headers();
+       const start = performance.now();
+       row.resend_action_request_count = 1;
+       row.action_count++;
+       const response = await page.request.post(original!.url(), { data: original!.postData()!, headers: Object.fromEntries(
+        ['content-type', 'next-action', 'next-router-state-tree', 'origin', 'accept'].filter(key => headers[key]).map(key => [key, headers[key]])) });
+       try {
+        const replayBody = await response.text(); elapsed = performance.now() - start;
+        diagnostics({ mode, round: round.id, device, run: row.run, stage: 'resend', kind: 'server_action_post', id: ++requestNumber, at: row.resend_started_at, ended_at: new Date().toISOString(), status: response.status(), response_bytes: Buffer.byteLength(replayBody), outcome: 'finished' });
+        row.resend_response_bytes = Buffer.byteLength(replayBody);
+        expect(response.ok()).toBe(true);
+        const originalResponse = await original!.response();
+        expect(originalResponse).not.toBeNull();
+        const initialReceipt = actionReceipt(await originalResponse!.text()), replayReceipt = actionReceipt(replayBody);
+        expect(initialReceipt.createdIds).toHaveLength(3);
+        expect(replayReceipt.createdIds).toEqual(initialReceipt.createdIds);
+        expect(replayReceipt).toEqual(initialReceipt);
+       } finally { await response.dispose(); }
+      }, () => {
+       const replayed = dataSnapshot(s, copy.trip);
+       row.replay_diff = replayed.candidates.length - applied.candidates.length;
+       diagnostics({ mode, round: round.id, device, run: row.run, stage: 'resend', kind: 'db_diff', diff: snapshotDiff(applied, replayed) });
+       expect(replayed).toEqual(applied); expect(row.replay_diff).toBe(0);
+      }, result => {
+       row[`resend_${result.check}_outcome`] = result.outcome;
+       diagnostics({ mode, round: round.id, device, run: row.run, stage: 'resend', kind: 'replay_check', ...result });
+      });
       await page.reload(); await page.getByRole('button', { name: '查看收據', exact: true }).click();
       await expect(page.locator('.import-receipt')).toContainText('新增 3 筆');
       expect(dataSnapshot(s, copy.trip)).toEqual(applied);
       row.resend_outcome = 'success'; row.resend_ms = elapsed;
      } catch (error) {
       if (row.resend_action_request_count === 1 && row.resend_response_bytes === undefined) diagnostics({ mode, round: round.id, device, run: row.run, stage: 'resend', kind: 'server_action_post', id: ++requestNumber, at: row.resend_started_at, ended_at: new Date().toISOString(), status: null, response_bytes: null, outcome: 'network_failure' });
+      diagnostics({ mode, round: round.id, device, run: row.run, stage: 'resend', kind: 'assertion_error', error: assertionEvidence(error) });
       const f = failureFields(error); row.resend_outcome = f.outcome; row.resend_error_code = f.error_code; row.resend_error_message = f.error_message;
      } finally {
       row.resend_ended_at = new Date().toISOString();

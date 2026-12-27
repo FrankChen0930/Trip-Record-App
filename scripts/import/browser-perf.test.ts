@@ -155,3 +155,13 @@ test('a missing page visibility timestamp is a failed assertion, never a fallbac
  assert.ok(rows.every(r=>r.real_pg_ms===null&&r.error_code==='ASSERTION'));
  assert.equal(evaluations,3);assert.equal(p.listeners.size,0);
 });
+
+test('measurement exposes the original full assertion before short CSV formatting', async () => {
+ const p = pageDouble(), rows: Timing[] = [], captured: unknown[] = [];
+ const error = new Error('- Expected - 83\n+ Received + 83\n' + 'synthetic pending difference\n'.repeat(100));
+ Object.assign(error, { matcherResult: {} });
+ const ok = await measureAction(p.page, meta, 'confirm', async () => { p.respond(); throw error; }, rows, () => {}, undefined, undefined, undefined, e => captured.push(e));
+ assert.equal(ok, false); assert.equal(captured[0], error);
+ assert.ok((captured[0] as Error).message.length > 300);
+ assert.ok(rows.every(r => r.error_message.length <= 300 && r.outcome === 'failure'));
+});

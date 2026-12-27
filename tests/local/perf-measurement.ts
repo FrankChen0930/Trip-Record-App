@@ -83,7 +83,7 @@ export async function stopVisibilityClock(page: Page) {
  });
 }
 
-export async function measureAction(page:Page,meta:TimingMeta,step:string,action:()=>Promise<void>,rows:Timing[],save:()=>void,validate:()=>void|Promise<void>=()=>{},matchRequest:(req:Request)=>boolean=req=>!!req.headers()['next-action'],visibility?:VisibilityTarget) {
+export async function measureAction(page:Page,meta:TimingMeta,step:string,action:()=>Promise<void>,rows:Timing[],save:()=>void,validate:()=>void|Promise<void>=()=>{},matchRequest:(req:Request)=>boolean=req=>!!req.headers()['next-action'],visibility?:VisibilityTarget,captureFailure:(error:unknown)=>void=()=>{}) {
  const actions:{response:Response;start:number}[]=[];
  const starts=new Map<object,number>();
  const onRequest=(req:import('@playwright/test').Request)=>{if(matchRequest(req))starts.set(req,performance.now());};
@@ -112,6 +112,7 @@ export async function measureAction(page:Page,meta:TimingMeta,step:string,action
   rows.push({...meta,step:`${step}_click_to_visible`,outcome:'success',real_pg_ms:elapsed,pglite_ms:null,error_code:'',error_message:''},...pending);
   return true;
  } catch(error) {
+  captureFailure(error);
   const alert=page.getByRole('alert').filter({hasText:'操作未完成，請檢查內容後重試。輸入已保留。'});
   const actionFailed=await alert.isVisible()||actions.some(a=>!a.response.ok());
   const message=await alert.isVisible()?(await alert.textContent()??'').toLowerCase():'';
