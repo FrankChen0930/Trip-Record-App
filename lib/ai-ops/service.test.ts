@@ -13,7 +13,7 @@ test('organizer and companion run four reads; exact whitelist and unchanged snap
   const run = <O extends ReadOperation>(operation: O, args = {}) => executeRead<O>(f.context(role), f.port, { operation, ...args });
   const trips = data(await run('list_trips'));
   assert.deepEqual(Object.keys(trips.items[0]).sort(), ['availableOperations', 'endDate', 'id', 'name', 'startDate', 'timezone']);
-  assert.deepEqual(trips.items[0].availableOperations, ['list_trips', 'get_itinerary', 'list_candidates', 'get_vote_summary']);
+  assert.deepEqual(trips.items[0].availableOperations, ['list_trips', 'get_itinerary', 'list_candidates', 'get_vote_summary', 'list_drafts']);
   const itinerary = data(await run('get_itinerary', { tripId: f.tripId, day: 2 }));
   assert.equal(itinerary.date, '2035-01-17'); assert.equal(itinerary.timezone, 'Asia/Seoul');
   assert.deepEqual(itinerary.timed.map(r => r.id), [id(110)]); assert.deepEqual(itinerary.timeTbd.map(r => r.id), [id(111)]);

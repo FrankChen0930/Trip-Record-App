@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { readDraftRows } from './drafts.ts';
 import { ServerDataError } from '../server/errors.ts';
 export interface SummaryRow { id: string; name: string | null; start_date: string; end_date: string | null }
 export interface CandidateRow { id: string; trip_id: string; title: string; category: string }
@@ -8,6 +9,7 @@ export interface PlanRow { id: string; trip_id: string; name: string }
 export interface VoteRow { trip_id: string; candidate_id: string; member_id: string; preference: number }
 /** Trusted, caller-scoped data port. No import, prepare, receipt or mutation capability. */
 export interface ReadPort {
+ drafts?(tripId: string, after: string | null, count: number): Promise<PlanRow[]>;
  dayZero(tripId: string): Promise<boolean>;
  fixed(tripId: string): Promise<FixedRow[]>;
  summaries(after: string | null, count: number): Promise<SummaryRow[]>;
@@ -26,6 +28,7 @@ function checked<T>(r: { data: T; error: unknown }): T {
 export class SupabaseReadPort implements ReadPort {
  private readonly client: SupabaseClient;
  constructor(client: SupabaseClient) { this.client = client; }
+ async drafts(tripId: string, after: string | null, count: number) { return readDraftRows(this.client, tripId, after, count); }
  async dayZero(tripId: string): Promise<boolean> {
   const data = checked(await this.client.rpc('app_destinations_read', { p_trip: tripId }));
   if (!data || typeof data.day_zero !== 'boolean') throw new ServerDataError('DATA_UNAVAILABLE', 503);

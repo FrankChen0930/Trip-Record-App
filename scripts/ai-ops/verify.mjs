@@ -11,7 +11,7 @@ export async function verifyScenario(runner, report=console.log) {
   const trips=data(await runner.read(role,{operation:'list_trips'}));
   const trip=trips.items.find(t=>t.id===f.trip);assert.ok(trip);
   assert.equal(trip.name,'合成韓國行');assert.equal(trip.timezone,'Asia/Seoul');assert.equal(trip.startDate,'2035-01-16');
-  assert.deepEqual(trip.availableOperations,['list_trips','get_itinerary','list_candidates','get_vote_summary']);
+  assert.deepEqual(trip.availableOperations,['list_trips','get_itinerary','list_candidates','get_vote_summary','list_drafts']);
   const itinerary=data(await runner.read(role,{operation:'get_itinerary',tripId:f.trip,day:2}));
   assert.equal(itinerary.date,'2035-01-18');assert.deepEqual(itinerary.timed.map(i=>i.id),[f.items[0]]);assert.deepEqual(itinerary.timeTbd.map(i=>i.id),[f.items[1]]);
   const candidates=data(await runner.read(role,{operation:'list_candidates',tripId:f.trip}));

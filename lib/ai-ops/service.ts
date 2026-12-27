@@ -73,7 +73,7 @@ async function field(ctx: RequestContext, tripId: string, name: string) {
 }
 async function operations(ctx: RequestContext, tripId: string): Promise<ReadOperation[]> {
  const result: ReadOperation[] = ['list_trips'];
- for (const [operation, name] of [['get_itinerary', 'itinerary'], ['list_candidates', 'places'], ['get_vote_summary', 'vote_summary']] as const) {
+ for (const [operation, name] of [['get_itinerary', 'itinerary'], ['list_candidates', 'places'], ['get_vote_summary', 'vote_summary'], ['list_drafts', 'drafts']] as const) {
   try { await field(ctx, tripId, name); result.push(operation); }
   catch (e) { if (!(e instanceof ServerDataError && e.code === 'FORBIDDEN')) throw e; }
  }
@@ -99,6 +99,15 @@ export async function executeRead<O extends ReadOperation>(ctx: RequestContext, 
    }
    data = page(ctx, i, summaries, limit);
    for (const row of summaries) await authorizeTripAction(ctx, row.id, 'read_summary');
+  } else if (i.operation === 'list_drafts') {
+   await field(ctx, i.tripId, 'drafts');
+   if (!port.drafts) fail('DATA_UNAVAILABLE', 503);
+   const active = await port.activePlan(i.tripId), limit = i.limit ?? 20;
+   const rows = (await port.drafts!(i.tripId, after(ctx, i), limit + 1))
+    .filter(r => r.trip_id === i.tripId && r.id !== active);
+   data = page(ctx, i, rows.map(r => ({ id: r.id, name: r.name })), limit);
+   await field(ctx, i.tripId, 'drafts');
+   if (await port.activePlan(i.tripId) !== active) fail('DATA_UNAVAILABLE', 503);
   } else if (i.operation === 'get_itinerary') {
    const permission = i.draft ? 'drafts' : 'itinerary';
    const { trip } = await field(ctx, i.tripId, permission);

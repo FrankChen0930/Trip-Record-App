@@ -1,5 +1,5 @@
 /** Internal App contracts. No identity, channel, grant or confirmation comes from tool input. */
-export const readOperations = ['list_trips', 'get_itinerary', 'list_candidates', 'get_vote_summary'] as const;
+export const readOperations = ['list_trips', 'get_itinerary', 'list_candidates', 'get_vote_summary', 'list_drafts'] as const;
 export type ReadOperation = typeof readOperations[number];
 export const futureOperations = ['add_candidates', 'create_plan_draft', 'list_activity', 'undo_action'] as const;
 export type FutureOperation = typeof futureOperations[number];
@@ -7,6 +7,7 @@ export interface PageInput { limit?: number; cursor?: string }
 export type ReadInput =
  | ({ operation: 'list_trips' } & PageInput)
  | { operation: 'get_itinerary'; tripId: string; day?: number; date?: string; draft?: { id: string; name: string } }
+ | ({ operation: 'list_drafts'; tripId: string } & PageInput)
  | ({ operation: 'list_candidates'; tripId: string } & PageInput)
  | ({ operation: 'get_vote_summary'; tripId: string } & PageInput);
 export interface TripSummary { id: string; name: string; startDate: string; endDate: string | null; timezone: string | null; availableOperations: ReadOperation[] }
@@ -17,6 +18,7 @@ export interface VoteSummary { candidateId: string; counts: { '3': number; '2': 
 export interface Page<T> { items: T[]; nextCursor: string | null }
 export interface ReadOutputs {
  list_trips: Page<TripSummary>;
+ list_drafts: Page<{ id: string; name: string }>;
  get_itinerary: { tripId: string; date: string; day: number; timezone: string; plan: { kind: 'official' } | { kind: 'draft'; id: string; name: string }; timed: ItineraryStop[]; timeTbd: ItineraryStop[]; fixed: FixedStop[] };
  list_candidates: Page<Candidate>;
  get_vote_summary: Page<VoteSummary>;

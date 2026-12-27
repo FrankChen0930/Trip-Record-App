@@ -10,7 +10,7 @@ export function pgliteClient(db, actor) {
  const query = (source, params, rpc) => {
   let columns='*', filters=[], order=[], limit=null, offset=0, single=false;
   const builder = {
-   select(s) { columns=s; return builder; }, eq(k,v) { filters.push([k,'=',v]);return builder; }, gt(k,v) { filters.push([k,'>',v]);return builder; },
+   select(s) { columns=s; return builder; }, eq(k,v) { filters.push([k,'=',v]);return builder; }, neq(k,v) { filters.push([k,'<>',v]);return builder; }, gt(k,v) { filters.push([k,'>',v]);return builder; },
    in(k,v) { filters.push([k,'in',v]);return builder; }, order(k) { order.push(name(k));return builder; }, limit(n) { limit=n;return builder; },
    range(a,b) { offset=a;limit=b-a+1;return builder; }, maybeSingle() { single=true;return builder; },
    async then(resolve,reject) {
