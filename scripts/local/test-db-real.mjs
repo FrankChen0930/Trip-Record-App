@@ -13,8 +13,9 @@ export async function main(only = process.argv.slice(2)) {
   if (only.length) files = files.filter(f => only.some(o => f.includes(o)));
   const queue = [...files], totals = { pass: 0, fail: 0 }, names = [], password = randomBytes(18).toString('hex');
   // Roles are server-wide, so each worker gets its own server and runs its files one at a time.
+  // Workers 1–3 use 55661–55663: within the disposable guard, clear of layer p (55620–55629).
   const worker = async n => {
-    const name = `trip-record-pgtest-${process.pid}-${n}`, port = 55720 + n;
+    const name = `trip-record-pgtest-${process.pid}-${n}`, port = 55660 + n;
     names.push(name);
     run('docker', ['run', '-d', '--rm', '--name', name, '--label', 'trip-record=pgtest', '--memory', '1g', '--tmpfs', '/var/lib/postgresql/data:size=900m', '-e', 'POSTGRES_PASSWORD', '-p', `127.0.0.1:${port}:5432`, image], { env: { ...process.env, POSTGRES_PASSWORD: password } });
     const { default: pg } = await import('pg');
