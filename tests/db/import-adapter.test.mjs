@@ -1,3 +1,4 @@
+import { applyReviewed, proveReviewed } from './reviewed-sql.mjs';
 import { createHash } from 'node:crypto';
 import { ImportService } from '../../lib/import/service.ts';
 import { SupabaseImportRepository, SupabaseImportAuthorizer } from '../../lib/import/supabase.ts';
@@ -28,14 +29,17 @@ before(async()=>{
  await q("insert into trip_bucket_list(id,trip_id,title,category,place_id) values($1,$2,'合成舊候選','attraction','legacy-google')",[id(90),trip]);
  await db.exec(await readFile('supabase/phase3/20261226000500_import_adapter.sql','utf8'));
  for(const f of files.slice(adapterAt+1)) await db.exec(await fileSql(f));
+ await applyReviewed(db);
 });
 after(async()=>db?.close());
 test('installation defaults disabled; every RPC denies; anon cannot execute',async()=>{
+ await proveReviewed(db);
  await as(1,async()=>{for(const [name,args] of [['app_import_access',[trip]],['app_import_read',[trip]],['app_import_history',[trip]],['app_import_prepare',[trip,'{}']],['app_import_apply',[trip,'{}']],['app_import_undo',[trip,id(99)]]]) await assert.rejects(rpc(name,args),/IMPORT_FORBIDDEN/);});
  await as(null,()=>assert.rejects(rpc('app_import_read',[trip]),/permission denied/),'anon');
  await db.exec('update app_import.state set enabled=true');
 });
 test('snapshot, transactional apply, persistent receipt and replay/content conflict',async()=>{
+ await proveReviewed(db);
  await as(1,async()=>{
  const a=await prepare('first',[item('one')]);const [receipt,retry]=await Promise.all([apply(a),apply(a)]);assert.deepEqual(retry,receipt);assert.equal(receipt.createdIds.length,1);assert.deepEqual(await apply(a),receipt);
  const changed=structuredClone(a);changed.preview.request.items[0].payload.text='different';await assert.rejects(apply(changed),/IDEMPOTENCY_CONTENT_CONFLICT/);
@@ -45,6 +49,7 @@ test('snapshot, transactional apply, persistent receipt and replay/content confl
  });
 });
 test('candidate source RLS, direct delete guard, edited rows protected, repeated undo no-op',async()=>{
+ await proveReviewed(db);
  let receipt;
  await as(1,async()=>{
  const i=item('candidate','candidate',{name_zh:'合成候選',map_ids:{google:'synthetic-place'},lat:0,reservation_required:false});
@@ -72,6 +77,7 @@ async function preview(service,request) {
  const p=await service.preview(actor,JSON.stringify(request));await rpc('app_import_prepare',[trip,JSON.stringify(p)]);return p;
 }
 test('real ImportService unknown legacy blanks require confirmation, known NULL fills; clears/zero/false/N/A conflict',async()=>{
+ await proveReviewed(db);
  await as(1,async()=>{
  const s=service(),r=request('legacy-fill',[item('fill','candidate',{name_zh:'合成舊候選',map_ids:{google:'legacy-google'},address:'合成地址'})]);
  const p=await preview(s,r);assert.equal(p.items[0].classification,'REQUIRES_CONFIRMATION');assert.deepEqual(p.writeNowRefs,[]);
@@ -95,6 +101,7 @@ test('real ImportService unknown legacy blanks require confirmation, known NULL 
  });
 });
 test('NULL identity fill undo restores mapped place ID and metadata; money unit survives legacy price mapping',async()=>{
+ await proveReviewed(db);
  await as(1,async()=>{
  const s=service(),r=request('identity-base',[item('base','candidate',{name_zh:'合成官方分店',official_branch_id:'official-restore',estimated_cost:{amount_minor:'0',currency:'TWD',unit:'person'}})]);
  const p=await preview(s,r),base=await s.apply(actor,p,['base'],p.hash);
@@ -108,6 +115,7 @@ test('NULL identity fill undo restores mapped place ID and metadata; money unit 
  });
 });
 test('partial commits persist per ref and later confirmation adds only pending; fresh repository reads receipts',async()=>{
+ await proveReviewed(db);
  await as(1,async()=>{
  const s=service(),r=request('partial-service',[item('a'),item('b')]);const p=await preview(s,r);
  const first=await s.apply(actor,p,['a'],p.hash);assert.equal(first.createdIds.length,1);assert.equal(first.pending.length,1);
@@ -118,6 +126,7 @@ test('partial commits persist per ref and later confirmation adds only pending; 
  });
 });
 test('itinerary is only a non-active draft; plan limit and foreign/active plan IDs fail atomically',async()=>{
+ await proveReviewed(db);
  await as(1,async()=>{
  const s=service();const formal=(await rpc('app_pretrip_write',[trip,'create_plan',JSON.stringify({name:'正式 A'}),(await q('select version from trips where id=$1',[trip]))[0].version])).id;
  const r=request('draft-itinerary',[item('stop','itinerary',{date:'2027-01-17',name:'合成草稿站'})]);const p=await preview(s,r);const receipt=await s.apply(actor,p,['stop'],p.hash);
@@ -135,6 +144,7 @@ test('itinerary is only a non-active draft; plan limit and foreign/active plan I
  });
 });
 test('undo protects voted/listed/privately noted/placed candidates and edited draft children',async()=>{
+ await proveReviewed(db);
  await as(1,async()=>{
  const a=await prepare('protected-candidates',Array.from({length:4},(_,i)=>item('c'+i,'candidate',{name_zh:'合成保護'+i})));const r=await apply(a);
  const ids=r.createdIds;
@@ -149,6 +159,7 @@ test('undo protects voted/listed/privately noted/placed candidates and edited dr
  });
 });
 test('undo removes a candidate whose only placement is in the recycle bin; that activity stays restorable',async()=>{
+ await proveReviewed(db);
  await as(1,async()=>{
  const version=async()=>(await q('select version from trips where id=$1',[trip]))[0].version;
  const a=await prepare('deleted-placement',[item('gone','candidate',{name_zh:'合成已移除安排'})]);const r=await apply(a);
@@ -161,6 +172,7 @@ test('undo removes a candidate whose only placement is in the recycle bin; that 
  });
 });
 test('undo keeps a candidate its importer annotated later; a cleared note no longer blocks',async()=>{
+ await proveReviewed(db);
  await as(1,async()=>{
  const version=async()=>(await q('select version from trips where id=$1',[trip]))[0].version;
  const note=async(cid,text)=>rpc('app_pretrip_write',[trip,'private_note',JSON.stringify({candidateId:cid,privateNote:text}),await version()]);
@@ -172,6 +184,7 @@ test('undo keeps a candidate its importer annotated later; a cleared note no lon
  });
 });
 test('filling a price adopts its currency; undo restores it; snapshots report the candidate currency',async()=>{
+ await proveReviewed(db);
  await q("insert into trip_bucket_list(id,trip_id,title,category,place_id,price,price_currency) values($1,$3,'合成外幣空價','attraction','fx-blank',null,'JPY'),($2,$3,'合成外幣有價','attraction','fx-priced',800,'JPY')",[id(96),id(97),trip]);
  const base=(await q('select base_currency from trips where id=$1',[trip]))[0].base_currency;
  const cost={currency:base,amount_minor:'10000',unit:'person'};
@@ -189,6 +202,7 @@ test('filling a price adopts its currency; undo restores it; snapshots report th
  await db.exec(`delete from trip_bucket_list where id in ('${id(96)}','${id(97)}')`);
 });
 test('bundled preview reuses complete actor history and returns the unchanged real snapshot without writes',async()=>{
+ await proveReviewed(db);
  await as(1,async()=>{
  const before=await rpc('app_import_read',[trip]),history=await rpc('app_import_history',[trip]);
  const s=service(),r=request('bundled-preview',[item('bundled')]);
@@ -200,6 +214,7 @@ test('bundled preview reuses complete actor history and returns the unchanged re
  });
 });
 test('kill switch/global disable/maintenance/legacy/archived/inactive deny even replay/history/undo',async()=>{
+ await proveReviewed(db);
  let a,r;await as(1,async()=>{a=await prepare('gate-replay',[item('gate')]);r=await apply(a);});
  const probes=()=>as(1,async()=>{for(const [name,args] of [['app_import_read',[trip]],['app_import_access',[trip]],['app_import_history',[trip]],['app_import_apply',[trip,JSON.stringify(a)]],['app_import_undo',[trip,r.batchId]],['app_import_preview',[trip,a.preview.hash]],['app_import_prepare',[trip,JSON.stringify(a.preview)]]])await assert.rejects(rpc(name,args),/IMPORT_FORBIDDEN/);});
  for(const [off,on] of [
@@ -214,6 +229,7 @@ test('kill switch/global disable/maintenance/legacy/archived/inactive deny even 
 });
 
 test('persist guide/checklist payloads and per-item sources; source RLS never exposes another author personal sources',async()=>{
+ await proveReviewed(db);
  let r;
  await as(1,async()=>{
   const guide=item('guide','guide',{title:'合成指南',text:'指南內文',url:'https://example.test/guide'}),check=item('check','checklist',{title:'合成檢查',done:false});
@@ -234,6 +250,7 @@ test('persist guide/checklist payloads and per-item sources; source RLS never ex
  });
 });
 test('reverse dependency order maps place onto one trip candidate; edited child protects candidate and draft parent',async()=>{
+ await proveReviewed(db);
  await as(1,async()=>{
   const s=service(),place=item('place','place',{name_zh:'合成反向相依'}),alias={...item('alias','candidate',{place_ref:'place'}),depends_on:['place'],intent:'must'},stop={...item('stop','itinerary',{name:'合成相依站',date:'2027-01-18',place_ref:'alias'}),depends_on:['alias']};
   const r=request('reverse-dependencies',[stop,alias,place]);const p=await preview(s,r);const receipt=await s.apply(actor,p,['place','alias','stop'],p.hash);
@@ -245,6 +262,7 @@ test('reverse dependency order maps place onto one trip candidate; edited child 
  });
 });
 test('record versions detect edit-and-restore; unregistered/mutated plan and foreign fill refuse',async()=>{
+ await proveReviewed(db);
  await as(1,async()=>{
   const a=await prepare('aba-preview',[item('aba')]);const memo=(await q('select * from trip_memos limit 1'))[0];
   await q("update trip_memos set content='合成暫改' where id=$1",[memo.id]);await q('update trip_memos set content=$1 where id=$2',[memo.content,memo.id]);
@@ -255,6 +273,7 @@ test('record versions detect edit-and-restore; unregistered/mutated plan and for
  });
 });
 test('stale snapshot, outsider, foreign trip and revoked member fail closed',async()=>{
+ await proveReviewed(db);
  let a;
  await as(1,async()=>{a=await prepare('stale',[item('stale')]);await q("update trips set name=name where id=$1",[trip]);await assert.rejects(apply(a),/PREVIEW_VERSION_CONFLICT/);await assert.rejects(rpc('app_import_read',[id(999)]),/IMPORT_FORBIDDEN/);});
  await as(3,()=>assert.rejects(rpc('app_import_read',[trip]),/IMPORT_FORBIDDEN/));
@@ -265,6 +284,7 @@ test('stale snapshot, outsider, foreign trip and revoked member fail closed',asy
 });
 
 test('rollback closes every entry point and preserves business rows, field state, sources and receipts',async()=>{
+ await proveReviewed(db);
  const counts=async()=>[...(await q('select count(*)::int n from trip_memos')),...(await q('select count(*)::int n from app_import.batches')),...(await q('select count(*)::int n from import_sources'))];
  const before=await counts();await db.exec(await readFile('supabase/phase3/20261226000500_import_adapter.rollback.sql','utf8'));assert.deepEqual(await counts(),before);
  await as(1,async()=>{await assert.rejects(rpc('app_import_read',[trip]),e=>e.code==='42501');await assert.rejects(rpc('app_import_history',[trip]),e=>e.code==='42501');await assert.rejects(rpc('app_apply_import',[trip,'old','[]']),e=>e.code==='42501');});

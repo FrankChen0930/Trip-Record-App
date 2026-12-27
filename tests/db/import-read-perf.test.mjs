@@ -1,3 +1,4 @@
+import { proveReviewed } from './reviewed-sql.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
@@ -58,6 +59,7 @@ test('opt-in read retains RLS, actor records and exact metadata through rollback
   assert.deepEqual(await meta(),before);
   for(const source of [apply,rollback,apply,rollback]) {
    await db.exec(perfTransaction(source,before,source===rollback?'rollback':'apply'));
+   if(source===apply) await proveReviewed(db,true);
    assert.deepEqual(await as(1,read),owner);assert.deepEqual(await as(2,read),member);
    assertPrivileges(before,await meta());
    if(source===rollback) assert.deepEqual(await meta(),before);

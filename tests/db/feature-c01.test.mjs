@@ -1,3 +1,4 @@
+import { proveReviewed } from './reviewed-sql.mjs';
 import {test,before,after} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
@@ -19,6 +20,7 @@ const apply=input=>rpc('app_import_apply',[trip,JSON.stringify(input)]);
 before(async()=>{({db,q,as,trip}=await usageSourcesFixture('c01'));});
 after(async()=>db?.close());
 test('C01 applied source claims derive exact request values and adopted value; replay stays idempotent',async()=>{
+ await proveReviewed(db);
  await as(1,async()=>{
  baseInput=await prepare('base','舊採用值');const r=await apply(baseInput);candidate=r.createdIds[0];
  const rows=await read();assert.equal(rows.length,1);assert.equal(rows[0].claimedValue,'舊採用值');assert.equal(rows[0].adoptedValue,'舊採用值');assert.equal(rows[0].recorded,true);
@@ -30,11 +32,13 @@ test('C01 applied source claims derive exact request values and adopted value; r
  });
 });
 test('C01 another member cannot see private source, value, existence or private-only conflict; outsider/anon denied',async()=>{
+ await proveReviewed(db);
  await as(2,async()=>{const rows=await read();assert.equal(rows.length,1);assert.equal(rows[0].claimedValue,'舊採用值');assert.ok(!JSON.stringify(rows).includes('personal'));assert.equal((await q('select * from import_sources where target_id=$1',[candidate])).length,1);});
  await as(3,()=>assert.rejects(read(),/FORBIDDEN/));
  await as(null,()=>assert.rejects(read(),/permission denied/),'anon');
 });
 test('C01 rejected conflicts preserve adopted value and create no sources or batch; dates never refreshed',async()=>{
+ await proveReviewed(db);
  await as(1,async()=>{
  const before=await read();await assert.rejects(apply(await prepare('rejected','未套用衝突值','trip',true)),/FIELD_CONFLICT/);
  assert.deepEqual(await read(),before);assert.ok(before.every(r=>r.source.last_verified_on==='2026-01-01'));
@@ -42,6 +46,7 @@ test('C01 rejected conflicts preserve adopted value and create no sources or bat
  assert.equal((await q("select count(*)::int n from app_import.batches where request_id='rejected'"))[0].n,0);
 });
 test('C01 real undo removes its claims and replay does not resurrect them; unknown ledger stays unrecorded',async()=>{
+ await proveReviewed(db);
  await as(1,async()=>{
  const u=await rpc('app_import_undo',[trip,personalBatch]);assert.deepEqual(u.undoableIds,[candidate]);assert.equal((await read()).length,1);
  assert.deepEqual((await rpc('app_import_undo',[trip,personalBatch])).noopIds,[candidate]);
@@ -50,6 +55,7 @@ test('C01 real undo removes its claims and replay does not resurrect them; unkno
  await as(1,async()=>{const unknown=(await read()).find(r=>r.source.field==='hours');assert.equal(unknown.recorded,false);assert.equal(unknown.claimedValue,null);});
 });
 test('C01 recycled candidates and direct source reads stay hidden; rollback and forward replay fail closed',async()=>{
+ await proveReviewed(db);
  await as(1,async()=>{
  const v=(await q('select version from trips where id=$1',[trip]))[0].version;
  await rpc('app_recycle_write',['candidate',candidate,'delete',v]);assert.deepEqual(await read(),[]);assert.deepEqual(await q('select * from import_sources where target_id=$1',[candidate]),[]);

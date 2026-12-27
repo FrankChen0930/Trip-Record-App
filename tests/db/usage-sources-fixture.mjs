@@ -1,8 +1,10 @@
+import { applyReviewed } from './reviewed-sql.mjs';
 import {stagingDatabase} from './staging-bootstrap.mjs';
 import {loadLayer,fileSql} from '../../scripts/staging/common.mjs';
 export const id=n=>`00000000-0000-4000-8000-${String(n).padStart(12,'0')}`;
 export async function usageSourcesFixture(tag){
  const db=await stagingDatabase();for(const f of (await loadLayer('upgrade')).files)await db.exec(await fileSql(f));
+ await applyReviewed(db);
  const q=async(s,a=[])=>(await db.query(s,a)).rows;
  const as=async(n,fn,role='authenticated')=>{
   await q("select set_config('request.jwt.claims',$1,false)",[JSON.stringify(n?{sub:id(n)}:{})]);await db.exec(`set role ${role}`);

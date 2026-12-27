@@ -29,11 +29,20 @@ export async function realDatabase() {
     client.on('notice', options.onNotice);
     try { return await work(); } finally { client.off('notice', options.onNotice); }
   };
+  const peers = new Set();
   let closed = false;
   return {
+    openPeer: async () => {
+      const peer = await connect(name); peers.add(peer);
+      return {
+        query: async (text, values) => shape(await peer.query(text, values)),
+        exec: async text => peer.query(text),
+        close: async () => { peers.delete(peer); await peer.end(); },
+      };
+    },
     query: (text, values, options) => noticed(options, async () => shape(await client.query(text, values?.length ? values : undefined))),
     exec: (text, options) => noticed(options, async () => { const r = await client.query(text); return (Array.isArray(r) ? r : [r]).map(shape); }),
-    close: async () => { if (closed) return; closed = true; await client.end(); await admin.query(`drop database if exists ${name} with (force)`);
+    close: async () => { if (closed) return; closed = true; await Promise.all([...peers].map(p => p.end())); peers.clear(); await client.end(); await admin.query(`drop database if exists ${name} with (force)`);
       // Roles outlive a database: remove the ones this test's migrations created.
       const added = (await roles()).filter(r => !baseline.has(r));
       for (let round = 0; round < 3 && added.length; round++) for (const role of [...added]) try { await admin.query(`drop role "${role}"`); added.splice(added.indexOf(role), 1); } catch { /* still a member of another added role */ }

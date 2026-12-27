@@ -1,3 +1,4 @@
+import { applyReviewed, proveReviewed } from './reviewed-sql.mjs';
 import {test,before,after} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
@@ -15,6 +16,7 @@ const write=async(kind,key,action='delete',v)=> (await q('select app_recycle_wri
 const pre=async(action,data={})=>(await q('select app_pretrip_write($1,$2,$3,$4) r',[trip,action,JSON.stringify(data),await version()]))[0].r;
 before(async()=>{
  db=await stagingDatabase();for(const f of (await loadLayer('upgrade')).files)await db.exec(await fileSql(f));
+ await applyReviewed(db);
  for(let n=1;n<=5;n++){
  await q('insert into auth.users(id,email) values($1,$2)',[id(n),`c08-${n}@example.test`]);
  await q("insert into trip_members(id,nickname,user_id,status) values($1,$2,$3,'active')",[id(n+10),`合成旅伴${n}`,id(n)]);
@@ -32,6 +34,7 @@ before(async()=>{
 });
 after(async()=>{await db?.close();});
 test('C08 all five kinds use RPC, retain physical rows, hide every ordinary/formal/draft/shared read and totals',async()=>{
+ await proveReviewed(db);
  await as(1,async()=>{
  await assert.rejects(write('candidate',candidate),/REFERENCED/);
  await write('itinerary',item);await write('candidate',candidate);await write('memo',memo);await write('expense',expense);await write('wallet',wallet);
@@ -55,6 +58,7 @@ test('C08 all five kinds use RPC, retain physical rows, hide every ordinary/form
  for(const tab of ['trip_itinerary','trip_bucket_list','trip_memos','trip_expenses','wallet_items'])assert.equal((await q(`select * from ${tab} where trip_id=$1 and deleted_at is not null`,[trip])).length,1);
 });
 test('C08 outsiders, other circle, anonymous, revoked member, private owner and stale version denied',async()=>{
+ await proveReviewed(db);
  for(const n of [4,5])await as(n,async()=>{await assert.rejects(write('memo',memo,'restore'),/FORBIDDEN/);await assert.rejects(q('select app_recycle_list($1)',[trip]),/FORBIDDEN/);});
  await as(null,()=>assert.rejects(write('memo',memo,'restore'),/permission denied/),'anon');
  await as(2,()=>assert.rejects(write('expense',expense,'restore'),/FORBIDDEN/));
@@ -65,6 +69,7 @@ test('C08 outsiders, other circle, anonymous, revoked member, private owner and 
  await as(2,()=>assert.rejects(write('memo',memo,'restore'),/FORBIDDEN/));
 });
 test('C08 one-off current companion can restore shared rows; parents first, ownership rechecked, persistence and expiry enforced',async()=>{
+ await proveReviewed(db);
  await as(3,async()=>{
  await assert.rejects(write('itinerary',item,'restore'),/PARENT_DELETED/);
  await write('candidate',candidate,'restore');await write('itinerary',item,'restore');await write('memo',memo,'restore');
@@ -80,6 +85,7 @@ test('C08 one-off current companion can restore shared rows; parents first, owne
  await as(1,async()=>{assert.equal((await q('select app_recycle_list($1) r',[trip]))[0].r.length,0);await assert.rejects(write('memo',memo,'restore'),/EXPIRED/);});
 });
 test('C08 reference/payment/footprint checks protect rows and new links cannot target tombstones',async()=>{
+ await proveReviewed(db);
  // Retained payment evidence cannot be hidden by an otherwise valid author.
  await q("insert into booking_payment_events(id,trip_id,ref_type,ref_id,created_by,phase,amount_minor,currency,total_minor,payer_member_id,participant_ids) values($1,$2,'wallet_item',$3,$4,'deposit',100,'TWD',100,$4,$5)",[id(91),trip,wallet,id(11),[id(11)]]);
  await q('update trip_expenses set payment_event_id=$1 where id=$2',[id(91),expense]);
@@ -100,6 +106,7 @@ test('C08 reference/payment/footprint checks protect rows and new links cannot t
  });
 });
 test('C08 formal snapshot restore is organizer-only, transactional CAS, creates lineage without changing paid/visit/shared records',async()=>{
+ await proveReviewed(db);
  await as(1,async()=>{const b=await pre('create_plan',{name:'B'});await pre('apply',{planId:b.id});snapshot=(await q('select id from trip_plan_snapshots where trip_id=$1 order by created_at limit 1',[trip]))[0].id;});
  const preserved={};for(const tab of ['trip_expenses','wallet_items','actual_visits'])preserved[tab]=await q(`select * from ${tab} where trip_id=$1 order by id`,[trip]);
  // Mid-transaction failure must roll back the saved displaced version and new plan.
@@ -130,6 +137,7 @@ test('C08 formal snapshot restore is organizer-only, transactional CAS, creates 
  await as(1,()=>assert.rejects(q('select app_restore_plan_snapshot($1,$2,$3)',[trip,id(999),1]),/CONFLICT|NOT_FOUND/));
 });
 test('C08 archived trip forbids restore; additive replay and rollback retain hidden data and revoke RPC access',async()=>{
+ await proveReviewed(db);
  await as(1,async()=>{await q("select app_transition_trip($1,'complete',$2,'合成完成')",[trip,await version()]);await q("select app_transition_trip($1,'archive',$2,'合成封存')",[trip,await version()]);await assert.rejects(write('memo',memo,'restore'),/FORBIDDEN/);});
  const migration=await readFile('supabase/phase4/20261226000100_recycle_bin.sql','utf8');await db.exec(migration);await db.exec(migration);
  await db.exec(await readFile('supabase/phase4/20261226000100_recycle_bin.rollback.sql','utf8'));

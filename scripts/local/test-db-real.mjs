@@ -6,11 +6,24 @@ import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { entry, run, root } from './common.mjs';
 const wait = ms => new Promise(r => setTimeout(r, ms));
+export function summarizeFileResult(file, reviewed, { output, code }) {
+  const applicable = ['import-adapter.test.mjs','feature-c01.test.mjs','feature-c08.test.mjs','oracle-read.test.mjs','reviewed-concurrency.test.mjs','import-read-perf.test.mjs'].includes(file);
+  const mustProve = reviewed && applicable;
+  const proofs = (output.match(/REVIEWED_SQL_PROVEN/g) ?? []).length;
+  const count = key => Number(output.match(new RegExp(`^# ${key} (\\d+)`, 'm'))?.[1] ?? 0);
+  const pass = count('pass');
+  const fail = count('fail') || (code !== 0 || pass === 0 || (mustProve && proofs === 0) ? 1 : 0);
+  const coverage = mustProve ? (file === 'import-read-perf.test.mjs' ? 'original_apply_rollback_mixed' : 'reviewed_group') : 'not_applicable_or_original_by_design';
+  return { pass, fail, proofs, coverage };
+}
 export async function main(only = process.argv.slice(2)) {
+  const reviewed = only.includes('--with-reviewed-sql');
+  only = only.filter(arg => arg !== '--with-reviewed-sql');
   const image = run('docker', ['images', '--format', '{{.Repository}}:{{.Tag}}']).split('\n').find(i => /supabase\/postgres:17\./.test(i));
   if (!image) throw new Error('LOCAL_POSTGRES_IMAGE_MISSING');
   let files = readdirSync(join(root, 'tests/db')).filter(f => f.endsWith('.test.mjs') && f !== 'local-upgrade.test.mjs');
   if (only.length) files = files.filter(f => only.some(o => f.includes(o)));
+  if (!files.length) throw new Error('LOCAL_PGTEST_NO_FILES');
   const queue = [...files], totals = { pass: 0, fail: 0 }, names = [], password = randomBytes(18).toString('hex');
   // Roles are server-wide, so each worker gets its own server and runs its files one at a time.
   // Workers 1–3 use 55661–55663: within the disposable guard, clear of layer p (55620–55629).
@@ -27,13 +40,18 @@ export async function main(only = process.argv.slice(2)) {
       await wait(500);
     }
     for (let file; (file = queue.shift());) {
-      const output = await new Promise(resolve => {
-        const child = spawn(process.execPath, ['--experimental-strip-types', '--test', '--test-reporter=tap', join('tests/db', file)], { cwd: root, env: { ...process.env, DB_TEST_URL: url, DB_TEST_DISPOSABLE: '1' } });
-        let text = ''; child.stdout.on('data', d => text += d); child.stderr.on('data', d => text += d); child.on('close', () => resolve(text));
+      const result = await new Promise(resolve => {
+        const child = spawn(process.execPath, ['--experimental-strip-types', '--test', '--test-isolation=none', '--test-reporter=tap', join('tests/db', file)], { cwd: root, env: { ...process.env, DB_TEST_URL: url, DB_TEST_DISPOSABLE: '1', DB_TEST_REVIEWED_SQL: reviewed ? '1' : '' } });
+        let text = '', overflow = false;
+        const collect = d => { if (text.length + d.length > 1024 * 1024) { overflow = true; child.kill(); } else text += d; };
+        child.stdout.on('data', collect); child.stderr.on('data', collect);
+        child.on('error', () => resolve({ output: text, code: 1 }));
+        child.on('close', code => resolve({ output: text, code: overflow ? 1 : code }));
       });
-      const count = key => Number(output.match(new RegExp(`^# ${key} (\\d+)`, 'm'))?.[1] ?? 0);
-      totals.pass += count('pass'); totals.fail += count('fail') || (/^# pass/m.test(output) ? 0 : 1);
-      console.log(`${count('fail') || !/^# pass/m.test(output) ? 'FAIL' : 'PASS'} ${file} pass=${count('pass')} fail=${count('fail')}`);
+      const { output } = result;
+      const { pass, fail, proofs, coverage } = summarizeFileResult(file, reviewed, result);
+      totals.pass += pass; totals.fail += fail;
+      console.log(`${fail ? 'FAIL' : 'PASS'} ${file} pass=${pass} fail=${fail} reviewed_proofs=${proofs} coverage=${coverage}`);
       const lines = output.split('\n');
       lines.forEach((l, i) => { if (/^\s*not ok /.test(l)) console.log('  ' + l.trim().slice(0, 160) + ' | ' + (lines.slice(i, i + 25).find(x => /^\s*error: /.test(x)) ?? '').trim().slice(0, 200)); });
     }
