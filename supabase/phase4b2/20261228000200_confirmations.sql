@@ -119,6 +119,8 @@ declare c ai_ops_p4b2.confirmations; r jsonb; v jsonb; begin
   r:=public.app_import_apply(p_trip,p_input);
   if jsonb_array_length(r->'updatedIds')<>0 then raise exception 'CANDIDATE_UPDATE_UNSUPPORTED'; end if;
  else
+  select receipt into r from app_import.batches where id=(c.body->>'batchId')::uuid and actor=app_import.uid() and trip=p_trip;
+  if r is distinct from c.body->'receipt' then raise exception 'RECONFIRM_REQUIRED'; end if;
   v:=public.ai_ops_p4b2_undo_preview(p_trip,(c.body->>'batchId')::uuid);
   if v is distinct from c.body->'undo' then raise exception 'RECONFIRM_REQUIRED'; end if;
   r:=public.app_import_undo(p_trip,(c.body->>'batchId')::uuid);
