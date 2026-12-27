@@ -53,6 +53,10 @@ test('ChatGPT A08: bare and single fence preserve 11 unconfirmed candidates and 
     await signIn(page, f.owner);
     await open(page, f);
     for (const [format, text] of [['bare', reply], ['fenced', '```json\n' + reply + '\n```']]) {
+      if (format === 'fenced') {
+        await page.getByRole('button', { name: '重新選擇', exact: true }).click();
+        await expect(page.getByLabel('貼上 AI 回覆')).toBeVisible();
+      }
       await page.getByLabel('貼上 AI 回覆').fill(text);
       await expect(page.getByLabel('貼上 AI 回覆')).toHaveValue(text);
       await preview(page, 11, 11);
