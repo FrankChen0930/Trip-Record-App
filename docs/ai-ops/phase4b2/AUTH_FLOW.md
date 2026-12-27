@@ -19,3 +19,11 @@ undo 的確認紀錄保存精確 batchId／receiptId（既有 receipt 沒有獨�
 目前 import SQL `plan_draft` 由 DB 產生 id；同批 itinerary 只在省略 plan_id 時選取這份新草案。既有 resolve_ref 只解批次內候選，不能直接用既有候選 UUID；Day 計算固定 date-start_date+1，沒有 day_zero。安全完成「新草案、既有候選、明確 planId、Day 0、整批交易」需要改既有 apply 或增加超出最小確認物件的寫入編排。本輪禁止改既有 SQL，因此 create_plan_draft 保持拒絕。不得用兩次獨立寫入、缺 planId、自動啟用方案或複製候選掩飾此缺口；核心 A→B→undo A 示範不能宣稱完成。
 
 只在新 p 套 reviewed A → query B → 此測試確認物件。rollback 先刪此新物件，再 B → A，驗證指紋。這不是日常 C 起點回復或外部 grant。未授權確認紀錄、過期、切換帳號、撤權一律拒絕。未實跑的真 p 結果另列，不以 mock 代替。
+
+## 獨立審查後的補強
+
+獨立 reviewer 發現「刷新卻重用 ID」與「一般 import 可回填」兩項問題，已修正並加回歸。現在確認 body 不可變；未成功紀錄刷新／到期會核發新 ID 並令舊確認失效。add_candidates 在 App 拒絕選取既有目標的回填／衝突，SQL 只接受 candidate/add、拒絕 place_ref 及任何 updatedIds。SQL 另核對內容與既有 preview 的候選 payload、selection、scope 和 normalized identity 一致；不能用任意 JSON 另綁一份不同的 preview。
+
+本輪新物件只有 private confirmations 表（含自有 identity sequence）、純讀 undo preview、confirmation prepare/read/confirm、確認後 execute wrapper。wrapper 沿用既有 apply/undo；舊函式／ACL／policy 指紋在同交易中核對不變。新函式的完整 prosrc MD5 和檔案 SHA-256 由 perf-only manifest 固定。這是測試物件的審查，不是日常 C 或外部 grant 的核准。
+
+undo 執行時還會重新讀取保存批次的完整 receipt，比對確認時的完整物件；即使只有 receipt metadata／pending 改變而未影響 business snapshot，也回 RECONFIRM_REQUIRED。對此已加 receipt-only 變動、無刪除、重新核發 ID 後才可撤的回歸；獨立 reviewer 另檢視此補強，未發現重要問題。
