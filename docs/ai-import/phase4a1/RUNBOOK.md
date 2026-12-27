@@ -30,7 +30,7 @@ node scripts/local/perf-sql.mjs --layer p profile-on
 node --experimental-strip-types scripts/import/bench-real.mjs --layer p original
 ```
 
-profile-on 若無管理員權限而拒絕，整輪統一維持原設定，略過四個 profile-* 命令並明列內部 read 耗時未驗證；不可跑到一半改 profiling 設定後合併比較。
+profile-on 若 p 容器的既有 socket 管理員不可用而拒絕，整輪統一維持原設定，略過四個 profile-* 命令並明列內部 read 耗時未驗證；不可跑到一半改 profiling 設定後合併比較。
 
 預期 seed `sizes=5,15,50,200 existing_overlap=0% synthetic_only=true`。每尺寸固定一份只讀旅程，同一份種子貫穿四版本；每次確認另外建等價旅程，選三筆，清除的只限 fixture 的 UUID。每個只讀 run 結束後，只清除該 fixture trip／actor 的 prepare rows（不在 timer 內），避免四版本累積碰到既有 32 預覽上限；候選／投票／方案／行程與版本不動。
 
@@ -69,7 +69,7 @@ flock /tmp/trip-e2e.lock env LOCAL_LAYER=p LOCAL_SUITE=p-perf LOCAL_APP_URL=http
 node --experimental-strip-types scripts/import/bench-real.mjs --layer p profile-original
 ```
 
-profile-on 要求該管理員有 PostgreSQL ALTER SYSTEM 權限；如 PostgreSQL 拒絕，保留錯誤並將內部 read 分拆標記未驗證，不授權 authenticated、更不碰 B/C。`LOCAL_DEBUG=1` 只為 SQL 管理工具印 ERROR/CONTEXT，可協助協調者查拒絕原因；不要輸出 CLI status 金鑰。成功後必須全程保持同一 profiling 設定，包含原版／修正／回復／重套。
+profile-on 不授予 postgres login 或 authenticated 新權限；它透過已核對的精確 p 容器、Unix socket，使用既有 supabase_admin，先驗 current_user／rolsuper 再 ALTER SYSTEM。若此 socket 管理員不可用，保留錯誤並將內部 read 分拆標記未驗證，不授權 authenticated、更不碰 B/C。`LOCAL_DEBUG=1` 只為 SQL 管理工具印 ERROR/CONTEXT，可協助協調者查拒絕原因；不要輸出 CLI status 金鑰。成功後必須全程保持同一 profiling 設定，包含原版／修正／回復／重套。
 
 預期 `PASS LOCAL_PERF_PROFILE reads=144`。每個成功的 read／prepare／apply RPC 前後讀 pg_stat_user_functions，等待該次 stats flush；只有 calls delta **恰好 1** 才把 total_time delta 當成該次 `read_inside_<rpc>` 的 PostgreSQL 函式時間。0（未啟用／未 flush）或 >1（有併行請求）立即失敗、duration 空值。profile 時關閉測試瀏覽器，不手動操作 p App；不量 service total。先執行獨立原版常規 bench，再 profiling，避免首次／暖機定義混淆。後面每個版本照相同次序。
 

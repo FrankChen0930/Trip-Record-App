@@ -46,7 +46,7 @@ guard／allowed／uid 與 public permission helpers 原有 definer owner 不修�
 
 p 使用 project `trip-record-local-p`、`.local-supabase/p`、API 55621、DB 55622、App 3200；只允許 loopback。SQL 工具核對 generated project_id、DB URI、精確容器 `/supabase_db_trip-record-local-p`、DB 綁定、PG17、authenticated 的既有 8s timeout。它不提供自訂 URL 或 project 參數。另將獨立 PG regression runner 的 55621–55623 改為 55721–55723，避免撞 p；該 runner 不使用 p/B/C 的 DB。
 
-apply／rollback 都有原 prosrc fingerprint、adapter owner／security／config 前置條件；遇未知版本直接拒絕，不猜測。工具保存完整原始 snapshot，apply 後比 metadata；rollback 在同一 transaction 內比完整定義與 metadata。snapshot 僅函式定義／權限，不含登入 session 或密碼。腳本的 profile-on 只在 p 額外要求管理員啟用 track_functions=pl（不改 timeout 或函式權限）；若管理員無 ALTER SYSTEM 權限，該量測必須標記未驗證，不可擴權 authenticated。
+apply／rollback 都有原 prosrc fingerprint、adapter owner／security／config 前置條件；遇未知版本直接拒絕，不猜測。工具保存完整原始 snapshot，apply 後比 metadata；rollback 在同一 transaction 內比完整定義與 metadata。snapshot 僅函式定義／權限，不含登入 session 或密碼。腳本的 profile-on 只在 p 額外要求管理員啟用 track_functions=pl（不改 timeout 或函式權限）；Supabase 的 postgres login 不需取得 superuser：profile 工具只以精確 p 容器 Unix socket 的既有 supabase_admin 執行，先檢查 current_user 與 rolsuper；若此 socket／管理員不符或不可用，該量測必須標記未驗證，不可擴權 authenticated。
 
 ## 驗證邊界與契約缺口
 

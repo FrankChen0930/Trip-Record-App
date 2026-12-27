@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { options, instance, configFor, layerPlan } from './common.mjs';
-import { assertPerfTarget, perfArgs, perfManifest, assertPrivileges, perfSql } from './perf-sql.mjs';
+import { assertPerfTarget, perfArgs, perfManifest, assertPrivileges, perfSql, profilingCommand } from './perf-sql.mjs';
 import { teardownPlan, perfLayer } from './perf-layer.mjs';
 const good=()=>({layer:'p',config:configFor('p'),db:'postgresql://postgres:synthetic@127.0.0.1:55622/postgres',containers:[{Name:'/supabase_db_trip-record-local-p',State:{Running:true},NetworkSettings:{Ports:{'5432/tcp':[{HostIp:'127.0.0.1',HostPort:'55622'}]}}}]});
 test('perf arguments and ports fail closed without an explicit p',async()=>{
@@ -33,4 +33,14 @@ test('snapshot comparison detects owner, grants, config, security and helper dri
  assert.doesNotThrow(()=>assertPrivileges(rows,[{...rows[0],definition:'new'},rows[1]]));
  for(const key of ['proacl','proowner','proconfig','prosecdef']) assert.throws(()=>assertPrivileges(rows,[{...rows[0],[key]:null},rows[1]]));
  assert.throws(()=>assertPrivileges(rows,[rows[0],{...rows[1],definition:'changed'}]));
+});
+
+test('profiling uses only the exact p Unix socket administrator and changes no user privileges',()=>{
+ for(const command of ['profile-on','profile-off']) {
+  const p=profilingCommand(command);
+  assert.deepEqual(p.args,['exec','-i','--user','postgres','supabase_db_trip-record-local-p','psql','-X','--no-password','-qAt','-v','ON_ERROR_STOP=1','-h','/var/run/postgresql','-p','5432','-U','supabase_admin','-d','postgres','-f','-']);
+  assert.match(p.input,/current_user<>'supabase_admin'/);assert.match(p.input,/rolsuper/);
+  assert.doesNotMatch(p.input,/grant|statement_timeout|security definer|row_security/i);
+ }
+ assert.throws(()=>profilingCommand('apply'));
 });

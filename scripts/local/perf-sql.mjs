@@ -70,13 +70,25 @@ export function perfTransaction(source,baseline,command) {
     if ${compare} then raise exception 'LOCAL_PERF_SNAPSHOT_MISMATCH'; end if; end $verify$;
     notify pgrst,'reload schema'; commit;`;
 }
+export function profilingCommand(command) {
+  if (!['profile-on','profile-off'].includes(command)) throw new Error('LOCAL_PERF_COMMAND');
+  return {args:['exec','-i','--user','postgres','supabase_db_trip-record-local-p','psql','-X','--no-password','-qAt','-v','ON_ERROR_STOP=1','-h','/var/run/postgresql','-p','5432','-U','supabase_admin','-d','postgres','-f','-'],
+    input:`do $identity$ begin
+      if current_user<>'supabase_admin' or not (select rolsuper from pg_roles where rolname=current_user)
+      then raise exception 'LOCAL_PERF_PROFILE_ADMIN_REQUIRED'; end if;
+    end $identity$;
+    ${command==='profile-on'?"alter system set track_functions='pl';":"alter system reset track_functions;"}
+    select pg_reload_conf();`};
+}
 export function perfSql(o) {
   if (o.layer !== 'p') throw new Error('LOCAL_PERF_LAYER_P_ONLY');
   const s = perfTarget();
   if (['profile-on','profile-off'].includes(o.command)) {
     // Disposable p only; same setting throughout all four benchmark phases.
-    // PostgreSQL must explicitly allow this administrator to change this setting.
-    sql(s.DB_URL, o.command === 'profile-on' ? "alter system set track_functions='pl'; select pg_reload_conf();" : "alter system reset track_functions; select pg_reload_conf();");
+    // Supabase's postgres login is not a superuser. Use only this exact p
+    // container's existing socket administrator; never grant elevated user rights.
+    const profile=profilingCommand(o.command);
+    run('docker',profile.args,{input:profile.input});
     console.log('PASS LOCAL_PERF_' + o.command.toUpperCase().replace('-','_'));
     return;
   }
