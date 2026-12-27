@@ -69,7 +69,7 @@ export async function start(o) {
     insert into app_local.installation values('plan','${JSON.stringify(plan)}');`);
   sql(s.DB_URL, readFileSync(join(root, 'scripts/local/media.sql'), 'utf8'));
   // Only this local, exact-instance launcher enables the otherwise closed adapter.
-  if (o.layer === 'c') sql(s.DB_URL, 'update app_import.state set enabled=true where singleton;');
+  if (o.layer !== 'b') sql(s.DB_URL, 'update app_import.state set enabled=true where singleton;');
   sql(s.DB_URL, "notify pgrst, 'reload schema';");
   writeFileSync(ready, JSON.stringify({ port: o.port, files: plan }), { mode: 0o600 });
   console.log('PASS LOCAL_STARTED');

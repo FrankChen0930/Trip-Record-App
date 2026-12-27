@@ -36,7 +36,7 @@ export async function preflight(layer, appPort, report = console.log, { resume =
   });
   await check('OWN_CONTAINERS_REPORT_ONLY', () => {
     const lines = run('docker', ['ps', '-a', '--format', '{{.Names}}']).trim().split('\n');
-    return ['b', 'c'].map(layer => `${layer}=${lines.filter(n => n.endsWith('_' + instance(layer).id)).length}`).join(' ');
+    return ['b', 'c', 'p'].map(layer => `${layer}=${lines.filter(n => n.endsWith('_' + instance(layer).id)).length}`).join(' ');
   });
   await check('FREE_PORTS', async () => {
     const ports = [...new Set([appPort, ...Array.from({ length: 10 }, (_, n) => info.base + n)])];

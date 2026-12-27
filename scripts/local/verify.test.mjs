@@ -60,7 +60,8 @@ test('all local browser suites list offline without starting an app or loading s
 test('import verification owns a synthetic fixture instead of adding trial members', async()=>{
   const { readFile }=await import('node:fs/promises');
   const source=await readFile(new URL('./verify-import.mjs',import.meta.url),'utf8');
-  assert.match(source,/fixture\(s,'c'\)/);
+  assert.match(source,/fixture\(s,o\.layer\)/);
+  assert.match(source,/\['c','p'\]\.includes\(o\.layer\)/);
   assert.match(source,/clientFor\(f\.owner\)/);
   assert.match(source,/clientFor\(f\.member\)/);
   assert.doesNotMatch(source,/readCredentials|emailFor|uuid\(10\)|login\('alpha'\)/);

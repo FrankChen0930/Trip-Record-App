@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "layer": "p",
+  "apply": {
+    "path": "supabase/phase4a1/20261227000100_import_read_perf.sql",
+    "sha256": "a7555fb7ab31d2c7cd57523f3ff08321a6be2398959edbc65fbcbaf3e283f435"
+  },
+  "rollback": {
+    "path": "supabase/phase4a1/20261227000100_import_read_perf.rollback.sql",
+    "sha256": "d9c3930f0a88f31dc0a54f1e0a7b7a3fc27e826183bfd56fbfac321bf08c36ff"
+  }
+}

@@ -30,7 +30,7 @@ export async function newActor(s, tag, { bound = true, google = false, layer = '
   const actor = { user, email, member: randomUUID(), nickname: `Local-${tag}`, session: await login(s, email, password),
     freshSession: () => login(s,email,password) };
   try {
-    if (bound) sql(s.DB_URL, `insert into trip_members(id,nickname,user_id,email${layer === 'c' ? ',status' : ''}) values(${literal(actor.member)},${literal(actor.nickname)},${literal(user)},${literal(email)}${layer === 'c' ? ",'active'" : ''});`);
+    if (bound) sql(s.DB_URL, `insert into trip_members(id,nickname,user_id,email${layer !== 'b' ? ',status' : ''}) values(${literal(actor.member)},${literal(actor.nickname)},${literal(user)},${literal(email)}${layer !== 'b' ? ",'active'" : ''});`);
     if (google) sql(s.DB_URL, `insert into auth.identities(id,user_id,provider_id,provider,identity_data,created_at,updated_at) values(gen_random_uuid(),${literal(user)},${literal(user)},'google',${literal(JSON.stringify({ sub: user, email, email_verified: true }))}::jsonb,now(),now());`);
     return actor;
   } catch (error) {
@@ -55,7 +55,7 @@ export async function fixture(s, layer) {
   f.actor = async (tag, opts) => { const a = await newActor(s, tag, { ...opts, layer }); f.actors.push(a); return a; };
   f.cleanup = async () => {
     sql(s.DB_URL, `begin;
-      ${layer === 'c' ? `delete from audit_logs where actor_member_id in (select id from trip_members where user_id in (${f.actors.map(a => literal(a.user)).join(',') || 'null'}));
+      ${layer !== 'b' ? `delete from audit_logs where actor_member_id in (select id from trip_members where user_id in (${f.actors.map(a => literal(a.user)).join(',') || 'null'}));
       delete from invitation_receipts where invitation_id in(select id from invitations where group_id=${literal(f.group)});
       delete from invite_applications where invitation_id in(select id from invitations where group_id=${literal(f.group)});
       delete from invitations where group_id=${literal(f.group)};
@@ -77,6 +77,10 @@ export async function fixture(s, layer) {
       delete from trip_itinerary where trip_id=${literal(f.trip)};
       delete from trip_plan_snapshots where trip_id=${literal(f.trip)};
       update trips set active_plan_id=null where id=${literal(f.trip)};` : ''}
+      ${layer !== 'b' ? `delete from import_sources where trip_id=${literal(f.trip)};
+      delete from app_import.changes where batch in(select id from app_import.batches where trip=${literal(f.trip)});
+      delete from app_import.previews where trip=${literal(f.trip)};
+      delete from app_import.batches where trip=${literal(f.trip)};` : ''}
       delete from trips where id=${literal(f.trip)};
       delete from groups where id=${literal(f.group)};
       delete from trip_members where user_id in (${f.actors.map(a => literal(a.user)).join(',') || 'null'});
@@ -89,9 +93,9 @@ export async function fixture(s, layer) {
   try {
     f.owner = await f.actor('organizer'); f.member = await f.actor('participant');
     sql(s.DB_URL, `insert into groups(id,name) values(${literal(f.group)},'LOCAL verification');
-      insert into group_members(group_id,member_id${layer === 'c' ? ',role' : ''}) values(${literal(f.group)},${literal(f.owner.member)}${layer === 'c' ? ",'admin'" : ''}),(${literal(f.group)},${literal(f.member.member)}${layer === 'c' ? ",'member'" : ''});`);
+      insert into group_members(group_id,member_id${layer !== 'b' ? ',role' : ''}) values(${literal(f.group)},${literal(f.owner.member)}${layer !== 'b' ? ",'admin'" : ''}),(${literal(f.group)},${literal(f.member.member)}${layer !== 'b' ? ",'member'" : ''});`);
     asActor(s, f.owner, `insert into trips(id,name,group_id,start_date,end_date) values(${literal(f.trip)},'LOCAL verification',${literal(f.group)},current_date,current_date+3)`);
-    if (layer === 'c') sql(s.DB_URL, `insert into trip_participants(trip_id,member_id,kind) values(${literal(f.trip)},${literal(f.member.member)},'group_member') on conflict do nothing;`);
+    if (layer !== 'b') sql(s.DB_URL, `insert into trip_participants(trip_id,member_id,kind) values(${literal(f.trip)},${literal(f.member.member)},'group_member') on conflict do nothing;`);
     return f;
   } catch (e) { await f.cleanup(); throw e; }
 }

@@ -11,7 +11,7 @@ export async function app(o) {
     NEXT_PUBLIC_SUPABASE_URL: s.API_URL, NEXT_PUBLIC_SUPABASE_ANON_KEY: s.ANON_KEY, SUPABASE_DB_URL: s.DB_URL,
     NEXT_PUBLIC_LOCAL_AUTH: '1', R2_BUCKET: 'trip-photos-local',
     ALLOWED_ORIGINS: `http://127.0.0.1:${o.port},http://localhost:${o.port}`,
-    ...Object.fromEntries(Object.keys(defaultFeatureFlags).map(flag => [flag, o.layer === 'c' ? '1' : '0'])),
+    ...Object.fromEntries(Object.keys(defaultFeatureFlags).map(flag => [flag, o.layer !== 'b' ? '1' : '0'])),
     ...(s.S3_PROTOCOL_ACCESS_KEY_ID && s.S3_PROTOCOL_ACCESS_KEY_SECRET ? {
       R2_ENDPOINT_OVERRIDE: s.API_URL + '/storage/v1/s3',
       R2_ACCESS_KEY_ID: s.S3_PROTOCOL_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY: s.S3_PROTOCOL_ACCESS_KEY_SECRET,

@@ -7,11 +7,11 @@ import { fixture } from './verify-support.mjs';
 import { ImportService } from '../../lib/import/service.ts';
 import { SupabaseImportRepository, SupabaseImportAuthorizer, importRpc } from '../../lib/import/supabase.ts';
 export async function verifyImport(o) {
- if(o.layer!=='c')throw new Error('LOCAL_IMPORT_LAYER_C_REQUIRED');
- const s=status('c'),sessions=[];
+ if(!['c','p'].includes(o.layer))throw new Error('LOCAL_IMPORT_LAYER_C_REQUIRED');
+ const s=status(o.layer),sessions=[];
  // Each run owns a new synthetic group and accounts, separate from the trial roster.
  // Retain the fixture and receipts for restart inspection, as in the Korea suite.
- const f=await fixture(s,'c');
+ const f=await fixture(s,o.layer);
  function clientFor(actor) {
   const session=actor.session;sessions.push(session);
   const client={rpc:async(name,args)=>{
