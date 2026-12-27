@@ -195,3 +195,103 @@ docker system df
 首次沙箱內 test:scripts 為 194 pass／19 fail（總 213，當時尚未加最後兩案），輸出含 spawnSync／loopback EPERM；同命令取得所需子程序與 loopback 權限後通過，最後版本 215/215。沒有削弱斷言或移除測試。完整 log 暫存在 `/tmp/p4a2-unit.log`、`/tmp/p4a2-scripts-delivery.log`；repo 只保存結果摘要，不納入大型 log。
 
 正式產物 bundle 掃描、next start、真 Auth cookie／localStorage 相容性、瀏覽器重送 Flight 解碼、真庫資料 diff、函式內 read 統計與資源尖峰仍須 coordinator 驗證。production 真庫路徑目前被既有 App 條件阻擋，不能以此離線結果宣稱 section 三實測完成。
+
+## 開發模式診斷（本次授權；不是 production 證據）
+
+這一節獨立於前面的 production 流程。Production 真庫量測仍為 **BLOCKED**，保留原 `blocked.json`／`not_reached` 路徑；沒有改 `localImportEnabled`、`localAuthEnabled` 或環境判斷。以下全部標示 `mode=development-diagnostic`，不能用來滿足 owner spec 的正式建置門檻。
+
+前置條件：coordinator 已完成空間檢查、p up、合成 seed、reviewed SQL apply。這裡不重建、不 seed、不重套 SQL；先證明目前函式是 reviewed 版本。不要執行前面 production 節的 profile-on 或任何 `profile-*`。本流程不使用 `pg_stat_user_functions`，不修改 `log_min_duration_statement`，所以沒有待回復的 statement logging 設定。只允許本工作樹的 p／3200；8 秒 SQL timeout 不變。
+
+**1. 測試終端，保存版本並核對函式。**
+
+```bash
+cd /home/frank/projects/travel-record-project/my-trip-app-wt-4ab
+export P4A2_DEV_OUT=/home/frank/trip-record-handoffs/ai-preview-release/run-20261227-2130/perf-dev
+mkdir -p "$P4A2_DEV_OUT"
+git status --short
+git rev-parse HEAD
+node scripts/local/perf-sql.mjs --layer p status
+node scripts/local/perf-sql.mjs --layer p snapshot
+cp .local-supabase/p/perf-snapshots/snapshot.json "$P4A2_DEV_OUT/reviewed-functions.json"
+node scripts/local/perf-sql.mjs --layer p profile-off
+```
+
+status 必須顯示 `state=applied`；不是 applied 就停止並交回 coordinator，不在此節自動 apply。profile-off 只把先前的 p profiling 關閉；driver 另以 p admin socket 要求 `track_functions=none`，不接受同時開 profiling。每輪還會核對 manifest SHA、live prosrc MD5、完整 function snapshot、PG17、authenticated 8 秒及精確 p 容器／loopback。
+
+**2. App 終端，啟動並將 stdout／stderr 導向有上限的紀錄器。**
+
+```bash
+cd /home/frank/projects/travel-record-project/my-trip-app-wt-4ab
+export P4A2_DEV_OUT=/home/frank/trip-record-handoffs/ai-preview-release/run-20261227-2130/perf-dev
+node scripts/local/perf-dev-log.mjs --out "$P4A2_DEV_OUT"
+```
+
+此包裝器實際執行固定的 `node scripts/local/perf-layer.mjs --layer p app`，仍是原有 `next dev`。stdout/stderr 由 pipe 導入 `$P4A2_DEV_OUT/next-dev-startup.jsonl`（輪外）與 `$P4A2_DEV_OUT/<round>/next-dev.jsonl`（輪內），每檔最多 1 MiB，不要再用無上限的 `tee`。終端會顯示清除敏感欄位後的輸出；等 Ready 再跑第 3 步。單個輸出 chunk 最多保留 8 KiB，附 `truncated`；完整檔到上限寫 `sampling=capped` 並繼續 drain，缺失部分必須標未知。
+
+若 3200 已由本工作樹啟動，先在**該 App 原終端**正常 Ctrl-C，再用上列包裝器啟動；不對 3000 或其他工作樹送訊號。不要同時啟動第二個 App。`dev-server.json` 記 SHA、工作樹、精確啟動命令、pid、mode，driver 要求相同 SHA／目錄與仍存活的程序。正常結束會移除 marker；若非正常退出留下 marker，coordinator 先查證該 p 程序已停止並保留現有檔案，不盲刪或重用結果。startup 或 round 檔已存在時拒絕覆寫；新診斷使用新的證據根目錄，保留本次全部失敗。
+
+**3. 測試終端，固定順序逐輪執行。**
+
+```bash
+export LOCAL_LAYER=p
+export LOCAL_APP_URL=http://127.0.0.1:3200
+export PERF_MODE=development-diagnostic
+export LD_LIBRARY_PATH=$HOME/.local/share/trip-record-pwlibs/root/usr/lib/x86_64-linux-gnu
+export FONTCONFIG_FILE=$HOME/.local/share/trip-record-pwlibs/fonts.conf
+node scripts/import/p4a2-run.mjs --mode dev-diagnostic --round 200-r1 --out "$P4A2_DEV_OUT"
+node scripts/import/p4a2-run.mjs --mode dev-diagnostic --round 200-r2 --out "$P4A2_DEV_OUT"
+node scripts/import/p4a2-run.mjs --mode dev-diagnostic --round 200-r3 --out "$P4A2_DEV_OUT"
+```
+
+每行獨立執行並記 exit code；不要用 `&&` 讓第一輪性能失敗吞掉後兩輪。round_failed 仍保留當輪兩裝置各六次；隔離／函式版本／App proof 等安全前置失敗時先處理原因，不能繼續操作錯誤目標。driver 自取 `/tmp/trip-e2e.lock`，不要在外面再 flock 同一把鎖；不要並跑 build、profile、其他 E2E 或人工操作 p。沒有 direct RPC/service pass，避免增加這次診斷以外的負載。
+
+| round | 尺寸 | 裝置順序 | 每裝置 |
+| --- | --- | --- | --- |
+| 200-r1 | 200 | desktop-chromium → mobile-pixel | 首次 1 ＋暖機 5 |
+| 200-r2 | 200 | mobile-pixel → desktop-chromium | 首次 1 ＋暖機 5 |
+| 200-r3 | 200 | desktop-chromium → mobile-pixel | 首次 1 ＋暖機 5 |
+
+共 36 個 browser attempts，保留所有輪，沒有自動重試或挑選最後成功輪。每個裝置首個樣本只稱首次，不稱冷啟動。保留 A08 原 11 筆、獨立讀取種子、每次等價寫入 fixture、零預選、明確 tick 三筆、收據、DB 恰增三筆、重送完全不變及重載收據斷言。RAF 與 matching action HTTP 維持分列、不加總。未到達 confirm／resend 仍是 not_reached。
+
+**4. 三輪結束後分析，再正常停止該 p App。**
+
+```bash
+node scripts/import/p4a2-analyze.mjs --out "$P4A2_DEV_OUT" > "$P4A2_DEV_OUT/analysis.json"
+node scripts/local/perf-sql.mjs --layer p status
+```
+
+分析只讀輸出，不碰 Docker／App／DB。先核對 `missing=[]` 與 `gaps=[]`（缺檔、少 attempt、採樣失敗或截斷都會列出），逐輪、裝置、stage、first/warm 的 median/max/success/timeout/other/not_reached；超過 5 秒或非成功的 stage 附重疊資源／DB 活動／server output／POST／alert／DB diff。不要把 not_reached 算成寫入失敗。最後在 App 終端 Ctrl-C，只停這個 3200 程序；是否拆 p 由 coordinator 依其他 SQL 工作安排，這一節不自動 teardown。
+
+### 本次新增的證據與限制
+
+- `<round>/<device>/browser-<device>.evidence.jsonl`：獨立保存每個階段的全部 alert `textContent`（包含隱藏技術資料），每個 alert 2 KiB、UTF-8 完整、保留大小／截斷標記，與 Playwright call log 分開；另有 attempt 最終 alert，即使 setup 失敗也留下可用證據。無 alert 記 count=0，不可用記 unavailable。
+- 同檔每個 server-action POST 各一筆：局部流水號、stage、時間、status、response body bytes，包含 history 與 APIRequestContext resend；每個 attempt 的 `action_count` 另記總數，matching action count 保持原本語義。沒有 response／大小不可得留 null 與 network_failure／unfinished，不能寫成 0 bytes 或 HTTP 200。只存 metadata，不存 URL、headers、body 或 token。重送 response bytes 是解碼後 UTF-8 大小，與 browser 的 Playwright wire body size 分開解讀。
+- 同檔 `db_diff` 在每個量測階段結束後比較 DB，包括失敗；只存各集合 unchanged 與前後 count，不存私人資料列。資料驗收斷言不變。若 snapshot 不可用明記 unavailable；fixture cleanup 不算使用者操作差異。
+- `<round>/activity.jsonl`：p 精確容器的 supabase_admin socket，唯讀採樣 active `pg_stat_activity`，目標約 250 ms、非重疊；存 pid、query_start、state、wait_event_type、wait_event、query text 中出現的 app_import_* 函式名稱。**不輸出 query text 或參數。** 每次外部命令最多 2.5 秒，實際頻率由 at/elapsed_ms 判斷，慢採樣與缺口不得冒稱 250 ms 完整覆蓋。
+- `<round>/resources.jsonl`：每秒 p 容器 docker stats、host loadavg／meminfo／diskstats delta、DB 等待／鎖；`interval_started_at` 表示磁碟 delta 的區間。每份資源／activity／browser evidence 上限 4 MiB；capped／unavailable 一律是證據缺口。各輪最多約 17 MiB 原始上限（三輪約 51 MiB，另加小型 CSV／analysis）；不產生 trace、影片或截圖，不安裝套件、不建置。
+- `round.json` 記 development-diagnostic、SHA、live reviewed MD5、profiling=none，以及 statement logging 未變更。`functions.json` 保存定義及權限；`completion.json` 保存各裝置 exit code。setup 阻塞保留 planned CSV／summary 及 blocked.json，不能當作已量測。
+- `analysis.json` 的 `observed_functions` 是該 stage 重疊採樣所見的外層 statement 函式。timeout_candidates 只列 query_start 已接近 8 秒的樣本，**不證明哪個內層函式取消**；PostgREST 外層 prepare 內部 read 無法由 pg_stat_activity 精確分拆。缺直接證據時 attribution／nested_function 保持 unknown。CPU／記憶體／IO 只提供相關時段訊號，不據此自動歸因；host 資源包含其他程序。server logs、sampling 的額外成本也是本診斷結果的限制。
+
+上述 Docker／真庫／App／Playwright 命令由 coordinator 執行；工具工作者只執行離線檢查，不能把離線 doubles 當成本次 real-p 數據。
+
+### 工具工作者的離線檢查（2026-12-27）
+
+工具提交 `31732d2`；下表是實跑結果，不是真 p 效能數據。
+
+| 命令 | 結果 |
+| --- | --- |
+| `npm run typecheck` | exit 0，無型別錯誤 |
+| `npx tsc --noEmit -p scripts/import/p4a2-typecheck.json` | exit 0，涵蓋 browser harness／Playwright config |
+| 下列變更檔 ESLint | exit 0，0 errors／0 warnings |
+| `npm test` | exit 0，91 passed／0 failed／0 skipped（本輪 Node reporter 的數字） |
+| `npm run test:scripts` | 最終 exit 0，228 passed／0 failed／0 skipped |
+| `node scripts/import/p4a2-run.mjs --check-production` | 預期 exit 1，`LOCAL_PERF_PRODUCTION_IMPORT_USES_MOCK`；保留 production 邊界 |
+| `git diff --check` | exit 0 |
+
+```bash
+npx eslint scripts/import/p4a2-run.mjs scripts/import/p4a2-plan.mjs scripts/import/p4a2-diagnostic.mjs scripts/import/p4a2-evidence.mjs scripts/import/p4a2-analyze.mjs scripts/import/p4a2-diagnostic.test.mjs scripts/local/perf-sampler.mjs scripts/local/perf-dev-log.mjs tests/local/p-perf-production.ts tests/local/p-perf.spec.ts playwright.p4a2.config.ts
+```
+
+`test:scripts` 首次在沙箱內為 208 passed／19 failed，既有 Node 子程序與臨時 loopback listener 遭 EPERM 阻擋；允許相同離線命令的子程序／loopback 後重跑通過，沒有改斷言或刪測試。新增七個診斷純邏輯測試涵蓋固定計畫、mode／目標邊界、2 KiB 完整 alert／清除敏感欄位、quoted PostgREST 函式名稱、時間區間關聯、DB 差異、App 啟動證據、各輪分析及 CPU／mem／IO／DB wait 投影。現有 production blocker 與收據解析測試仍保留。
+
+未驗證：真 p 的 DB activity query／採樣頻率與額外成本、真 server-action alert／每筆網路 metadata、App log 包裝器與三輪 Playwright 結果、磁碟尖峰，以及 production-build 真庫量測。沒有執行 Docker、Supabase CLI、App、build、真庫或瀏覽器；沒有讀環境檔／credentials，app、SQL、套件與環境檔 diff 為空。AGENTS.md 在本工作樹（含隱藏檔）與上層未找到。
