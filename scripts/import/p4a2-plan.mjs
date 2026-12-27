@@ -35,7 +35,7 @@ export const stages = ['preview', 'confirm_preview', 'confirm', 'resend'];
 export function newAttempt(round, device, run, engine = 'browser') {
   return { mode: round.mode ?? 'production', round: round.id, size: round.size, device, engine, run, warm: run > 0, started_at: null, ended_at: null,
     ...Object.fromEntries(stages.flatMap(stage => [[`${stage}_outcome`, 'not_reached'], [`${stage}_ms`, null], [`${stage}_http_ms`, null], [`${stage}_http_outcome`, 'not_reached'], [`${stage}_error_code`, ''], [`${stage}_error_message`, ''], [`${stage}_started_at`, null], [`${stage}_ended_at`, null], [`${stage}_action_request_count`, 0], [`${stage}_http_observed_ms`, null]])),
-    resend_receipt_outcome: 'not_reached', resend_database_outcome: 'not_reached',
+    resend_receipt_outcome: 'not_reached', resend_database_outcome: 'not_reached', resend_history_outcome: 'not_reached', receipt_transport: engine === 'browser' ? 'route-fetch-buffer' : 'not_applicable',
     cleanup_outcome: 'not_reached', cleanup_error_code: '', cleanup_error_message: '', setup_outcome: 'not_reached', setup_error_code: '', setup_error_message: '',
     browser_rpc_count: 0, browser_rpc_response_bytes: 0, browser_response_bytes: 0, action_count: 0,
     network_size_unavailable: false, server_rpc_count: null, server_rpc_scope: 'not_observable_from_browser', write_diff: null, replay_diff: null };

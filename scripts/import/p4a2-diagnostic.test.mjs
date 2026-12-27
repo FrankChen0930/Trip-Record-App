@@ -116,3 +116,36 @@ test('receipt failure always checks DB equality and records both independent fai
   await verifyReplay(() => {}, () => {}, event => events.push(event));
   assert.deepEqual(events.map(e => e.outcome), ['success', 'success']);
 });
+
+test('receipt evidence keeps full fingerprints and minimal paths without original text or IDs', async () => {
+  const { receiptEvidence } = await import('./p4a2-evidence.mjs');
+  const first = { digest: 'synthetic', pending: [{ item: { payload: { name_zh: '首爾 서울 🧳' } } }], createdIds: ['synthetic-id'] };
+  const changed = { ...first, pending: [{ item: { payload: { name_zh: 'different private text' } } }] };
+  const a = receiptEvidence('first', first), b = receiptEvidence('replay', changed, first);
+  assert.notEqual(a.sha256, b.sha256);
+  assert.equal(b.equal, false);
+  assert.deepEqual(b.differences.map(d => d.path), ['/pending/0/item/payload/name_zh']);
+  assert.ok(!JSON.stringify(b).includes('private text'));
+  assert.ok(!JSON.stringify(b).includes('synthetic-id'));
+  assert.equal(receiptEvidence('history', { createdIds: first.createdIds, pending: first.pending, digest: first.digest }, first).equal, true);
+  for (const delta of [{ digest: 'other' }, { createdIds: ['other'] }, { pending: [] }]) {
+    assert.equal(receiptEvidence('replay', { ...first, ...delta }, first).equal, false);
+  }
+});
+
+test('full equality rejects original-text differences and history still runs after replay and DB failure', async () => {
+  const { assertReceiptEqual, verifyReplay } = await import('./p4a2-evidence.mjs');
+  const first = { pending: [{ original: '首爾 서울 🧳' }], digest: 'same', createdIds: ['synthetic'] };
+  assert.doesNotThrow(() => assertReceiptEqual(structuredClone(first), first));
+  for (const change of [{ pending: [] }, { digest: 'other' }, { createdIds: ['other'] }, { pending: [{ original: 'é¦–çˆ¾' }] }]) {
+    assert.throws(() => assertReceiptEqual({ ...first, ...change }, first), error => {
+      assert.match(error.message, /RECEIPT_MISMATCH/);
+      assert.ok(!error.message.includes('首爾') && !error.message.includes('é¦–'));
+      return true;
+    });
+  }
+  const recorded = [];
+  await assert.rejects(verifyReplay(() => { throw new Error('receipt failed'); }, () => { throw new Error('DB failed'); },
+    result => recorded.push(result), () => { throw new Error('history failed'); }), /receipt failed/);
+  assert.deepEqual(recorded.map(r => [r.check, r.outcome]), [['receipt', 'failure'], ['database', 'failure'], ['history', 'failure']]);
+});

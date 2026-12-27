@@ -2,19 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { actionReceipt, flightResponseText } from './browser-perf-auth.mjs';
 
-const receipt = {
-  batchId: 'synthetic-batch', actorId: 'synthetic-member', target: { type: 'trip', id: 'synthetic-trip' },
-  requestId: 'synthetic-request', digest: 'synthetic-digest', at: '2026-12-28T00:00:00Z',
-  counts: { NEW: 11, FILL_BLANKS: 0, DUPLICATE: 0, CONFLICT: 0, REQUIRES_CONFIRMATION: 0, REJECTED: 0 },
-  createdIds: ['synthetic-1', 'synthetic-2', 'synthetic-3'], updatedIds: [],
-  pending: [{ item: { client_ref: 'candidate-4', payload: { name_zh: '合成候選', description: '$literal' } }, classification: 'NEW', reasons: [], before: {}, after: { name_zh: '合成候選', description: '$literal' }, warnings: [] }],
-  warnings: [], committed: { 'candidate-1': 'synthetic-1', 'candidate-2': 'synthetic-2', 'candidate-3': 'synthetic-3' },
-  appliedHashes: ['synthetic-hash'], sources: [],
-};
-const flightJSON = value => JSON.stringify(value, (_key, v) => typeof v === 'string' && v.startsWith('$') ? '$' + v : v);
-const inline = value => '0:{"a":"$@1","f":"","b":"synthetic-build"}\n1:' + flightJSON({ ok: true, data: value }) + '\n';
+import { receipt, flightJSON, inline, history } from './p4a2-receipt-fixtures.mjs';
 
-test('browser apply and API replay decode UTF-8 bytes identically despite different text decoders', async () => {
+test('captured upstream and API replay buffers decode UTF-8; text decoders are not wire bytes', async () => {
   const sample = { ...receipt, warnings: ['首爾 서울 café 🧳 e\u0301'] };
   const wire = inline(sample), bytes = Buffer.from(wire, 'utf8');
   let bodyReads = 0;
@@ -65,4 +55,36 @@ test('decoder preserves real receipt differences instead of normalizing pending 
   for (const changed of [{ ...receipt, pending: [] }, { ...receipt, createdIds: ['different'] }, { ...receipt, digest: 'different' }]) {
     assert.notDeepEqual(actionReceipt(inline(changed)), actionReceipt(inline(receipt)));
   }
+});
+
+test('reload history selects exactly the original batch and preserves every receipt field', async () => {
+  const { historyReceipt } = await import('./browser-perf-auth.mjs');
+  assert.deepEqual(historyReceipt(history(receipt), receipt.batchId), receipt);
+  assert.throws(() => historyReceipt(history(receipt), 'missing'), /ACTION_RECEIPT/);
+  assert.throws(() => historyReceipt('0:{"a":"$@1"}\n1:' + flightJSON({ ok: true, data: [receipt, receipt] }), receipt.batchId), /ACTION_RECEIPT/);
+});
+
+test('forwarding captures API bytes without trusting the already decoded browser Response body', async () => {
+  const { forwardFlight } = await import('./browser-perf-auth.mjs');
+  const bytes = Buffer.from(inline(receipt));
+  const forwarded = [];
+  let disposed = false;
+  const api = { body: async () => bytes, dispose: async () => { disposed = true; } };
+  const route = { fetch: async options => {
+    assert.deepEqual(options, { maxRedirects: 0, maxRetries: 0 }); return api;
+  }, fulfill: async options => forwarded.push(options) };
+  assert.deepEqual(await forwardFlight(route), bytes);
+  assert.equal(forwarded.length, 1);
+  assert.equal(forwarded[0].response, api);
+  assert.deepEqual(forwarded[0].body, bytes);
+  assert.equal(disposed, true);
+});
+
+test('forwarding does not retry failures or leave APIResponse bodies allocated', async () => {
+  const { forwardFlight } = await import('./browser-perf-auth.mjs');
+  let disposed = false, fulfilled = false;
+  const api = { body: async () => { throw new Error('synthetic body failure'); }, dispose: async () => { disposed = true; } };
+  await assert.rejects(forwardFlight({ fetch: async () => api, fulfill: async () => { fulfilled = true; } }), /body failure/);
+  assert.equal(disposed, true);
+  assert.equal(fulfilled, false);
 });

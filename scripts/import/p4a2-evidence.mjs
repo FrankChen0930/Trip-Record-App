@@ -1,4 +1,37 @@
 import { isDeepStrictEqual } from 'node:util';
+import { createHash } from 'node:crypto';
+import { deepStrictEqual } from 'node:assert';
+
+// Sort object keys only for diagnostic fingerprints. Equality always compares
+// the original objects, with every field and exact string intact.
+const canonical = value => Array.isArray(value) ? value.map(canonical) : value && typeof value === 'object'
+  ? Object.fromEntries(Object.keys(value).sort().map(key => [key, canonical(value[key])])) : value;
+const fingerprint = value => {
+  const bytes = Buffer.from(JSON.stringify(canonical(value)) ?? 'undefined');
+  return { sha256: createHash('sha256').update(bytes).digest('hex'), bytes: bytes.length };
+};
+/** Separate full receipt/snapshot fingerprints; at most 12 differing paths,
+ * never the source text, IDs, or arbitrary dynamic object keys. */
+export function receiptEvidence(source, value, expected) {
+  const differences = [];
+  const fields = new Set('pending item payload after before name_zh name_local name_en description digest createdIds updatedIds warnings committed appliedHashes sources counts target batchId actorId requestId at client_ref classification reasons'.split(' '));
+  const visit = (a, b, path = '') => {
+    if (isDeepStrictEqual(a, b) || differences.length >= 12) return;
+    if (a && b && typeof a === 'object' && typeof b === 'object' && Array.isArray(a) === Array.isArray(b)) {
+      for (const key of new Set([...Object.keys(a), ...Object.keys(b)])) {
+        const label = fields.has(key) || (Array.isArray(a) && /^\d+$/.test(key)) ? key : '[key]';
+        visit(a[key], b[key], `${path}/${label}`);
+      }
+    } else differences.push({ path, expected: fingerprint(a), received: fingerprint(b) });
+  };
+  if (expected !== undefined) visit(expected, value);
+  return { source, ...fingerprint(value), ...(expected === undefined ? {} : { equal: isDeepStrictEqual(value, expected), differences }) };
+}
+/** Full deep equality, with a value-free failure message for public evidence. */
+export function assertReceiptEqual(received, expected) {
+  try { deepStrictEqual(received, expected); }
+  catch { throw new Error('LOCAL_PERF_RECEIPT_MISMATCH ' + JSON.stringify(receiptEvidence('comparison', received, expected))); }
+}
 /** Safe, bounded diagnostic evidence. Never persist request bodies or query text. */
 export function evidenceText(value, cap = 2048) {
   const text = String(value ?? '').replace(/eyJ[A-Za-z0-9_.-]*/g, '[JWT]')
@@ -57,10 +90,15 @@ export function snapshotDiff(before, after) {
 export function assertionEvidence(error) {
   return evidenceText(error instanceof Error ? error.message : String(error), 8192);
 }
-/** Always attempt both checks, then fail the stage if either failed. */
-export async function verifyReplay(receipt, database, record) {
+/** Always attempt every independent check, then fail if any failed.
+ * @param {() => unknown | Promise<unknown>} receipt
+ * @param {() => unknown | Promise<unknown>} database
+ * @param {(result: {check: string, outcome: string, error?: ReturnType<typeof assertionEvidence>}) => void} record
+ * @param {(() => unknown | Promise<unknown>)} [history]
+ */
+export async function verifyReplay(receipt, database, record, history) {
   const errors = [];
-  for (const [check, verify] of [['receipt', receipt], ['database', database]]) {
+  for (const [check, verify] of [['receipt', receipt], ['database', database], ...(history ? [['history', history]] : [])]) {
     try { await verify(); record({ check, outcome: 'success' }); }
     catch (error) {
       errors.push(error);

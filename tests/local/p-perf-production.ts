@@ -6,11 +6,11 @@ import { candidateFixture as rawCandidateFixture, clearPreviews, dataSnapshot, r
 import type { LocalFixture } from './support';
 const candidateFixture = (s: Parameters<typeof rawCandidateFixture>[0], size: number) => rawCandidateFixture(s, size) as unknown as Promise<LocalFixture>;
 import { perfTarget } from '../../scripts/local/perf-sql.mjs';
-import { evidenceText, snapshotDiff, assertionEvidence, verifyReplay } from '../../scripts/import/p4a2-evidence.mjs';
+import { evidenceText, snapshotDiff, assertionEvidence, verifyReplay, receiptEvidence, assertReceiptEqual } from '../../scripts/import/p4a2-evidence.mjs';
 import { boundedWriter } from '../../scripts/local/perf-sampler.mjs';
 import { failureFields } from '../../scripts/local/perf-results.mjs';
 import { csv, finishStage, getRound, newAttempt, summarizeAttempts, assertRoundTarget } from '../../scripts/import/p4a2-plan.mjs';
-import { sessionCookies, actionReceipt, flightResponseText } from '../../scripts/import/browser-perf-auth.mjs';
+import { sessionCookies, actionReceipt, historyReceipt, flightResponseText, forwardFlight } from '../../scripts/import/browser-perf-auth.mjs';
 import { measureAction, matchesAction, type Timing } from './perf-measurement';
 
 // The current browser client uses supabase-js localStorage. Also install the
@@ -45,9 +45,27 @@ export function defineProductionTests() {
   const s = perfTarget();
   const violations: string[] = [];
   // Strict p boundary, including other loopback services. Do not log URLs/bodies.
+  const captured = new Map<Request, Promise<{ bytes: Buffer } | { error: true }>>();
+  const capturedText = async (req: Request) => {
+   const capture = captured.get(req);
+   if (!capture) throw new Error('LOCAL_PERF_FLIGHT_CAPTURE_MISSING');
+   const result = await capture;
+   if ('error' in result) throw new Error('LOCAL_PERF_FLIGHT_CAPTURE_FAILED');
+   return result.bytes.toString('utf8');
+  };
   await page.context().route('**/*', async route => {
    const u = new URL(route.request().url());
-   if (['data:', 'blob:', 'about:'].includes(u.protocol) || ['http://127.0.0.1:3200', 'http://127.0.0.1:55621'].includes(u.origin)) await route.continue();
+   if (['data:', 'blob:', 'about:'].includes(u.protocol) || ['http://127.0.0.1:3200', 'http://127.0.0.1:55621'].includes(u.origin)) {
+    const req = route.request();
+    if (u.origin === 'http://127.0.0.1:3200' && req.method() === 'POST' && req.headers()['next-action']) {
+     // Capture upstream API bytes before Chromium/CDP can misdecode Flight.
+     // Exactly one upstream POST; do not retry or follow redirects outside p.
+     const task = forwardFlight(route).then(bytes => ({ bytes }), async () => {
+      await route.abort().catch(() => {}); return { error: true as const };
+     });
+     captured.set(req, task); await task;
+    } else await route.continue();
+   }
    else { violations.push('FOREIGN_NETWORK_TARGET'); await route.abort(); }
   });
   let current: ReturnType<typeof newAttempt> | undefined;
@@ -175,40 +193,73 @@ export function defineProductionTests() {
      row.resend_started_at = new Date().toISOString();
      row.resend_outcome = 'failure';
      const applied = dataSnapshot(s, copy.trip);
+     const receiptRecord = (source: string, receipt: unknown, expected?: unknown) => diagnostics({ mode, round: round.id, device, run: row.run, stage: 'resend', kind: 'receipt_snapshot', ...receiptEvidence(source, receipt, expected) });
+     diagnostics({ mode, round: round.id, device, run: row.run, stage: 'resend', kind: 'database_snapshot', ...receiptEvidence('after_apply', applied) });
+     let initialReceipt: ReturnType<typeof actionReceipt> | undefined;
+     let replayReceipt: ReturnType<typeof actionReceipt> | undefined;
      try {
       let elapsed = 0;
       await verifyReplay(async () => {
        expect(original, 'Original apply request is required for a real resend').toBeDefined();
+       const originalResponse = await original!.response();
+       expect(originalResponse).not.toBeNull();
+       const firstText = await capturedText(original!);
+       diagnostics({ mode, round: round.id, device, run: row.run, stage: 'resend', kind: 'receipt_transport', source: 'first', transport: 'route-fetch-buffer',
+        upstream_bytes: Buffer.byteLength(firstText), content_type: evidenceText(originalResponse!.headers()['content-type'], 100) });
+       initialReceipt = actionReceipt(firstText);
+       receiptRecord('first', initialReceipt);
+       expect(initialReceipt.createdIds.length).toBe(3);
        const headers = original!.headers();
        const start = performance.now();
        row.resend_action_request_count = 1;
        row.action_count++;
-       const response = await page.request.post(original!.url(), { data: original!.postData()!, headers: Object.fromEntries(
+       const response = await page.request.post(original!.url(), { data: original!.postDataBuffer()!, maxRedirects: 0, maxRetries: 0, headers: Object.fromEntries(
         ['content-type', 'next-action', 'next-router-state-tree', 'origin', 'accept'].filter(key => headers[key]).map(key => [key, headers[key]])) });
        try {
         const replayBody = await flightResponseText(response); elapsed = performance.now() - start;
         diagnostics({ mode, round: round.id, device, run: row.run, stage: 'resend', kind: 'server_action_post', id: ++requestNumber, at: row.resend_started_at, ended_at: new Date().toISOString(), status: response.status(), response_bytes: Buffer.byteLength(replayBody), outcome: 'finished' });
         row.resend_response_bytes = Buffer.byteLength(replayBody);
         expect(response.ok()).toBe(true);
-        const originalResponse = await original!.response();
-        expect(originalResponse).not.toBeNull();
-        const initialReceipt = actionReceipt(await flightResponseText(originalResponse!)), replayReceipt = actionReceipt(replayBody);
-        expect(initialReceipt.createdIds).toHaveLength(3);
-        expect(replayReceipt.createdIds).toEqual(initialReceipt.createdIds);
-        expect(replayReceipt).toEqual(initialReceipt);
+        replayReceipt = actionReceipt(replayBody);
+        receiptRecord('replay', replayReceipt, initialReceipt);
+        assertReceiptEqual(replayReceipt.createdIds, initialReceipt.createdIds);
+        assertReceiptEqual(replayReceipt, initialReceipt);
        } finally { await response.dispose(); }
       }, () => {
        const replayed = dataSnapshot(s, copy.trip);
        row.replay_diff = replayed.candidates.length - applied.candidates.length;
+       diagnostics({ mode, round: round.id, device, run: row.run, stage: 'resend', kind: 'database_snapshot', ...receiptEvidence('after_replay', replayed, applied) });
        diagnostics({ mode, round: round.id, device, run: row.run, stage: 'resend', kind: 'db_diff', diff: snapshotDiff(applied, replayed) });
-       expect(replayed).toEqual(applied); expect(row.replay_diff).toBe(0);
+       assertReceiptEqual(replayed, applied); expect(row.replay_diff).toBe(0);
       }, result => {
        row[`resend_${result.check}_outcome`] = result.outcome;
        diagnostics({ mode, round: round.id, device, run: row.run, stage: 'resend', kind: 'replay_check', ...result });
+      }, async () => {
+       await verifyReplay(async () => {
+        // Register before reload: historyMock runs on mount, not on the view click.
+        const historyResponse = page.waitForResponse(res => matchesAction(res.request(), copy.trip, []) && (() => {
+         try { return JSON.parse(res.request().postData() ?? '').length === 2; } catch { return false; }
+        })());
+        // Observe rejection immediately even if reload fails.
+        void historyResponse.catch(() => {});
+        await page.reload();
+        const response = await historyResponse;
+        expect(response.ok()).toBe(true);
+        const first = initialReceipt;
+        if (!first) throw new Error('LOCAL_PERF_FIRST_RECEIPT_UNAVAILABLE');
+        const reloaded = historyReceipt(await capturedText(response.request()), first.batchId);
+        receiptRecord('reload_history', reloaded, first);
+        await page.getByRole('button', { name: '查看收據', exact: true }).click();
+        await expect(page.locator('.import-receipt')).toContainText('新增 3 筆');
+        assertReceiptEqual(reloaded, first);
+        if (!replayReceipt) throw new Error('LOCAL_PERF_REPLAY_RECEIPT_UNAVAILABLE');
+        assertReceiptEqual(reloaded, replayReceipt);
+       }, () => {
+        const afterReload = dataSnapshot(s, copy.trip);
+        diagnostics({ mode, round: round.id, device, run: row.run, stage: 'resend', kind: 'database_snapshot', ...receiptEvidence('after_reload', afterReload, applied) });
+        assertReceiptEqual(afterReload, applied);
+       }, result => diagnostics({ mode, round: round.id, device, run: row.run, stage: 'resend', kind: 'reload_check', ...result }));
       });
-      await page.reload(); await page.getByRole('button', { name: '查看收據', exact: true }).click();
-      await expect(page.locator('.import-receipt')).toContainText('新增 3 筆');
-      expect(dataSnapshot(s, copy.trip)).toEqual(applied);
       row.resend_outcome = 'success'; row.resend_ms = elapsed;
      } catch (error) {
       if (row.resend_action_request_count === 1 && row.resend_response_bytes === undefined) diagnostics({ mode, round: round.id, device, run: row.run, stage: 'resend', kind: 'server_action_post', id: ++requestNumber, at: row.resend_started_at, ended_at: new Date().toISOString(), status: null, response_bytes: null, outcome: 'network_failure' });
@@ -236,7 +287,7 @@ export function defineProductionTests() {
       for (const [req, post] of posts) if (post.row === row) {
        diagnostics({ mode, round: round.id, device, run: row.run, stage: post.stage, kind: 'server_action_post', id: post.id, at: post.at, ended_at: null, status: null, response_bytes: null, outcome: 'unfinished' }); posts.delete(req);
       }
-      row.ended_at = new Date().toISOString(); current = undefined; save(); }
+      row.ended_at = new Date().toISOString(); current = undefined; captured.clear(); save(); }
     }
    }
   } finally { await read.cleanup(); save(); }

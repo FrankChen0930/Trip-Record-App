@@ -7,12 +7,26 @@ export function sessionCookies(session, origin = 'http://127.0.0.1:3200') {
     domain: '127.0.0.1', path: '/', httpOnly: false, secure: false, sameSite: /** @type {'Lax'} */ ('Lax'), expires: session.expires_at }));
 }
 
-/** Browser Response and APIResponse may decode text differently. Read bytes
- * through their shared body() API and always decode Flight as UTF-8.
+/** Decode byte-preserving APIResponse bodies or captured route buffers.
+ * Chromium Response.body() is NOT byte-preserving for charset-less Flight:
+ * Network.getResponseBody can return already misdecoded text. Do not use it.
  * @param {{ body: () => Promise<Buffer> }} response
  */
 export async function flightResponseText(response) {
   return (await response.body()).toString('utf8');
+}
+
+/** One upstream request, no redirects/retries; preserve response headers/status
+ * and bytes. Buffering adds harness latency, so these runs are diagnostic only.
+ * @param {import('@playwright/test').Route} route
+ */
+export async function forwardFlight(route) {
+  const response = await route.fetch({ maxRedirects: 0, maxRetries: 0 });
+  try {
+    const bytes = await response.body();
+    await route.fulfill({ response, body: bytes });
+    return bytes;
+  } finally { await response.dispose(); }
 }
 
 /** Decode the JSON receipt reached by Flight root.a, including outlined values.
@@ -20,7 +34,7 @@ export async function flightResponseText(response) {
  * Unknown tags, dangling/cyclic references and oversized payloads fail closed.
  * Never persist Flight text (it may contain action arguments / credentials).
  */
-export function actionReceipt(text) {
+function actionData(text) {
   const fail = () => { throw new Error('LOCAL_PERF_ACTION_RECEIPT_NOT_FOUND'); };
   text = String(text);
   if (Buffer.byteLength(text) > 2 * 1024 * 1024) fail();
@@ -58,9 +72,14 @@ export function actionReceipt(text) {
   };
   const root = chunks.get('0');
   if (!root || !Object.hasOwn(root, 'a')) fail();
-  const result = resolve(root.a), receipt = result?.data;
+  const result = resolve(root.a);
+  if (result?.ok !== true) fail();
+  return result.data;
+}
+function validateReceipt(receipt) {
+  const fail = () => { throw new Error('LOCAL_PERF_ACTION_RECEIPT_NOT_FOUND'); };
   const strings = value => Array.isArray(value) && value.every(v => typeof v === 'string');
-  if (result?.ok !== true || !receipt ||
+  if (!receipt ||
       !['batchId', 'actorId', 'requestId', 'digest', 'at'].every(k => typeof receipt[k] === 'string') ||
       !receipt.target || typeof receipt.target.type !== 'string' || typeof receipt.target.id !== 'string' ||
       !receipt.counts || typeof receipt.counts !== 'object' ||
@@ -68,4 +87,12 @@ export function actionReceipt(text) {
       !Array.isArray(receipt.pending) || !receipt.committed || typeof receipt.committed !== 'object' ||
       (receipt.sources !== undefined && !Array.isArray(receipt.sources))) fail();
   return receipt; // Preserve every field: full deep equality remains mandatory.
+}
+export const actionReceipt = text => validateReceipt(actionData(text));
+export function historyReceipt(text, batchId) {
+  const rows = actionData(text);
+  if (!Array.isArray(rows)) throw new Error('LOCAL_PERF_ACTION_RECEIPT_NOT_FOUND');
+  const matches = rows.filter(row => row?.batchId === batchId);
+  if (matches.length !== 1) throw new Error('LOCAL_PERF_ACTION_RECEIPT_NOT_FOUND');
+  return validateReceipt(matches[0]);
 }
