@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { literal, claims, storageKey, snapshotFingerprint } from './verify-support.mjs';
+import { policySnapshotLayer } from './verify-api.mjs';
 import { outcome } from './verify-concurrency.mjs';
 import { seedDecision, processStart } from './up.mjs';
 import { options } from './common.mjs';
@@ -77,4 +78,20 @@ test('AI candidate suite lists three real-local scenarios offline',()=>{
     cwd:root,encoding:'utf8',timeout:20000,env:{PATH:process.env.PATH,LOCAL_LAYER:'c',LOCAL_SUITE:'ai-candidates',LOCAL_APP_URL:'http://127.0.0.1:3100'},
   });
   assert.equal(r.status,0,r.stderr);assert.match(r.stdout,/Total: 3 tests in 1 file/);assert.match(r.stdout,/ai-candidates\.spec\.ts/);
+});
+
+test('policy publication checks compare p with the reviewed C baseline and reject unknown layers',()=>{
+  assert.equal(policySnapshotLayer('b'),'b');
+  assert.equal(policySnapshotLayer('c'),'c');
+  assert.equal(policySnapshotLayer('p'),'c');
+  for(const layer of ['',undefined,'production','P']) assert.throws(()=>policySnapshotLayer(layer),/LOCAL_POLICY_LAYER/);
+});
+
+test('ChatGPT suite lists offline on C and p with two independent fixture scenarios',()=>{
+  for(const [layer,port] of [['c',3100],['p',3200]]) {
+    const r=spawnSync(process.execPath,[join(root,'node_modules/@playwright/test/cli.js'),'test','--config',join(root,'playwright.local.config.ts'),'--list'],{
+      cwd:root,encoding:'utf8',timeout:20000,env:{PATH:process.env.PATH,LOCAL_LAYER:layer,LOCAL_SUITE:'ai-chatgpt',LOCAL_APP_URL:`http://127.0.0.1:${port}`},
+    });
+    assert.equal(r.status,0,r.stderr);assert.match(r.stdout,/Total: 2 tests in 1 file/);assert.match(r.stdout,/ai-chatgpt\.spec\.ts/);
+  }
 });

@@ -8,6 +8,13 @@ import { tables, fingerprintQuery } from './local-health.mjs';
 import { fixture, rpc, report, literal as q } from './verify-support.mjs';
 import { png } from './seed-data.mjs';
 
+// Layer p uses C's upgrade manifest; phase4a1 changes functions, not policies or
+// publication membership. Compare with the reviewed C baseline, never snapshot p.
+export function policySnapshotLayer(layer) {
+  if (!['b','c','p'].includes(layer)) throw new Error('LOCAL_POLICY_LAYER');
+  return {b:'b',c:'c',p:'c'}[layer];
+}
+
 const denied = r => assert.ok([400,401,403,404].includes(r.status), 'LOCAL_EXPECT_DENIED');
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 async function rows(s, actor, table, filter = '') {
@@ -134,7 +141,7 @@ export async function verifyApi(o) {
       assert.equal(result.length,13);for(const row of result){assert.equal(row.rls,true);assert.equal(row.anon,false);assert.equal(row.auth,true);}
     });
     await report('LOCAL_API_16_POLICIES_PUBLICATION',async()=>{
-      assert.deepEqual(JSON.parse(sql(s.DB_URL,fingerprintQuery+';',{readonly:true})),JSON.parse(readFileSync(join(root,`scripts/local/policies-${o.layer}.json`),'utf8')));
+      assert.deepEqual(JSON.parse(sql(s.DB_URL,fingerprintQuery+';',{readonly:true})),JSON.parse(readFileSync(join(root,`scripts/local/policies-${policySnapshotLayer(o.layer)}.json`),'utf8')));
       assert.equal(sql(s.DB_URL,"select count(*) from pg_publication_tables where pubname='supabase_realtime' and schemaname='public';",{readonly:true}).trim(),'0');
     });
   } finally {
