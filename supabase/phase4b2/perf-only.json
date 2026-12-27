@@ -1,0 +1,19 @@
+{
+  "schema": 1,
+  "layer": "p",
+  "testOnly": true,
+  "baselineReadMd5": "7abf1fb0324e2c5c0ea49f4d31851ad8",
+  "functions": {
+    "ai_ops_p4b2_undo_preview": "fbacaacfa12662956021d6149f1aec42",
+    "ai_ops_p4b2_confirmation": "74c496734df477335f962807fbfc282c",
+    "ai_ops_p4b2_execute": "80b86e5d67e4eeb579c067587a33b74f"
+  },
+  "apply": {
+    "path": "supabase/phase4b2/20261228000200_confirmations.sql",
+    "sha256": "dc31cf43ebe1a50cd087ba17f5370f82a0a24516a832d0f13b1a11c5e0012a9e"
+  },
+  "rollback": {
+    "path": "supabase/phase4b2/20261228000200_confirmations.rollback.sql",
+    "sha256": "c46c80fb85a9e2f1a849d4e2a5cab289600698966aa60f99dc7b7f618ac3f3b0"
+  }
+}
