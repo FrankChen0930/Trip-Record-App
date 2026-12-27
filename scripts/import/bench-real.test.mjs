@@ -183,3 +183,39 @@ test('entry retains fixed LOCAL code and only emits short sanitized diagnostics 
   assert.equal(strictPerfLabel('optimized'),true);assert.equal(strictPerfLabel('reapplied'),true);
  } finally {rmSync(directory,{recursive:true,force:true});}
 });
+
+test('bench and profile reject mutated previews, short receipts and wrong candidate counts exactly once per sample',async()=>{
+ const exit=process.exitCode;
+ for(const runner of [bench,profileBench]) for(const defect of ['preview','receipt','candidates','none']) {
+  const rows=[],cleaned=[],cleared=[];
+  let mutated=false;
+  const baseline={candidates:Array(5).fill({})};
+  const deps={
+   perfTarget:()=>({}),loadSeed:()=>({fixtures:[{size:5,trip:'seed',owner:{},baseline}]}),resumeActor:async()=>({}),
+   dataSnapshot:(_s,trip)=>trip==='seed'?(mutated?{candidates:[]}:baseline):{candidates:Array(defect==='candidates'?7:8).fill({})},
+   timedClient:()=>({rpc:async()=>({data:{},error:null})}),
+   candidateFixture:async()=>({trip:'copy',owner:{},cleanup:async()=>cleaned.push(true)}),
+   clearPreviews:()=>{mutated=false;cleared.push(true);},
+   previewFor:async(_s,_a,trip)=>{
+    if(trip==='seed'&&defect==='preview')mutated=true;
+    return {who:{},preview:{confirmableRefs:['a','b','c'],hash:'synthetic'},service:{apply:async()=>({createdIds:defect==='receipt'?['a','b']:['a','b','c']})}};
+   },
+   saveRows:(_label,samples)=>{rows.splice(0,rows.length,...samples);},pause:async()=>{},sql:()=> 'pl',
+  };
+  try {
+   process.exitCode=undefined;
+   await runner('original',deps);
+   const previewStep=runner===bench?'preview_service_and_prepare':'profile_preview';
+   const confirmStep=runner===bench?'confirm_service':'profile_confirm';
+   for(const step of [previewStep,confirmStep]) {
+    const group=rows.filter(r=>r.step===step),failed=defect==='preview'?step===previewStep:['receipt','candidates'].includes(defect)&&step===confirmStep;
+    assert.equal(group.length,6);
+    assert.deepEqual(group.map(r=>r.run),[0,1,2,3,4,5]);
+    assert.ok(group.every(r=>failed?r.outcome==='failure'&&r.error_code==='ASSERTION'&&r.real_pg_ms===null:r.outcome==='success'&&Number.isFinite(r.real_pg_ms)));
+    if(failed)assert.deepEqual(summary(group),{success:0,timeout:0,failed:6,median_ms:null,max_ms:null});
+   }
+   assert.equal(cleaned.length,6);assert.equal(cleared.length,6);
+   assert.equal(process.exitCode,defect==='none'?undefined:1);
+  } finally {process.exitCode=exit;}
+ }
+});

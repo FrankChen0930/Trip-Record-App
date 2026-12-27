@@ -38,3 +38,36 @@ test('successful browser measurement retains click-to-visible and streamed actio
  assert.equal(rows[1].step,'preview_server_action_http');assert.equal(rows[1].real_pg_ms,12);
  assert.equal(p.listeners.size,0);
 });
+
+test('browser data assertions commit only one failed row per timing and continue all samples',async()=>{
+ const p=pageDouble(),rows:Timing[]=[];let saves=0;
+ for(let run=0;run<6;run++) {
+  const ok=await measureAction(p.page,{...meta,run,warm:run>0},'confirm',async()=>p.respond(),rows,()=>{saves++;},()=>{
+   assert.equal(rows.length,run*2,'timings must stay pending until data assertions pass');
+   assert.equal(2,3,'synthetic wrong candidate count');
+  });
+  assert.equal(ok,false);assert.equal(p.listeners.size,0);
+ }
+ assert.equal(saves,6);assert.equal(rows.length,12);
+ assert.ok(rows.every(r=>r.outcome==='failure'&&r.real_pg_ms===null&&r.error_code==='ASSERTION'));
+ for(let run=0;run<6;run++)for(const step of ['confirm_click_to_visible','confirm_server_action_http'])assert.equal(rows.filter(r=>r.run===run&&r.step===step).length,1);
+});
+test('browser UI assertion failures continue without successful timing rows',async()=>{
+ const p=pageDouble(),rows:Timing[]=[];
+ assert.equal(await measureAction(p.page,meta,'preview',async()=>{
+  p.respond();
+  const {expect}=await import('@playwright/test');
+  expect(10).toBe(11);
+ },rows,()=>{}),false);
+ assert.equal(rows.length,2);
+ assert.ok(rows.every(r=>r.outcome==='failure'&&r.error_code==='ASSERTION'&&r.real_pg_ms===null));
+});
+test('browser success waits for async data validation without adding validation time to HTTP timing',async()=>{
+ const p=pageDouble(),rows:Timing[]=[];let validated=false;
+ assert.equal(await measureAction(p.page,meta,'confirm',async()=>p.respond(),rows,()=>{assert.equal(validated,true);},async()=>{
+  assert.equal(rows.length,0);
+  await Promise.resolve();validated=true;
+ }),true);
+ assert.equal(rows.length,2);assert.ok(rows.every(r=>r.outcome==='success'));
+ assert.equal(rows[1].real_pg_ms,12);
+});

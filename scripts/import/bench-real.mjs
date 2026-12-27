@@ -101,8 +101,9 @@ export async function bench(label,deps={}) {
    await attempt(record,'preview_service_and_prepare',async()=>{
     const start=performance.now();
     await preview(s,actor,f.trip,record);
-    record({step:'preview_service_and_prepare',outcome:'success',real_pg_ms:+(performance.now()-start).toFixed(3)});
+    const elapsed=+(performance.now()-start).toFixed(3);
     assert.deepEqual(snapshot(s,f.trip),f.baseline,'LOCAL_PERF_PREVIEW_MUTATED_DATA');
+    record({step:'preview_service_and_prepare',outcome:'success',real_pg_ms:elapsed});
    });
    clear(s,f.trip,actor); // Outside timers; restore the same owned prepare state every run.
    // Equivalent, separate trip copy per write run; never change the read seed.
@@ -110,8 +111,9 @@ export async function bench(label,deps={}) {
    try {await attempt(record,'confirm_service',async()=>{
     const p=await preview(s,copy.owner,copy.trip,record),start=performance.now();
     const receipt=await p.service.apply(p.who,p.preview,p.preview.confirmableRefs.slice(0,3),p.preview.hash);
-    record({step:'confirm_service',outcome:'success',real_pg_ms:+(performance.now()-start).toFixed(3)});
+    const elapsed=+(performance.now()-start).toFixed(3);
     assert.equal(receipt.createdIds.length,3);assert.equal(snapshot(s,copy.trip).candidates.length,f.size+3);
+    record({step:'confirm_service',outcome:'success',real_pg_ms:elapsed});
    });}
    finally {await copy.cleanup();}
    save(label,rows); // Partial evidence survives a later fatal setup error.
@@ -181,22 +183,32 @@ export async function verifyReads(label,deps={}) {
  return reads;
 }
 export async function profileBench(label,deps={}) {
- const {perfTarget:target=perfTarget,loadSeed:seedFor=loadSeed,resumeActor:resume=resumeActor,candidateFixture:fixture=candidateFixture,
+ const {perfTarget:target=perfTarget,loadSeed:seedFor=loadSeed,dataSnapshot:snapshot=dataSnapshot,resumeActor:resume=resumeActor,candidateFixture:fixture=candidateFixture,
   clearPreviews:clear=clearPreviews,previewFor:preview=previewFor,saveRows:save=saveRows,pause=ms=>new Promise(resolve=>setTimeout(resolve,ms)),sql:query=sql}=deps;
  const s=target(),rows=[];
  // Let stats from the preceding unprofiled pass flush before taking the baseline.
  await pause(1500);
  if(query(s.DB_URL,"show track_functions;",{readonly:true}).trim()!=='pl') throw new Error('LOCAL_PERF_TRACK_FUNCTIONS_REQUIRED');
  for(const f of seedFor(s).fixtures) {
+  assert.deepEqual(snapshot(s,f.trip),f.baseline,'LOCAL_PERF_READ_SEED_CHANGED');
   const actor=await resume(s,f.owner);
   for(let run=0;run<6;run++) {
    const record=r=>rows.push({engine:'real PostgreSQL function statistics (separate profiling pass)',label,size:f.size,run,warm:run>0,...r});
    const copy=await fixture(s,f.size);
    try {
-    await attempt(record,'profile_preview',()=>preview(s,actor,f.trip,record,true));
+    await attempt(record,'profile_preview',async()=>{
+     const start=performance.now();
+     await preview(s,actor,f.trip,record,true);
+     const elapsed=+(performance.now()-start).toFixed(3);
+     assert.deepEqual(snapshot(s,f.trip),f.baseline,'LOCAL_PERF_PREVIEW_MUTATED_DATA');
+     record({step:'profile_preview',outcome:'success',real_pg_ms:elapsed});
+    });
     await attempt(record,'profile_confirm',async()=>{
-    const p=await preview(s,copy.owner,copy.trip,record,true);
-    await p.service.apply(p.who,p.preview,p.preview.confirmableRefs.slice(0,3),p.preview.hash);
+    const p=await preview(s,copy.owner,copy.trip,record,true),start=performance.now();
+    const receipt=await p.service.apply(p.who,p.preview,p.preview.confirmableRefs.slice(0,3),p.preview.hash);
+    const elapsed=+(performance.now()-start).toFixed(3);
+    assert.equal(receipt.createdIds.length,3);assert.equal(snapshot(s,copy.trip).candidates.length,f.size+3);
+    record({step:'profile_confirm',outcome:'success',real_pg_ms:elapsed});
     });
    } finally {save(label,rows);clear(s,f.trip,actor);await copy.cleanup();}
   }

@@ -21,7 +21,7 @@ function save() {
  });
  writeFileSync(`test-results/p4a1/browser-${label}-${device}.summary.json`,JSON.stringify({engine:'real PostgreSQL 17 via Next server actions',summaries},null,2)+'\n');
 }
-const measured=(page:Page,meta:Omit<Timing,'step'|'outcome'|'real_pg_ms'|'pglite_ms'|'error_code'>,step:string,action:()=>Promise<void>)=>measureAction(page,meta,step,action,rows,save);
+const measured=(page:Page,meta:Omit<Timing,'step'|'outcome'|'real_pg_ms'|'pglite_ms'|'error_code'>,step:string,action:()=>Promise<void>,validate?:()=>void|Promise<void>)=>measureAction(page,meta,step,action,rows,save,validate);
 test.afterAll(()=>{
  if(strictPerfLabel(label)) expect(rows.filter(r=>r.outcome!=='success'),'修正版每輪預覽與確認都須成功').toEqual([]);
 });
@@ -40,8 +40,7 @@ for(const size of sizes) test(`p ${size}: first + five warm 11-candidate preview
    await expect(page.getByRole('heading',{name:'匯入預覽',exact:true})).toBeVisible();
    await expect(page.locator('.import-item')).toHaveCount(11);
    await expect(page.getByLabel('選取 candidate-1',{exact:true})).toBeEnabled();
-  });
-  expect(dataSnapshot(s,read.trip)).toEqual(baseline);
+  },()=>expect(dataSnapshot(s,read.trip)).toEqual(baseline));
   clearPreviews(s,read.trip,read.owner);
   if(previewOK&&run===0)await page.screenshot({path:join('test-results/p4a1',`${label}-${device}-${size}-preview.png`),fullPage:true,animations:'disabled'});
   const write=await candidateFixture(s,size);
@@ -51,7 +50,9 @@ for(const size of sizes) test(`p ${size}: first + five warm 11-candidate preview
   const prepared=await measured(page,meta,'confirm_preview',async()=>{
    await page.getByRole('button',{name:'預覽候選',exact:true}).click();
    await expect(page.getByRole('heading',{name:'匯入預覽',exact:true})).toBeVisible();
-  });
+   await expect(page.locator('.import-item')).toHaveCount(11);
+   await expect(page.getByLabel('選取 candidate-1',{exact:true})).toBeEnabled();
+  },()=>expect(dataSnapshot(s,write.trip).candidates).toHaveLength(size));
   if(!prepared) continue;
   for(let n=1;n<=11;n++) {
    const box=page.getByLabel(`選取 candidate-${n}`,{exact:true});if(n<=3)await box.check();else await box.uncheck();
@@ -61,11 +62,12 @@ for(const size of sizes) test(`p ${size}: first + five warm 11-candidate preview
    await page.getByRole('dialog').getByRole('button',{name:'套用至 本機合成資料庫',exact:true}).click();
    await expect(page.getByRole('heading',{name:'匯入收據',exact:true})).toBeVisible();
    await expect(page.locator('.import-receipt')).toContainText('新增 3 筆');
+  },async()=>{
+   expect(dataSnapshot(s,write.trip).candidates).toHaveLength(size+3);
+   await page.reload();await page.getByRole('button',{name:'查看收據',exact:true}).click();await expect(page.locator('.import-receipt')).toContainText('新增 3 筆');
+   expect(dataSnapshot(s,write.trip).candidates).toHaveLength(size+3);
   });
   if(!confirmed) continue;
-  expect(dataSnapshot(s,write.trip).candidates).toHaveLength(size+3);
-  await page.reload();await page.getByRole('button',{name:'查看收據',exact:true}).click();await expect(page.locator('.import-receipt')).toContainText('新增 3 筆');
-  expect(dataSnapshot(s,write.trip).candidates).toHaveLength(size+3);
   if(run===0)await page.screenshot({path:join('test-results/p4a1',`${label}-${device}-${size}-receipt.png`),fullPage:true,animations:'disabled'});
   } finally {await write.cleanup();await signIn(page,read.owner);}
  }
@@ -80,8 +82,7 @@ test('p built-in 10-item sample: first + five warm previews',async({page})=>{
   await measured(page,{size:0,sample:'built-in-10',run,warm:run>0},'preview',async()=>{
    await page.getByRole('button',{name:'預覽候選',exact:true}).click();await expect(page.locator('.import-item')).toHaveCount(10);
    await expect(page.getByLabel('選取 candidate-9',{exact:true})).toBeDisabled();
-  });
-  expect(dataSnapshot(s,f.trip)).toEqual(before);
+  },()=>expect(dataSnapshot(s,f.trip)).toEqual(before));
   clearPreviews(s,f.trip,f.owner);
  }
  } finally {await f.cleanup();}

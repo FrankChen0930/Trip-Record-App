@@ -9,7 +9,7 @@ export function sanitizedMessage(value) {
 export function failureFields(error) {
  const timeout=String(error?.code)==='57014'||error?.name==='TimeoutError'||/statement timeout|canceling statement/i.test(error?.message??'');
  return {outcome:timeout?'timeout':'failure',real_pg_ms:null,pglite_ms:null,
-  error_code:String(error?.code??(timeout?'57014':error?.name??'Error')),error_message:sanitizedMessage(error?.message)};
+  error_code:error?.code==='ERR_ASSERTION'?'ASSERTION':String(error?.code??(timeout?'57014':error?.name??'Error')),error_message:sanitizedMessage(error?.message)};
 }
 export async function attempt(record,step,run) {
  try {return {ok:true,value:await run()};}

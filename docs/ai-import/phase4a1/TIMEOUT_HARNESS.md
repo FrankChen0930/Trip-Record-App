@@ -32,7 +32,7 @@ fatal entry 錯誤仍印固定 LOCAL_*（其他錯誤印 LOCAL_FAILED）。兩�
 
 ## 瀏覽器 suite 的修正
 
-原 suite 的 measured() catch 記錄後直接 throw，會停止該尺寸的剩餘輪次；寫入 fixture 的準備預覽也未量測。現在已知 action alert（包含 hidden 技術資料內的 57014）或 HTTP 錯誤會記錄失敗、返回 false，清理獨立寫入 fixture 並繼續下一輪／尺寸。另列 confirm_preview 的準備耗時；準備失敗時不能假造 confirm 成功。非 action 錯誤的 UI／收據／資料斷言仍拋錯，保留原有成功路徑全部斷言。所有 fixture 以 finally 清理。
+原 suite 的 measured() catch 記錄後直接 throw，會停止該尺寸的剩餘輪次；寫入 fixture 的準備預覽也未量測。現在已知 action alert（包含 hidden 技術資料內的 57014）或 HTTP 錯誤會記錄失敗、返回 false，清理獨立寫入 fixture 並繼續下一輪／尺寸。另列 confirm_preview 的準備耗時；準備失敗時不能假造 confirm 成功。UI／收據／資料斷言失敗記為 ASSERTION，繼續剩餘輪次；其他未預期程式錯誤仍拋錯。保留原有成功路徑全部斷言，所有 fixture 以 finally 清理。
 
 只有 optimized／reapplied 的 suite 最終 afterAll 要求全部量測列成功；original／restored 的已知 action timeout／failure 留在 CSV，測試可通過，不代表效能通過。不要單以 Playwright passed 數取代 CSV。一次只跑一個裝置：
 
@@ -57,3 +57,17 @@ harness 提交：`6ebedcc fix(perf): preserve per-size timeout evidence and read
 - `git diff --check`：exit 0。
 
 此 worktree 交付前檢查：read-original.json、read-optimized-baseline.json、read-original.csv、original.csv、original.summary.json、functions-original.json 都不存在，無本次既有產物需移開；協調者仍應以自己執行時的實際檔案為準。真 p seed 的四尺寸耗時／原版是哪個 actor 逾時／SQL apply-rollback-reapply／實際 action 失敗後繼續均未在此 worker 驗證，需協調者依上方命令回填。
+
+## P2：資料檢查後才記成功
+
+service preview／confirm、profile_preview／profile_confirm 及 browser 量測都先保留計時結果，等全部 UI／收據／資料斷言通過才寫成功列。資料檢查與收據重載不算進原量測耗時。斷言失敗時，每個步驟只記一筆 failure（browser 的 click_to_visible 與 server_action_http 各一筆），error_code=ASSERTION、real_pg_ms=null，成功中位數及最大值不含該次；後續六輪樣本照常收集。原始 RPC／內部 read 的成功代表該步呼叫成功，與服務整體資料驗收分列。
+
+協調者仍需在獨立 p 層跑上述 bench-real original／profile-original 命令，以及 LOCAL_SUITE=p-perf（桌機、手機逐次跑，四版 PERF_LABEL 分開）。這次只有 synthetic doubles 的離線驗證，未操作真庫、瀏覽器或 3000。
+
+此次 P2 檢查：
+
+- `npm run test:scripts`：沙箱內 176 passed／18 failed（子行程 EPERM 等限制）；放寬沙箱後同命令 exit 0，194 passed／0 failed／0 skipped。
+- `npm run typecheck`：exit 0，0 型別錯誤。
+- `npx eslint scripts/import/bench-real.mjs scripts/import/bench-real.test.mjs scripts/import/browser-perf.test.ts scripts/local/perf-results.mjs tests/local/p-perf.spec.ts tests/local/perf-measurement.ts`：exit 0，0 errors／0 warnings。
+- `node --experimental-strip-types --test --test-isolation=none --test-name-pattern='bench and profile reject|browser data assertions|browser UI assertion' scripts/import/bench-real.test.mjs scripts/import/browser-perf.test.ts`：暫換修正前兩個實作為 0 passed／3 failed；還原修正後為 3 passed／0 failed，沒有改測試斷言。
+- `git diff --check`：exit 0。
