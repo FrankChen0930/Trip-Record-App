@@ -137,7 +137,7 @@ production browser 以 synthetic fixture 的 freshSession 走真 p password gran
 - 收據與完整資料檢查通過後才記成功。preview 要求候選、votes、memos、plans、itinerary、trip baseline 不變；確認驗真 DB 恰新增三列、原候選不變、其他集合不變；browser 重送同一個 apply action、direct 重送同 request/hash，檢查 DB 完全不變，再讀收據。HTTP 200 自身不足以判成功。
 - `browser_rpc_count` 只計瀏覽器可見的 `/rest/v1/rpc/`，`browser_rpc_response_bytes`／`browser_response_bytes` 來自 Playwright request.sizes。server action 內的 RPC 不可由 browser network 推算，故 `server_rpc_count` 留空、scope=`not_observable_from_browser`；不能把 0 個 browser RPC 稱為 server 沒呼叫。另看 direct RPC 記錄與獨立 function-statistics pass。
 - `<round>/resources.jsonl`：約每秒採樣，不重疊；docker stats 只傳精確 p 容器名稱、loadavg、MemAvailable／Swap、diskstats bytes／I/O ms delta、p admin 等待／鎖彙總。每次外部採樣限 2.5 秒，慢採樣可能大於 1 秒；保留 at/elapsed_ms。單檔最多 4 MiB，達上限寫 capped；不可用寫 unavailable，不捏造零。`/proc` 與磁碟計數是整個 WSL host 的背景訊號，不專屬 p；容器 CPU／記憶體才有 p 範圍。
-- `execution.json` 只留 exit code 與固定 harness marker，不保存完整 Playwright stdout（可能含 action token）。如失敗只能查安全欄位，不手動輸出 POST body／session。
+- `execution.json` 保存 exit code、signal、spawn error code、固定 harness marker，以及 stdout／stderr 各最後 8 KiB 的清除敏感值後文字、bytes、truncated。逐行清除 JWT、含帳密 URL、token／password 等欄位，再截尾；單行超過 16 KiB 整行省略並標 truncated。等子程序 close 且 pipe 讀完才保存。完整輸出不落盤；截斷部分仍為未知。載入修正與重跑步驟見 [LOADER_FIX.md](LOADER_FIX.md)。
 
 5／15 的暖機 preview median 目標各 <2 秒，50／200 各 <5 秒。確認到收據獨立報告，不套用五秒目標；首輪失敗也要列可靠性；最大值偶爾超過五秒不單獨判失敗。不得把 timeout 轉成八秒成功，或刪除失敗輪才宣布達標。
 

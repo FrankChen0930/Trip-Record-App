@@ -38,9 +38,9 @@ export function defineProductionTests() {
   writeFileSync(join(directory, `browser-${device}.attempts.json`), JSON.stringify(rows) + '\n', { mode: 0o600 });
   writeFileSync(join(directory, `browser-${device}.summary.csv`), csv(summarizeAttempts(rows)), { mode: 0o600 });
  };
- save();
- const diagnostics = boundedWriter(join(directory, `browser-${device}.evidence.jsonl`));
  test(`${mode} p ${round.id} ${device}: first + five warm`, async ({ page }) => {
+  save();
+  const diagnostics = boundedWriter(join(directory, `browser-${device}.evidence.jsonl`));
   test.setTimeout(720_000);
   const s = perfTarget();
   const violations: string[] = [];

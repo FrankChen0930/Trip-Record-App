@@ -8,6 +8,7 @@ import { productionDirectory, verifiedProduction, productionEnv } from '../local
 import { withPerfLock } from '../local/perf-lock.mjs';
 import { failureFields } from '../local/perf-results.mjs';
 import { startSampler } from '../local/perf-sampler.mjs';
+import { outputTail } from './p4a2-output.mjs';
 import { diagnosticMode, assertProductionBackend, assertRoundTarget, getRound, roundPlan, newAttempt, csv, summarizeAttempts } from './p4a2-plan.mjs';
 
 export function driverArgs(args) {
@@ -31,22 +32,29 @@ export async function productionCapability() {
   const { localImportEnabled } = await import('../../lib/import/supabase.ts');
   return localImportEnabled({ NODE_ENV: 'production', NEXT_PUBLIC_FEATURE_AI_IMPORT: '1', NEXT_PUBLIC_SUPABASE_URL: 'http://127.0.0.1:55621', NEXT_PUBLIC_LOCAL_AUTH: '' });
 }
-function child(command, args, env, directory) {
+export function child(command, args, env, directory) {
   return new Promise((resolveCode, reject) => {
     const p = spawn(command, args, { cwd: root, env, stdio: ['ignore', 'pipe', 'pipe'] });
-    // No full request/response/session logs. Keep only fixed harness markers.
     const markers = [];
-    const record = data => {
-      for (const line of data.toString().split('\n')) if (/^(?:PASS |FAIL |LOCAL_)[A-Z0-9_ :.-]+$/.test(line) && markers.length < 100) markers.push(line);
+    const record = text => {
+      const line = text.trimEnd();
+      if (line.length <= 300 && /^(?:PASS |FAIL |LOCAL_)[A-Z0-9_ :.-]+$/.test(line) && markers.length < 100) markers.push(line);
     };
-    p.stdout.on('data', record); p.stderr.on('data', record);
+    const stdout = outputTail(record), stderr = outputTail(record);
+    p.stdout.on('data', stdout.write); p.stderr.on('data', stderr.write);
     const signal = () => p.kill('SIGTERM');
     process.once('SIGINT', signal); process.once('SIGTERM', signal);
-    p.once('error', reject);
-    p.once('exit', code => {
+    let errorCode = null;
+    p.once('error', error => { errorCode = error.code ?? 'CHILD_SPAWN_ERROR'; });
+    // close follows exit/error AND drained pipes; exit alone can lose the error tail.
+    p.once('close', (code, exitSignal) => {
       process.removeListener('SIGINT', signal); process.removeListener('SIGTERM', signal);
-      writeFileSync(join(directory, 'execution.json'), JSON.stringify({ exit_code: code ?? 1, markers }, null, 2) + '\n', { mode: 0o600 });
-      resolveCode(code ?? 1);
+      try {
+        const stdout_tail = stdout.finish(), stderr_tail = stderr.finish();
+        const exitCode = errorCode ? 1 : code ?? 1;
+        writeFileSync(join(directory, 'execution.json'), JSON.stringify({ exit_code: exitCode, signal: exitSignal, error_code: errorCode, markers, stdout_tail, stderr_tail }, null, 2) + '\n', { mode: 0o600 });
+        resolveCode(exitCode);
+      } catch (error) { reject(error); }
     });
   });
 }
