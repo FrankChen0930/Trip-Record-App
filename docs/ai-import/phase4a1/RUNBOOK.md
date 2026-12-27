@@ -1,5 +1,7 @@
 # 協調者執行手冊：僅可丟棄 p 層
 
+**57014 harness 修正與同 seed 重跑見 [TIMEOUT_HARNESS.md](TIMEOUT_HARNESS.md)。以下原版遇逾時即停止及需八份原版 JSON 的敘述已由該文件取代。**
+
 本 worker 沒有執行以下 Docker／真 DB／3200 指令。所有預期輸出是驗收條件，**不是已通過的結果**。SQL 審查見 [SQL_REVIEW.md](SQL_REVIEW.md)。所有命令從本 worktree 根目錄執行；不在 live checkout 執行，不使用 3000、B/C 的 URL、帳號或資料。不設定 DB_TEST_URL 指向 p，也不對 p 跑 DB bootstrap（會刪 schema）；DB regression runner 自己建立一次性 PG 容器。
 
 ## 空間與啟動
@@ -34,11 +36,11 @@ profile-on 若 p 容器的既有 socket 管理員不可用而拒絕，整輪統�
 
 預期 seed `sizes=5,15,50,200 existing_overlap=0% synthetic_only=true`。每尺寸固定一份只讀旅程，同一份種子貫穿四版本；每次確認另外建等價旅程，選三筆，清除的只限 fixture 的 UUID。每個只讀 run 結束後，只清除該 fixture trip／actor 的 prepare rows（不在 timer 內），避免四版本累積碰到既有 32 預覽上限；候選／投票／方案／行程與版本不動。
 
-每尺寸 run=0 首輪、run=1..5 暖機，共 24 次預覽與 24 次確認嘗試。原始 CSV／summary 在 `test-results/p4a1/original.*`。原版 read 的 organizer/member 共 8 個完整 JSON 存 `read-original.json`；後三版本 deepEqual。seed file 只含合成 UUID／email／基準資料，沒有密碼或 token；再次登入前只重設已核對 synthetic=true 的精確帳號，再走 GoTrue password login。
+每尺寸 run=0 首輪、run=1..5 暖機，共 24 次預覽與 24 次確認嘗試。原始 CSV／summary 在 `test-results/p4a1/original.*`。原版 read 的 organizer/member 共 8 個 outcome 存 `read-original.json`；成功項有 JSON，timeout 項沒有 result；後三版本依 TIMEOUT_HARNESS.md 規則比對。seed file 只含合成 UUID／email／基準資料，沒有密碼或 token；再次登入前只重設已核對 synthetic=true 的精確帳號，再走 GoTrue password login。
 
 RPC timer 含 PostgREST 往返；read／prepare／apply 各列，成功才有 real_pg_ms，57014 與失敗步驟保留 code/message，失敗耗時空值。`preview_service_and_prepare` 是完整共用 ImportService+prepare，**不是 Next action**；Next action 另在瀏覽器量。CSV 的 pglite_ms 一律空，不能挪用舊提案數字。
 
-若原版逾時：保留 CSV、error_code/message、失敗步驟與 exit 1；停止該輪，不把逾時當成八秒成功。若連完整原版 read 都無法回傳，`verifyReads` 會停止，無法建立真庫 JSON baseline，不能宣稱四版本 equality 通過。協調者可保留證據後單獨評估修正版，但須把原版不可比較的尺寸標記未驗證；不得調高 authenticated timeout。
+若原版逾時：保留逐尺寸／逐角色 read CSV、JSON、失敗步驟與 exit 1，繼續其餘尺寸與六輪 bench；不把逾時當成八秒成功。原版 baseline 保留成功 JSON／timeout；原版逾時項改驗 optimized 與 reapplied 的 JSON 相等，明列無原版 JSON 可比。詳見 TIMEOUT_HARNESS.md；不得調高 authenticated timeout。
 
 ## 瀏覽器與完整 action
 
@@ -71,7 +73,7 @@ node --experimental-strip-types scripts/import/bench-real.mjs --layer p profile-
 
 profile-on 不授予 postgres login 或 authenticated 新權限；它透過已核對的精確 p 容器、Unix socket，使用既有 supabase_admin，先驗 current_user／rolsuper 再 ALTER SYSTEM。若此 socket 管理員不可用，保留錯誤並將內部 read 分拆標記未驗證，不授權 authenticated、更不碰 B/C。`LOCAL_DEBUG=1` 只為 SQL 管理工具印 ERROR/CONTEXT，可協助協調者查拒絕原因；不要輸出 CLI status 金鑰。成功後必須全程保持同一 profiling 設定，包含原版／修正／回復／重套。
 
-預期 `PASS LOCAL_PERF_PROFILE reads=144`。每個成功的 read／prepare／apply RPC 前後讀 pg_stat_user_functions，等待該次 stats flush；只有 calls delta **恰好 1** 才把 total_time delta 當成該次 `read_inside_<rpc>` 的 PostgreSQL 函式時間。0（未啟用／未 flush）或 >1（有併行請求）立即失敗、duration 空值。profile 時關閉測試瀏覽器，不手動操作 p App；不量 service total。先執行獨立原版常規 bench，再 profiling，避免首次／暖機定義混淆。後面每個版本照相同次序。
+完整成功時預期 `LOCAL_PERF_PROFILE reads=144`；含失敗時依 CSV 計數，不當成 144 次成功。每個成功的 read／prepare／apply RPC 前後讀 pg_stat_user_functions，等待該次 stats flush；只有 calls delta **恰好 1** 才把 total_time delta 當成該次 `read_inside_<rpc>` 的 PostgreSQL 函式時間。0（未啟用／未 flush）或 >1（有併行請求）立即失敗、duration 空值。profile 時關閉測試瀏覽器，不手動操作 p App；不量 service total。先執行獨立原版常規 bench，再 profiling，避免首次／暖機定義混淆。後面每個版本照相同次序。
 
 ## 套用、回復、再套用
 
@@ -95,9 +97,9 @@ node --experimental-strip-types scripts/import/bench-real.mjs --layer p reapplie
 node --experimental-strip-types scripts/import/bench-real.mjs --layer p profile-reapplied
 ```
 
-預期 apply `privileges=unchanged`；rollback 另有 `exact_original=true`；每版本 `PASS LOCAL_PERF_EQUAL_<LABEL> reads=8`。同種子 dataSnapshot（包含 trip.version、候選、memos、plans、itinerary、votes）必須與原 baseline 完全一致。每版本常規 bench 的成功／timeout／failure 以 CSV 為準，不將不同 step 或首輪／暖機混算。溫預覽目標：5/15 候選 median ≤2s、50/200 ≤5s，各組零 timeout；用瀏覽器 click_to_visible 判定，不用 PGlite 或 profile ms。
+預期 apply `privileges=unchanged`；rollback 另有 `exact_original=true`；每版本輸出 `LOCAL_PERF_READS <label> reads=8` 及 success／timeout／comparison_failure；逐列 comparison 才是比對依據。同種子 dataSnapshot（包含 trip.version、候選、memos、plans、itinerary、votes）必須與原 baseline 完全一致。每版本常規 bench 的成功／timeout／failure 以 CSV 為準，不將不同 step 或首輪／暖機混算。溫預覽目標：5/15 候選 median ≤2s、50/200 ≤5s，各組零 timeout；用瀏覽器 click_to_visible 判定，不用 PGlite 或 profile ms。
 
-無需瀏覽器的自動順序也有：`node --experimental-strip-types scripts/import/bench-real.mjs --layer p sequence`，會執行 original→apply→rollback→apply，任何 mismatch／bench failure 即停。只能在剛 seed、尚未存 read-original.json 時用，不能與上述手動 sequence 重跑混在同一證據目錄。不要刪失敗證據來覆寫結果；新輪用新 p stack／另存舊 artifacts。
+無需瀏覽器的自動順序也有：`node --experimental-strip-types scripts/import/bench-real.mjs --layer p sequence`，會執行 original→apply→rollback→apply，任何 mismatch／一般 failure 或修正版 timeout 即停；原版／回復版 timeout 繼續並保留最終 exit 1。只能在剛 seed、尚未存 read-original.json 時用，不能與上述手動 sequence 重跑混在同一證據目錄。不要刪失敗證據來覆寫結果；新輪用新 p stack／另存舊 artifacts。
 
 ## 正確性與回歸（修正版 p）
 
