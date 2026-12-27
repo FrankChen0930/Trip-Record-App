@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import type { Page } from '@playwright/test';
-import { measureAction, type Timing } from '../../tests/local/perf-measurement.ts';
+import type { Page, Request } from '@playwright/test';
+import { measureAction, matchesAction, browserPerfPlan, invalidSmallAssertions, type Timing } from '../../tests/local/perf-measurement.ts';
 const meta={size:5,sample:'synthetic',run:0,warm:false};
 function pageDouble({alert='',status=200}={}) {
  const listeners=new Map<string,(value:unknown)=>void>();
@@ -9,7 +9,9 @@ function pageDouble({alert='',status=200}={}) {
  const res={request:()=>req,ok:()=>status<400,status:()=>status,finished:async()=>null};
  const page={on:(name:string,fn:(value:unknown)=>void)=>listeners.set(name,fn),off:(name:string)=>listeners.delete(name),
   getByRole:()=>({filter:()=>({isVisible:async()=>!!alert,textContent:async()=>alert})})} as unknown as Page;
- return {page,listeners,respond:()=>{listeners.get('request')!(req);listeners.get('response')!(res);}};
+ return {page,listeners,respond:(request:object=req,responseEnd=12)=>{const response={...res,request:()=>request};
+  Object.assign(request,{timing:()=>({responseEnd})});
+  listeners.get('request')!(request);listeners.get('response')!(response);}};
 }
 test('browser measurements record application-level SQL timeout at HTTP 200 and allow all six runs to continue',async()=>{
  const rows:Timing[]=[];let saves=0;
@@ -70,4 +72,65 @@ test('browser success waits for async data validation without adding validation 
  }),true);
  assert.equal(rows.length,2);assert.ok(rows.every(r=>r.outcome==='success'));
  assert.equal(rows[1].real_pg_ms,12);
+});
+
+function actionRequest(args:unknown[],{method='POST',path='/trip/synthetic/import',header='synthetic',body=JSON.stringify(args)}={}) {
+ return {method:()=>method,url:()=>`http://127.0.0.1:3200${path}`,headers:()=>({'next-action':header}),postData:()=>body} as unknown as Request;
+}
+test('preview timing excludes overlapping history POSTs before and after the matching response',async()=>{
+ for(const order of ['before','after']) {
+  const p=pageDouble(),rows:Timing[]=[];
+  const match=(req:Request)=>matchesAction(req,'synthetic',['合成回覆',false]);
+  assert.equal(await measureAction(p.page,meta,'preview',async()=>{
+   if(order==='before')p.respond(actionRequest(['synthetic','synthetic-session']),100);
+   p.respond(actionRequest(['synthetic','合成回覆',false,'synthetic-session',{requestId:'synthetic'}]),1234);
+   if(order==='after')p.respond(actionRequest(['synthetic','synthetic-session']),100);
+  },rows,()=>{},undefined,match),true);
+  assert.equal(rows.length,2);assert.equal(rows[1].real_pg_ms,1234);
+  assert.ok(rows.every(r=>r.outcome==='success'));assert.equal(p.listeners.size,0);
+ }
+});
+test('action matcher requires POST, action header, trip path and exact public arguments',()=>{
+ const args=['synthetic','合成回覆',false,'synthetic-session'];
+ assert.equal(matchesAction(actionRequest(args),'synthetic',['合成回覆',false]),true);
+ for(const req of [actionRequest(['synthetic','合成回覆',true]),actionRequest(['other','合成回覆',false]),actionRequest(['synthetic','synthetic-session']),
+  actionRequest(args,{method:'GET'}),actionRequest(args,{header:''}),actionRequest(args,{path:'/trip/other/import'}),actionRequest(args,{body:'unexpected encoding'})]) {
+  assert.equal(matchesAction(req,'synthetic',['合成回覆',false]),false);
+ }
+ assert.equal(matchesAction(actionRequest(['synthetic',['candidate-1','candidate-2','candidate-3'],'hash','synthetic-session']),'synthetic',[['candidate-1','candidate-2','candidate-3']]),true);
+});
+test('missing or duplicate matching actions record diagnostic assertions instead of plausible timings',async()=>{
+ for(const count of [0,2]) {
+  const p=pageDouble(),rows:Timing[]=[];
+  assert.equal(await measureAction(p.page,meta,'preview',async()=>{
+   p.respond(actionRequest(['synthetic','synthetic-session']));
+   for(let i=0;i<count;i++)p.respond(actionRequest(['synthetic','合成回覆',false]));
+  },rows,()=>{},undefined,req=>matchesAction(req,'synthetic',['合成回覆',false])),false);
+  assert.equal(rows.length,2);
+  assert.ok(rows.every(r=>r.error_code==='ASSERTION'&&r.error_message.includes('Exactly one matching action')&&r.real_pg_ms===null));
+ }
+});
+test('assertion diagnostics retain the message and redact JWTs in every failed row',async()=>{
+ const p=pageDouble(),rows:Timing[]=[];
+ await measureAction(p.page,meta,'preview',async()=>{
+  p.respond();assert.equal(2,3,'合成資料筆數錯誤 eyJhbGciOiJIUzI1NiJ9.synthetic.signature token=synthetic-secret');
+ },rows,()=>{});
+ assert.ok(rows.every(r=>r.error_code==='ASSERTION'&&r.error_message.includes('合成資料筆數錯誤')&&r.error_message.includes('[JWT]')&&!r.error_message.includes('eyJ')&&!r.error_message.includes('synthetic-secret')));
+});
+test('browser diagnostic knobs default to four sizes and six runs and reject invalid plans',()=>{
+ assert.deepEqual(browserPerfPlan({}),{sizes:[5,15,50,200],runs:6});
+ assert.deepEqual(browserPerfPlan({PERF_SIZES:'5',PERF_RUNS:'1'}),{sizes:[5],runs:1});
+ assert.deepEqual(browserPerfPlan({PERF_SIZES:'5, 15',PERF_RUNS:'2'}),{sizes:[5,15],runs:2});
+ for(const PERF_SIZES of ['',',','5,5','1','5,NaN','5,'])assert.throws(()=>browserPerfPlan({PERF_SIZES}),/LOCAL_PERF_SIZES/);
+ for(const PERF_RUNS of ['','0','-1','1.5','7','NaN'])assert.throws(()=>browserPerfPlan({PERF_RUNS}),/LOCAL_PERF_RUNS/);
+});
+test('small-size assertions invalidate every label while original large SQL timeouts remain evidence',async()=>{
+ const {strictPerfLabel}=await import('../local/perf-results.mjs');
+ const base:Timing={...meta,step:'preview_click_to_visible',outcome:'failure',real_pg_ms:null,pglite_ms:null,error_code:'ASSERTION',error_message:'合成斷言'};
+ for(const label of ['original','optimized','restored','reapplied']) {
+  for(const size of [5,15])assert.equal(invalidSmallAssertions([{...base,size}]).length,1,label);
+ }
+ const timeout={...base,size:50,outcome:'timeout',error_code:'57014'};
+ assert.equal(invalidSmallAssertions([timeout,{...timeout,size:200}]).length,0);
+ assert.equal(strictPerfLabel('original'),false);assert.equal(strictPerfLabel('optimized'),true);
 });
