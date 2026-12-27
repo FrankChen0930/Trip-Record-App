@@ -51,7 +51,9 @@ test('A01 A02 A06 A07: real adapter page, preview counts, selection, input and a
   await simple(page,f.trip,`\`\`\`json\n${JSON.stringify(aiSample)}\n\`\`\``);
   expect(count(f,'trip_bucket_list')).toBe(0);expect(count(f,'candidate_votes')).toBe(0);expect(count(f,'trip_itinerary')).toBe(0);
   await expect(page.locator('.import-item')).toHaveCount(10);await expect(page.getByLabel('選取 candidate-9',{exact:true})).toBeDisabled();await shot(page,'ai-A01-preview');
-  for(const ref of [4,5,6,7,8,10]) await page.getByLabel(`選取 candidate-${ref}`,{exact:true}).uncheck();
+  await expect(page.getByText('已選 0／9',{exact:true})).toBeVisible();
+  await expect(page.getByRole('button',{name:'確認所選項目',exact:true})).toBeDisabled();
+  for(const ref of [1,2,3]) await page.getByLabel(`選取 candidate-${ref}`,{exact:true}).check();
   await confirm(page);await expect.poll(()=>count(f,'trip_bucket_list')).toBe(3);expect(count(f,'candidate_votes')).toBe(0);expect(count(f,'trip_itinerary')).toBe(0);
   const receipt = page.locator('.import-receipt');
   await expect(receipt).toContainText('本機合成資料庫 新增 3 筆、更新 0 筆、未匯入 6 筆');
@@ -59,7 +61,9 @@ test('A01 A02 A06 A07: real adapter page, preview counts, selection, input and a
   await expect(receipt.getByText(/：未勾選，未匯入$/)).toHaveCount(6);
   await expect(receipt).not.toContainText('確認後才會匯入');
   await page.getByRole('button', {name:'重新預覽未匯入項目',exact:true}).click();
-  for (const ref of [4,5,6,7,8,10]) await expect(page.getByLabel(`選取 candidate-${ref}`,{exact:true})).toBeChecked();
+  for (const ref of [4,5,6,7,8,10]) await expect(page.getByLabel(`選取 candidate-${ref}`,{exact:true})).not.toBeChecked();
+  await expect(page.getByText('已選 0／6',{exact:true})).toBeVisible();
+  await expect(page.getByRole('button',{name:'確認所選項目',exact:true})).toBeDisabled();
   for (const ref of [1,2,3,9]) await expect(page.getByLabel(`選取 candidate-${ref}`,{exact:true})).toBeDisabled();
   await page.reload();await page.getByRole('button',{name:'查看收據',exact:true}).click();await expect(receipt).toContainText('新增 3 筆');
   for (const theme of ['sky','postcard','aurora']) {

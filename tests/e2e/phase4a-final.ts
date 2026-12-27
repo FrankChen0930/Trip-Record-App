@@ -54,7 +54,7 @@ for (const width of [360, 390, 430, 1440]) for (const theme of ['sky', 'postcard
     await page.getByRole('button', { name: '預覽候選', exact: true }).click();
     await expect(page.locator('.import-item')).toHaveCount(10);
     await capture(page, 'preview', width, theme);
-    for (const ref of [4, 5, 6, 7, 8, 10]) await page.getByLabel(`選取 candidate-${ref}`, { exact: true }).uncheck();
+    for (const ref of [1, 2, 3]) await page.getByLabel(`選取 candidate-${ref}`, { exact: true }).check();
     await page.getByRole('button', { name: '確認所選項目', exact: true }).click();
     await page.getByRole('dialog').getByRole('button', { name: '套用至 MOCK', exact: true }).click();
     await expect(page.locator('.import-receipt')).toContainText('MOCK 新增 3 筆');
@@ -68,7 +68,7 @@ for (const width of [360, 390, 430, 1440]) for (const theme of ['sky', 'postcard
     await page.getByRole('button', { name: '查看收據', exact: true }).click();
     await expect(receipt.getByText(/：未勾選，未匯入$/)).toHaveCount(6);
     await capture(page, 'receipt', width, theme);
-    await page.getByRole('link', { name: '看這批候選', exact: true }).click();
+    await page.getByRole('link', { name: '查看候選池', exact: true }).click();
     await showCandidates(page);
     await expect(page.getByTestId(`candidate-${id(960)}`)).toBeVisible();
     await capture(page, 'candidate-pool', width, theme);

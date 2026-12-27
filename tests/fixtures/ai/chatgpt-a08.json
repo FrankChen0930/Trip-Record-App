@@ -1,0 +1,97 @@
+{
+  "candidates": [
+    {
+      "name": "景福宮",
+      "category": "attraction",
+      "city": "首爾",
+      "reason": "想參觀景福宮，穿韓服能否免費入場仍待確認。",
+      "status": "unconfirmed"
+    },
+    {
+      "name": "北村韓屋村",
+      "category": "attraction",
+      "city": "首爾",
+      "reason": "旅伴提到可以和景福宮順路走訪。",
+      "status": "unconfirmed"
+    },
+    {
+      "name": "弘大",
+      "category": "nightlife",
+      "city": "首爾",
+      "reason": "想感受弘大晚上的熱鬧氣氛。",
+      "status": "unconfirmed"
+    },
+    {
+      "name": "廣藏市場",
+      "category": "restaurant",
+      "city": "首爾",
+      "reason": "想吃綠豆煎餅，對話中提到的價格尚未確認。",
+      "status": "unconfirmed"
+    },
+    {
+      "name": "Onion 聖水",
+      "category": "cafe",
+      "city": "首爾",
+      "reason": "朋友推薦的聖水洞咖啡廳，價格未知。",
+      "status": "unconfirmed"
+    },
+    {
+      "name": "南山首爾塔",
+      "category": "attraction",
+      "city": "首爾",
+      "reason": "考慮搭纜車前往，費用待查。",
+      "status": "unconfirmed"
+    },
+    {
+      "name": "明洞",
+      "category": "shopping",
+      "city": "首爾",
+      "reason": "想逛街買保養品。",
+      "status": "unconfirmed"
+    },
+    {
+      "name": "漢江公園",
+      "category": "attraction",
+      "city": "首爾",
+      "reason": "旅伴提議在公園夜間野餐，對話中提到免費。",
+      "status": "unconfirmed",
+      "cost": {
+        "amount_minor": "0",
+        "currency": "KRW",
+        "unit": "person"
+      }
+    },
+    {
+      "name": "東大門設計廣場",
+      "category": "attraction",
+      "city": "首爾",
+      "reason": "想看夜間燈光，需先確認整修是否影響參觀。",
+      "status": "unconfirmed",
+      "sources": [
+        {
+          "title": "首爾自由行筆記",
+          "url": "https://example.com/seoul-notes",
+          "claim": "晚上燈光很漂亮。"
+        },
+        {
+          "title": "旅伴轉述的另一篇文章（未提供篇名）",
+          "claim": "最近在整修。"
+        }
+      ]
+    },
+    {
+      "name": "益善洞韓屋街",
+      "category": "cafe",
+      "city": "首爾",
+      "reason": "想找韓屋街上的咖啡廳，店家待選。",
+      "status": "unconfirmed"
+    },
+    {
+      "name": "聖水洞",
+      "category": "cafe",
+      "city": "首爾",
+      "reason": "想逛逛聖水洞的咖啡廳，另有旅伴推薦的具名店家。",
+      "status": "unconfirmed"
+    }
+  ]
+}

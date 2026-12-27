@@ -6,6 +6,7 @@ import { currencyExponents } from '@/lib/domain/money';
 import type { CandidateDraft } from '@/lib/import/ai-candidates';
 import { protectionLabel } from './sourceClaims';
 import { isReceiptUnselected } from './receipt';
+import { previewSelection, toggleSelection } from './selection';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import Link from 'next/link';
 import { Button, Card, Badge, Disclosure, Notice, PageHead } from '@/components/ui';
@@ -78,7 +79,7 @@ function ImportItemDetails({ row }: { row: PreviewItem }) {
   const id = useId();
   const tabs = [
     { key: 'differences' as const, label: '逐欄差異', name: '逐欄差異與內容' },
-    ...(row.item.sources.length ? [{ key: 'sources' as const, label: `來源 ${row.item.sources.length}`, name: `來源 ${row.item.sources.length}` }] : []),
+    ...(row.item.sources.length ? [{ key: 'sources' as const, label: `來源紀錄 ${row.item.sources.length}`, name: `來源紀錄 ${row.item.sources.length}` }] : []),
     { key: 'technical' as const, label: '技術資料', name: '技術資料' },
   ];
   return (
@@ -149,6 +150,7 @@ function ImportWorkspace({ tripId, local, identity }: { tripId: string; local: b
   const [entry, setEntry] = useState<'advanced' | 'conversation'>('advanced');
   const [reply, setReply] = useState('');
   const draft = useRef<CandidateDraft | undefined>(undefined);
+  const replyVersion = useRef(0);
   const running = useRef(false);
   const promptRef = useRef<HTMLTextAreaElement>(null);
   const [copyFallback, setCopyFallback] = useState('');
@@ -157,8 +159,8 @@ function ImportWorkspace({ tripId, local, identity }: { tripId: string; local: b
     catch { setCopyFallback(value); setMessage('無法複製，請在下方文字框手動選取並複製'); }
   }
   function editReply(value: string) {
-    setReply(value); draft.current = undefined;
-    setPreview(undefined); setReceipt(undefined); setDialog(false);
+    setReply(value); draft.current = undefined; replyVersion.current += 1;
+    setPreview(undefined); setSelected([]); setReceipt(undefined); setDialog(false);
     setMessage('草稿已更新，需重新預覽；確認後才寫入');
   }
   const [filter, setFilter] = useState<Classification | 'all'>('all');
@@ -230,6 +232,9 @@ function ImportWorkspace({ tripId, local, identity }: { tripId: string; local: b
       await fn();
     } catch (e) {
       setError(e instanceof Error ? e.message : '操作失敗');
+      if (entry === 'conversation' && e instanceof Error && /Preview invalidated|VERSION_CONFLICT/.test(e.message)) {
+        setPreview(undefined); setSelected([]);
+      }
       if (dialog) closeConfirmation();
     } finally {
       running.current = false;
@@ -293,8 +298,8 @@ function ImportWorkspace({ tripId, local, identity }: { tripId: string; local: b
         </div>
       ) : <Card className="import-input">
         <div className="import-actions" aria-label="選擇匯入方式">
-          <Button variant="secondary" aria-pressed={entry === 'conversation'} onClick={() => setEntry('conversation')}>從 AI 對話加入</Button>
-          <Button variant="ghost" aria-pressed={entry === 'advanced'} onClick={() => setEntry('advanced')}>選檔與進階 JSON</Button>
+          <Button variant="secondary" disabled={busy} aria-pressed={entry === 'conversation'} onClick={() => setEntry('conversation')}>從 AI 對話加入</Button>
+          <Button variant="ghost" disabled={busy} aria-pressed={entry === 'advanced'} onClick={() => setEntry('advanced')}>選檔與進階 JSON</Button>
         </div>
         {entry === 'conversation' && <section className="import-conversation">
           <h2>從 AI 對話加入</h2>
@@ -313,11 +318,14 @@ function ImportWorkspace({ tripId, local, identity }: { tripId: string; local: b
             <Button disabled={busy || !reply.trim()} busy={busy} onClick={() => void run(async () => {
               if (new TextEncoder().encode(reply).length > 1048576) throw new Error('回覆超過 1 MB，請縮短內容');
               draft.current ??= { requestId: `ai-${crypto.randomUUID()}`, pastedOn: new Date().toLocaleDateString('sv-SE') };
+              const version = replyVersion.current;
+              setSelected([]);
               const response = await previewMock(tripId, reply, false, await token(), draft.current);
+              if (version !== replyVersion.current) return;
               if (!response.ok) throw new Error(response.error);
               setPreview(response.data.preview); setHistory(response.data.history);
               setText(JSON.stringify(response.data.preview.request));
-              setSelected(response.data.preview.confirmableRefs); setFilter('all'); setReceipt(undefined); setMessage('');
+              setSelected(previewSelection('conversation', response.data.preview.confirmableRefs)); setFilter('all'); setReceipt(undefined); setMessage('');
             })}>預覽候選</Button>
             <Button variant="ghost" onClick={() => void copy(repairPrompt)}>複製修正提示</Button>
             <Button variant="ghost" disabled={busy} onClick={() => { draft.current = undefined; setPreview(undefined); setReceipt(undefined); setMessage('已建立新批次；同一內容確認後也可能再次新增，請先查匯入歷史'); }}>建立新批次</Button>
@@ -396,7 +404,7 @@ function ImportWorkspace({ tripId, local, identity }: { tripId: string; local: b
             setFilter('all');
             setHistory(result.history);
             setReceipt(undefined);
-            setSelected(result.preview.confirmableRefs);
+            setSelected(previewSelection('advanced', result.preview.confirmableRefs));
             setMessage('');
           })}>驗證並預覽</Button>
         </div>
@@ -423,6 +431,13 @@ function ImportWorkspace({ tripId, local, identity }: { tripId: string; local: b
           {preview.items.some(i => i.item.sources.length > 1) && <Notice tone="warning" data-testid="ai-source-review">
             來源說法待核對：{preview.items.filter(i => i.item.sources.length > 1).map(i => itemTitle(i.item)).join('、')}。請先核對各來源，App 不會裁定哪個說法正確。
           </Notice>}
+          {entry === 'conversation' && <>
+            <p className="ui-muted">每個新預覽從 0 筆開始選取。來源紀錄包含系統補上的對話出處，不代表獨立查證。</p>
+            <div className="import-actions" aria-label="選取候選">
+              <Button variant="secondary" disabled={busy || !preview.confirmableRefs.length} onClick={() => setSelected([...preview.confirmableRefs])}>全選可匯入（{preview.confirmableRefs.length}）</Button>
+              <Button variant="ghost" disabled={busy || !selected.length} onClick={() => setSelected([])}>全部取消</Button>
+            </div>
+          </>}
           <div className="import-counts" aria-label="篩選預覽項目">
             <button
               className="ui-chip"
@@ -456,7 +471,7 @@ function ImportWorkspace({ tripId, local, identity }: { tripId: string; local: b
                         aria-label={`選取 ${i.item.client_ref}`}
                         checked={selected.includes(i.item.client_ref)}
                         disabled={!preview.confirmableRefs.includes(i.item.client_ref)}
-                        onChange={event => setSelected(event.target.checked ? [...selected, i.item.client_ref] : selected.filter(ref => ref !== i.item.client_ref))} />
+                        onChange={event => setSelected(current => toggleSelection(current, preview.confirmableRefs, i.item.client_ref, event.target.checked))} />
                       <span className="sr-only">{itemTitle(i.item)}</span>
                     </label>
                     <PlaceArt place={placeFor(String(i.item.payload.category ?? ''), itemTitle(i.item))} />
@@ -490,7 +505,7 @@ function ImportWorkspace({ tripId, local, identity }: { tripId: string; local: b
           ))}
           <div className="import-selection">
             <div>
-              <strong>已選 {selected.length} 項</strong>
+              <strong aria-live="polite" aria-atomic="true">{entry === 'conversation' ? `已選 ${selected.length}／${preview.confirmableRefs.length}` : `已選 ${selected.length} 項`}</strong>
               <p className="ui-muted">此預覽尚未寫入</p>
             </div>
             <Button
@@ -546,9 +561,9 @@ function ImportWorkspace({ tripId, local, identity }: { tripId: string; local: b
             {unselected.map(i => <p key={i.item.client_ref}>{itemTitle(i.item)}：未勾選，未匯入</p>)}
           </section>}
           {unresolved.map(i => <p key={i.item.client_ref}>{itemTitle(i.item)}：{labels[i.classification]} · {i.reasons.filter(reason => reason !== 'preview_confirmation_required').map(reasonLabel).join('、')}</p>)}
-          <Link href={`/trip/${tripId}/plan`} className="ui-btn ui-btn-secondary">看這批候選</Link>
+          <Link href={`/trip/${tripId}/plan`} className="ui-btn ui-btn-secondary">查看候選池</Link>
           <Link href={`/trip/${tripId}`} className="ui-btn ui-btn-ghost">查看旅程</Link>
-          <Disclosure summary="來源">{receipt.sources?.map(row => <div key={row.client_ref}>
+          <Disclosure summary="來源"><p>來源紀錄包含系統補上的對話出處，不代表獨立查證；請核對原始說法。</p>{receipt.sources?.map(row => <div key={row.client_ref}>
             <p>{row.client_ref}</p>
             {row.sources.map((source, index) => <p key={index}>{source.visibility === 'personal' ? '私人來源' : '來源'}：{source.title ?? source.platform} · {source.url ?? '無網址'} · {fieldLabels[source.field] ?? '其他欄位'} · {source.description ?? ''} · 貼入／取得：{source.obtained_on} · {source.status === 'verified' ? '已查證' : '待查'}</p>)}</div>)}</Disclosure>
           <Disclosure summary="未匯入項目與警告">{unresolved.map(i => <p key={i.item.client_ref}>{itemTitle(i.item)}：{labels[i.classification]} · {i.reasons.filter(reason => reason !== 'preview_confirmation_required').map(reasonLabel).join('、')}</p>)}{receipt.warnings.length > 0 && <p>部分來源仍需查證，檢查日期不代表公告日期。</p>}</Disclosure>
@@ -564,7 +579,7 @@ function ImportWorkspace({ tripId, local, identity }: { tripId: string; local: b
               const response = await previewMock(tripId, text, atomic, await token());
               if (!response.ok) throw new Error(response.error);
               setPreview(response.data.preview);
-              setSelected(response.data.preview.confirmableRefs);
+              setSelected(previewSelection(entry, response.data.preview.confirmableRefs));
               setReceipt(undefined);
             })}>重新預覽未匯入項目</Button>}
         </Card>

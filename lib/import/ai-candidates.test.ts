@@ -1,4 +1,5 @@
 import { test } from 'node:test';
+import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { adaptCandidateReply } from './ai-candidates.ts';
 import { aiExample, candidatePrompt, aiCandidateKeys, aiSourceKeys } from './ai-format.ts';
@@ -16,6 +17,34 @@ const setup = () => {
   const service = new ImportService(repo,auth,{now:()=> '2026-12-27T00:00:00Z'},{next:()=> 'synthetic-receipt'});
   return {actor,repo,auth,service};
 };
+for (const fenced of [false, true]) test(`ChatGPT A08 unchanged fixture through adapter, validator and preview (${fenced ? 'fenced' : 'bare'})`, async t => {
+  const raw = readFileSync(new URL('../../tests/fixtures/ai/chatgpt-a08.json', import.meta.url), 'utf8');
+  const input = JSON.parse(raw);
+  assert.equal(input.candidates.reduce((n: number, row: { sources?: unknown[] }) => n + (row.sources?.length ?? 0), 0), 2);
+  const fetch = t.mock.method(globalThis, 'fetch', async () => { throw new Error('network must never be used'); });
+  const request = adaptCandidateReply(fenced ? `\`\`\`json\n${raw}\n\`\`\`` : raw, 'synthetic-trip', draft);
+  assert.equal(validateImport(request).ok, true);
+  const { actor, service, repo } = setup();
+  const preview = await service.preview(actor, JSON.stringify(request));
+  assert.equal(preview.items.length, 11);
+  assert.equal(preview.confirmableRefs.length, 11);
+  assert.equal(repo.rows.size, 0);
+  const sources = request.items.flatMap(row => row.sources);
+  assert.equal(sources.length, 12);
+  assert.equal(sources.filter(row => row.title === 'AI 對話回覆').length, 10);
+  assert.ok(sources.every(source => source.status === 'unconfirmed' && source.last_verified_on === undefined));
+  const item = (name: string) => request.items.find(row => row.payload.name_zh === name)!;
+  assert.deepEqual(request.items.filter(row => row.payload.estimated_cost).map(row => row.payload.name_zh), ['漢江公園']);
+  assert.deepEqual(item('漢江公園').payload.estimated_cost, { amount_minor: '0', currency: 'KRW', unit: 'person' });
+  assert.equal(item('景福宮').payload.estimated_cost, undefined);
+  assert.equal(item('廣藏市場').payload.estimated_cost, undefined);
+  const ddp = item('東大門設計廣場').sources;
+  assert.equal(ddp.length, 2);
+  assert.match(ddp[0].description!, /晚上燈光很漂亮/);
+  assert.match(ddp[1].description!, /最近在整修/);
+  assert.deepEqual(sources.filter(source => source.url).map(source => source.url), ['https://example.com/seoul-notes']);
+  assert.equal(fetch.mock.callCount(), 0);
+});
 test('bare JSON and a complete single fence produce exactly the same supported request',()=>{
   const bare = JSON.stringify(aiExample);
   const a = adaptCandidateReply(bare,'synthetic-trip',draft);
