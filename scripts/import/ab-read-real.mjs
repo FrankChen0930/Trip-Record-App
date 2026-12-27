@@ -10,6 +10,7 @@ import { loadSeed, dataSnapshot } from './real-fixture.mjs';
 import { manifest, switchSQL, candidateStatements, planCounts, rlsSnapshotSQL } from './ab-read-sql.mjs';
 import { seedOracle, rawVersion, proveRealReviewed } from './oracle-read.mjs';
 import { csvHeader, csv } from './ab-read-run.mjs';
+import { timingSettingsSQL, timingSettingsSafe } from './ab-read-timing.mjs';
 
 const o=perfArgs(process.argv.slice(2),['apply','rollback','verify','timing','plans']);
 const s=perfTarget(),directory=join(instance('p').directory,'phase4b');
@@ -51,8 +52,8 @@ if(o.command==='apply') {
       if(o.command==='timing') {
        // Fail if tracing was accidentally left on in this backend/server.
        assert.equal((await client.query('show track_functions')).rows[0].track_functions,'none');
-       const tracing=await client.query("select current_setting('auto_explain.log_min_duration',true) v");
-       assert.ok(tracing.rows[0].v===null||tracing.rows[0].v==='-1');
+       const tracing=await client.query(timingSettingsSQL);
+       assert.ok(timingSettingsSafe(tracing.rows),'TIMING_TRACING_OR_TIMEOUT_UNSAFE');
        const start=performance.now(),actual=await read(),ms=performance.now()-start;
        assert.deepEqual(actual,expected);console.log(csv({engine:'PG17',size,actor,phase:'timing',variant,iteration,ms:ms.toFixed(3)}));
       } else {

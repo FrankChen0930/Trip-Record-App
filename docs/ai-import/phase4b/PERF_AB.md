@@ -86,7 +86,7 @@ node --experimental-strip-types scripts/import/ab-read-real.mjs --layer p timing
 node --experimental-strip-types scripts/import/ab-read-real.mjs --layer p verify
 ```
 
-`timing` 與 `plans` 都要求起始 B，正常或失敗退出時盡力以相同 guard 還原 reviewed A，最後比完整 baseline。失敗保留 CSV 部分列，停止；若程序被強制終止，先用下方 rollback／verify 判斷，不盲目重套。計時連線拒絕 track_functions 非 none 或已開 auto_explain；沒有停用或清除別人的系統統計。
+`timing` 與 `plans` 都要求起始 B，正常或失敗退出時盡力以相同 guard 還原 reviewed A，最後比完整 baseline。失敗保留 CSV 部分列，停止；若程序被強制終止，先用下方 rollback／verify 判斷，不盲目重套。計時連線拒絕 track_functions 非 none。auto_explain guard 在同一個 authenticated 交易讀取有效值與 `pg_settings.source`：statement_timeout 必須仍是 8 秒；log_min_duration 只接受未設定，或來源為 configuration file／default 的 -1 或嚴格大於 8 秒的門檻（例如 Supabase PG17 的 10000 ms）。拒絕 session／user／database 等其他來源，包含其 -1 覆寫；按 ms／s／min 換算，未知值拒絕。log_analyze／log_nested_statements 只接受未設定或 off，連伺服器層級開啟也拒絕，避免額外計時開銷。沒有停用或清除別人的設定或系統統計。
 
 5. 另外跑 scan／buffers 和完整 read 的 helper 計數。`plans` 是同 JWT／adapter 的候選 query EXPLAIN；不是整份 read plan。`trace` 是完整 read，auto_explain 的 nested statements、analyze、buffers 打開、node timing 關閉，透過精確 p 管理員 socket 的獨立連線執行，read 仍 SET ROLE authenticated、內部仍原 SECURITY DEFINER／RLS。設定只活在追蹤連線，不使用 ALTER SYSTEM，不改 helper，不 reset stats。
 
