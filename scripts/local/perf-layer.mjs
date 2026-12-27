@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { entry, cli, instance, run, configFor, assertSafeDirectory } from './common.mjs';
 import { start } from './local-start.mjs';
 import { app } from './local-app.mjs';
+import { buildProduction, startProduction, verifiedProduction } from './perf-production.mjs';
 import { perfArgs, perfTarget } from './perf-sql.mjs';
 export function teardownPlan(names, volumes) {
   const suffix = '_trip-record-local-p';
@@ -12,6 +13,9 @@ export function teardownPlan(names, volumes) {
 }
 export async function perfLayer(o) {
   if (o.layer !== 'p' || o.port !== 3200) throw new Error('LOCAL_PERF_LAYER_P_ONLY');
+  if (o.command === 'build-prod') return buildProduction();
+  if (o.command === 'app-prod') return startProduction();
+  if (o.command === 'verify-prod') { verifiedProduction(); console.log('PASS LOCAL_PERF_PRODUCTION_VERIFIED'); return; }
   if (o.command === 'up') { await start(o); perfTarget(); console.log('PASS LOCAL_PERF_READY seed=separate'); return; }
   if (o.command === 'app') { perfTarget(); await app(o); return; }
   if (o.command !== 'teardown') throw new Error('LOCAL_PERF_COMMAND');
@@ -34,4 +38,4 @@ export async function perfLayer(o) {
   rmSync(instance('p').directory,{recursive:true});
   console.log('PASS LOCAL_PERF_TEARDOWN_P_ONLY');
 }
-entry({url:import.meta.url,run:()=>perfLayer(perfArgs(undefined,['up','app','teardown']))});
+entry({url:import.meta.url,run:()=>perfLayer(perfArgs(undefined,['up','app','build-prod','app-prod','verify-prod','teardown']))});
