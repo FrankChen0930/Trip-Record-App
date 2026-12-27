@@ -1,0 +1,6 @@
+{
+  "extends": "../../tsconfig.check.json",
+  "compilerOptions": { "incremental": false },
+  "include": ["../../env.check.d.ts", "../../lib/ai-ops/**/*.ts", "./*.ts", "../../tests/local/ai-ops.ts"],
+  "exclude": ["../../node_modules"]
+}
