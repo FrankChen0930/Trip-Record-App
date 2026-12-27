@@ -1,0 +1,21 @@
+# App 內部確認流程
+
+此文件先於實作。依據：`lib/import/service.ts`、`lib/import/supabase.ts`、phase3 import adapter、phase4 review fixes。未讀環境檔，未啟動真庫。
+
+既有 preview 的 SHA-256 綁定 actor、request（含 trip、requestId、全部內容）、snapshot、分類及 atomic。`app_import_prepare` 用 caller JWT 檢查 actor、trip、完整最新 snapshot，保存在 `app_import.previews`，一小時有效；apply 再比對完整 body、版本、權限及已成功批次。requestId 唯一鍵是 Auth user＋trip＋requestId。完整 receipt 包含 digest、pending、createdIds、committed、原文、來源和 appliedHashes；重送不可修改它。
+
+**結論：不能只拿 preview hash 當授權。** prepare 是預覽，不表示使用者同意；selection、具體操作和確認時點沒有保存，undo 也沒有純讀 preview RPC。因此新增隔離測試用確認紀錄，僅建立新表／新函式／新物件 ACL，不變更既有 SQL、policy、角色或啟動清單。確認紀錄綁定 caller Auth user、member、trip、operation、內容、selection、完整既有 preview／undo 計畫、版本、requestId、期限及確認狀態。authorizationId 指向該紀錄；裸 ID 或 confirmed=true 均不授權。
+
+App 或合成測試驅動先呼叫 prepare，顯示旅程、選取及變更，再**另外呼叫 confirm**。confirm 由 App 的使用者事件或明示的合成測試驅動觸發，AI 只供資料。執行入口每次 requireMember 並建立新的 context；caller JWT 的 app_import guard 在預覽、確認、執行、回傳前重查權限。真正 MCP 在任何解析前拒絕 MCP_GRANT_REQUIRED；既有對外 executeRead 對四個預留操作仍回 WRITE_TOOLS_DISABLED。沒有新增 route、MCP server、服務金鑰或模型連線。
+
+候選沿 ImportService 和 caller JWT adapter，只有 selectedRefs 寫入。新確認執行函式鎖住紀錄，完整比對保存的 preview 和 selection，再呼叫既有 apply，同交易保存完整結果；成功後重送先重授權再讀原收據。replayed 在外層。未成功紀錄到期、版本或保護範圍改變必須重新預覽與確認。人工貼上仍預選零筆。
+
+undo 的確認紀錄保存精確 batchId／receiptId（既有 receipt 沒有獨立 id，因此 receiptId 使用 batchId）、完整原 receipt 及僅含識別／安全理由的移除計畫。預覽只讀既有 changes 與受保護關係，不回私人內容／身分；執行先重算、比對，再呼叫既有 undo，結果不符即交易回復。已成功 undo 重送不再次刪除。
+
+## 草案阻擋條件
+
+既有 `trip_itinerary.candidate_id` 是同旅程外鍵，並非單純複製名稱；`app_import_undo` 的 placed 理由保護草案引用。故 A 被 B 引用時，不能硬湊候選回 N。
+
+目前 import SQL `plan_draft` 由 DB 產生 id；同批 itinerary 只在省略 plan_id 時選取這份新草案。既有 resolve_ref 只解批次內候選，不能直接用既有候選 UUID；Day 計算固定 date-start_date+1，沒有 day_zero。安全完成「新草案、既有候選、明確 planId、Day 0、整批交易」需要改既有 apply 或增加超出最小確認物件的寫入編排。本輪禁止改既有 SQL，因此 create_plan_draft 保持拒絕。不得用兩次獨立寫入、缺 planId、自動啟用方案或複製候選掩飾此缺口；核心 A→B→undo A 示範不能宣稱完成。
+
+只在新 p 套 reviewed A → query B → 此測試確認物件。rollback 先刪此新物件，再 B → A，驗證指紋。這不是日常 C 起點回復或外部 grant。未授權確認紀錄、過期、切換帳號、撤權一律拒絕。未實跑的真 p 結果另列，不以 mock 代替。
