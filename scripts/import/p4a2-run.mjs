@@ -21,6 +21,7 @@ export function driverArgs(args) {
     values[key] = args[i + 1];
   }
   if (values['--mode'] && values['--mode'] !== 'dev-diagnostic') throw new Error('LOCAL_PERF_ARGUMENTS');
+  if (values['--round']?.startsWith('p4b-') && !values['--out']) throw new Error('LOCAL_PERF_ARGUMENTS');
   if (values['--mode'] === 'dev-diagnostic' && !values['--out']) values['--out'] = '/home/frank/trip-record-handoffs/ai-preview-release/run-20261227-2130/perf-dev';
   if (!values['--round'] || !values['--out']) throw new Error('LOCAL_PERF_ARGUMENTS');
   const mode = values['--mode'] ? diagnosticMode : 'production';

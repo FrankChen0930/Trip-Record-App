@@ -9,7 +9,28 @@ export function roundPlan(mode = 'production') {
   }));
   return mode === diagnosticMode ? plan.filter(r => r.size === 200) : plan;
 }
+// Explicit opt-in IDs; never added to the reviewed/production matrix.
+export const readDigests = Object.freeze({ A: 'e47f7a2468fab08224dcfaf302bad3af', B: '7abf1fb0324e2c5c0ea49f4d31851ad8' });
+export function p4bRounds() {
+  return [50, 200].flatMap(size => ['clean', 'after'].map(condition => ({
+    id: `p4b-${size}-${condition}`, size, attempts: 6, devices: ['desktop-chromium'],
+    variant: 'B', scenario: 'separate', priorImports: condition === 'after' ? 5 : 0,
+  }))).concat([{ id: 'p4b-flow', size: 50, attempts: 6, devices: ['desktop-chromium'], variant: 'B', scenario: 'flow', priorImports: 0 }]);
+}
+export function roundVariant(round) { return getRound(round.id, round.mode ?? 'production').variant ?? 'A'; }
+export function assertRoundDigest(round, digest) {
+  if (digest !== readDigests[roundVariant(round)]) throw new Error('LOCAL_PERF_SQL_VARIANT_REQUIRED');
+  return digest;
+}
+export function requiredStages(round) {
+  return round.scenario === 'flow' ? ['preview', 'confirm', 'resend'] : stages;
+}
+/** @returns {{id:string,size:number,attempts:number,devices:string[],variant?:string,scenario?:string,priorImports?:number}} */
 export function getRound(id, mode = 'production') {
+  if (mode === diagnosticMode) {
+    const trial = p4bRounds().find(r => r.id === id);
+    if (trial) return trial;
+  }
   if (mode === diagnosticMode && ['50-resend', '200-resend'].includes(id)) {
     return { id, size: id === '50-resend' ? 50 : 200, attempts: 6, devices: ['desktop-chromium'] };
   }
@@ -33,8 +54,10 @@ export const stages = ['preview', 'confirm_preview', 'confirm', 'resend'];
  * @returns {PerfAttempt}
  */
 export function newAttempt(round, device, run, engine = 'browser') {
-  return { mode: round.mode ?? 'production', round: round.id, size: round.size, device, engine, run, warm: run > 0, started_at: null, ended_at: null,
+  return { mode: round.mode ?? 'production', variant: roundVariant(round), scenario: round.scenario ?? 'separate', prior_imports: round.priorImports ?? 0, confirm_preview_applicable: round.scenario !== 'flow', round: round.id, size: round.size, device, engine, run, warm: run > 0, started_at: null, ended_at: null,
     ...Object.fromEntries(stages.flatMap(stage => [[`${stage}_outcome`, 'not_reached'], [`${stage}_ms`, null], [`${stage}_http_ms`, null], [`${stage}_http_outcome`, 'not_reached'], [`${stage}_error_code`, ''], [`${stage}_error_message`, ''], [`${stage}_started_at`, null], [`${stage}_ended_at`, null], [`${stage}_action_request_count`, 0], [`${stage}_http_observed_ms`, null]])),
+    preview_trip: null, confirm_trip: null, preview_volume: null, confirm_volume: null, after_confirm_volume: null,
+    read_prior_imports_completed: null, write_prior_imports_completed: null, prosrc_md5_before: null, prosrc_md5_after: null,
     resend_receipt_outcome: 'not_reached', resend_database_outcome: 'not_reached', resend_history_outcome: 'not_reached', receipt_transport: engine === 'browser' ? 'route-fetch-buffer' : 'not_applicable',
     cleanup_outcome: 'not_reached', cleanup_error_code: '', cleanup_error_message: '', setup_outcome: 'not_reached', setup_error_code: '', setup_error_message: '',
     browser_rpc_count: 0, browser_rpc_response_bytes: 0, browser_response_bytes: 0, action_count: 0,
@@ -49,7 +72,7 @@ export function summarizeAttempts(rows) {
   for (const {stage, key, metric} of metrics) for (const warm of [false, true]) {
     const group = rows.filter(r => r.warm === warm);
     const ms = group.filter(r => r[`${key}_outcome`] === 'success' && Number.isFinite(r[`${key}_ms`])).map(r => r[`${key}_ms`]).sort((a, b) => a - b);
-    out.push({ mode: rows[0]?.mode, round: rows[0]?.round, size: rows[0]?.size, device: rows[0]?.device, engine: rows[0]?.engine, stage, metric, warm,
+    out.push({ mode: rows[0]?.mode, variant: rows[0]?.variant, scenario: rows[0]?.scenario, round: rows[0]?.round, size: rows[0]?.size, device: rows[0]?.device, engine: rows[0]?.engine, stage, metric, warm, applicable: stage !== 'confirm_preview' || rows[0]?.confirm_preview_applicable !== false,
       attempts: group.length, success: group.filter(r => r[`${key}_outcome`] === 'success').length,
       timeout: group.filter(r => r[`${key}_outcome`] === 'timeout').length,
       other: group.filter(r => r[`${key}_outcome`] === 'failure').length,

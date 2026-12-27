@@ -11,6 +11,7 @@ import { candidateFixture, dataSnapshot, clearPreviews } from './real-fixture.mj
 import { csv, newAttempt, summarizeAttempts } from './p4a2-plan.mjs';
 import { driverArgs } from './p4a2-run.mjs';
 export async function benchRound(round, directory) {
+  if (round.id.startsWith('p4b-')) throw new Error('LOCAL_PERF_BROWSER_ROUND_REQUIRED');
   mkdirSync(directory, { recursive: true, mode: 0o700 });
   if (existsSync(join(directory, 'attempts.csv'))) throw new Error('LOCAL_PERF_EVIDENCE_EXISTS');
   const s = perfTarget(), rows = Array.from({ length: 6 }, (_, n) => ({ ...newAttempt(round, 'direct', n, 'real PostgreSQL 17 + PostgREST'),

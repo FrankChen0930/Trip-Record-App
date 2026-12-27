@@ -5,11 +5,13 @@ import { join } from 'node:path';
 import { candidateFixture as rawCandidateFixture, clearPreviews, dataSnapshot, reply } from '../../scripts/import/real-fixture.mjs';
 import type { LocalFixture } from './support';
 const candidateFixture = (s: Parameters<typeof rawCandidateFixture>[0], size: number) => rawCandidateFixture(s, size) as unknown as Promise<LocalFixture>;
+import { sql } from '../../scripts/local/common.mjs';
+import { conditionTrip, dataVolume } from '../../scripts/import/p4b-browser-fixture.mjs';
 import { perfTarget } from '../../scripts/local/perf-sql.mjs';
 import { evidenceText, snapshotDiff, assertionEvidence, verifyReplay, receiptEvidence, assertReceiptEqual } from '../../scripts/import/p4a2-evidence.mjs';
 import { boundedWriter } from '../../scripts/local/perf-sampler.mjs';
 import { failureFields } from '../../scripts/local/perf-results.mjs';
-import { csv, finishStage, getRound, newAttempt, summarizeAttempts, assertRoundTarget } from '../../scripts/import/p4a2-plan.mjs';
+import { csv, finishStage, getRound, newAttempt, summarizeAttempts, assertRoundTarget, assertRoundDigest, requiredStages } from '../../scripts/import/p4a2-plan.mjs';
 import { sessionCookies, actionReceipt, historyReceipt, flightResponseText, forwardFlight } from '../../scripts/import/browser-perf-auth.mjs';
 import { measureAction, matchesAction, type Timing } from './perf-measurement';
 
@@ -30,6 +32,7 @@ export function defineProductionTests() {
  const mode = process.env.PERF_MODE!;
  const round = getRound(process.env.PERF_ROUND, mode), device = process.env.LOCAL_PERF_DEVICE!;
  if (!round.devices.includes(device)) throw new Error('LOCAL_PERF_DEVICE');
+ const flow = round.scenario === 'flow', priorImports = round.priorImports ?? 0;
  const directory = process.env.PERF_OUTPUT!;
  if (!directory) throw new Error('LOCAL_PERF_OUTPUT');
  const rows = Array.from({ length: 6 }, (_, run) => newAttempt({ ...round, mode }, device, run));
@@ -42,7 +45,9 @@ export function defineProductionTests() {
   save();
   const diagnostics = boundedWriter(join(directory, `browser-${device}.evidence.jsonl`));
   test.setTimeout(720_000);
-  const s = perfTarget();
+  const s = perfTarget() as Record<string, string>;
+  const checkDigest = () => assertRoundDigest({ ...round, mode }, sql(s.DB_URL, "select md5(prosrc) from pg_proc where oid='app_import_read(uuid)'::regprocedure;", { readonly: true }).trim());
+  checkDigest();
   const violations: string[] = [];
   // Strict p boundary, including other loopback services. Do not log URLs/bodies.
   const captured = new Map<Request, Promise<{ bytes: Buffer } | { error: true }>>();
@@ -107,15 +112,19 @@ export function defineProductionTests() {
    })();
    pending.add(task); void task.finally(() => pending.delete(task));
   });
-  const read = await candidateFixture(s, round.size).catch(error => {
-   const f = failureFields(error); rows[0].setup_outcome = 'failure'; rows[0].setup_error_code = f.error_code; rows[0].setup_error_message = f.error_message; save(); throw error;
-  }), baseline = dataSnapshot(s, read.trip);
+  let read: LocalFixture | undefined;
   try {
+   if (!flow) {
+    read = await candidateFixture(s, round.size);
+    await conditionTrip(s, read, priorImports, (event: { batch: number; [key: string]: unknown }) => diagnostics({ mode, round: round.id, stage: 'read_precondition', ...event }));
+   }
+   const baseline = read ? dataSnapshot(s, read.trip) : undefined;
    for (const row of rows) {
     current = row; stageNow = 'setup'; row.started_at = new Date().toISOString();
     let write: Awaited<ReturnType<typeof candidateFixture>> | undefined;
     try {
-     await signIn(page, read.owner);
+     row.prosrc_md5_before = checkDigest();
+     if (read) await signIn(page, read.owner);
      row.setup_outcome = 'success';
      const measure = async (stage: string, trip: string, action: () => Promise<void>, validate: () => void | Promise<void>, prefix: unknown[] = [reply(), false]) => {
       const beforeStage = dataSnapshot(s, trip);
@@ -155,13 +164,36 @@ export function defineProductionTests() {
       await expect(page.locator('.import-item')).toHaveCount(11);
       await expect(page.getByLabel('選取 candidate-1', { exact: true })).toBeEnabled();
      };
-     await open(read.trip);
-     await measure('preview', read.trip, preview, () => expect(dataSnapshot(s, read.trip)).toEqual(baseline));
-     clearPreviews(s, read.trip, read.owner);
+     if (read) {
+      row.read_prior_imports_completed = priorImports;
+      row.preview_trip = read.trip;
+      expect(dataSnapshot(s, read.trip).candidates).toHaveLength(round.size + priorImports * 3);
+      row.preview_volume = JSON.stringify(dataVolume(s, read.trip));
+      await open(read.trip);
+      await measure('preview', read.trip, preview, async () => {
+       expect(dataSnapshot(s, read!.trip)).toEqual(baseline);
+       await expect(page.locator('.import-item input:checked')).toHaveCount(0);
+      });
+      clearPreviews(s, read.trip, read.owner);
+     }
      write = await candidateFixture(s, round.size);
-     const copy = write, before = dataSnapshot(s, copy.trip);
+     const copy = write;
+     row.confirm_trip = copy.trip;
+     row.confirm_volume = JSON.stringify(dataVolume(s, copy.trip));
+     row.write_prior_imports_completed = 0;
+     stageNow = 'write_precondition';
+     await conditionTrip(s, copy, priorImports, (event: { batch: number; [key: string]: unknown }) => {
+      row.write_prior_imports_completed = event.batch;
+      row.confirm_volume = JSON.stringify(event.after);
+      diagnostics({ mode, round: round.id, device, run: row.run, stage: 'write_precondition', ...event }); save();
+     });
+     const before = dataSnapshot(s, copy.trip);
+     expect(before.candidates).toHaveLength(round.size + priorImports * 3);
+     row.confirm_trip = copy.trip;
+     row.confirm_volume = JSON.stringify(dataVolume(s, copy.trip));
+     if (flow) { row.preview_trip = copy.trip; row.preview_volume = row.confirm_volume; }
      await signIn(page, copy.owner); await open(copy.trip);
-     const prepared = await measure('confirm_preview', copy.trip, preview, async () => {
+     const prepared = await measure(flow ? 'preview' : 'confirm_preview', copy.trip, preview, async () => {
       expect(dataSnapshot(s, copy.trip)).toEqual(before);
       await expect(page.locator('.import-item input:checked')).toHaveCount(0);
       for (let n = 1; n <= 3; n++) await page.getByLabel(`選取 candidate-${n}`, { exact: true }).check();
@@ -169,6 +201,11 @@ export function defineProductionTests() {
       await page.getByRole('button', { name: '確認所選項目', exact: true }).click();
      });
      if (!prepared) continue;
+     if (flow) {
+      expect(row.preview_action_request_count).toBe(1);
+      expect(row.confirm_preview_action_request_count).toBe(0);
+      expect(row.preview_trip).toBe(row.confirm_trip);
+     }
      let original: Request | undefined;
      const capture = (req: Request) => { if (matchesAction(req, copy.trip, [['candidate-1', 'candidate-2', 'candidate-3']])) original = req; };
      page.on('request', capture);
@@ -183,7 +220,8 @@ export function defineProductionTests() {
        const previous = new Set(before.candidates.map((c: { id: string }) => c.id));
        const added = after.candidates.filter((c: { id: string }) => !previous.has(c.id));
        row.write_diff = added.length;
-       expect(added).toHaveLength(3); expect(after.candidates).toHaveLength(round.size + 3);
+       expect(added).toHaveLength(3); expect(after.candidates).toHaveLength(round.size + priorImports * 3 + 3);
+       row.after_confirm_volume = JSON.stringify(dataVolume(s, copy.trip));
        expect(after.candidates.filter((c: { id: string }) => previous.has(c.id))).toEqual(before.candidates);
        for (const key of ['votes', 'memos', 'plans', 'itinerary']) expect(after[key]).toEqual(before[key]);
       }, [['candidate-1', 'candidate-2', 'candidate-3']]);
@@ -249,8 +287,9 @@ export function defineProductionTests() {
         if (!first) throw new Error('LOCAL_PERF_FIRST_RECEIPT_UNAVAILABLE');
         const reloaded = historyReceipt(await capturedText(response.request()), first.batchId);
         receiptRecord('reload_history', reloaded, first);
-        await page.getByRole('button', { name: '查看收據', exact: true }).click();
+        await page.locator('.import-history-card').filter({ hasText: first.batchId }).getByRole('button', { name: '查看收據', exact: true }).click();
         await expect(page.locator('.import-receipt')).toContainText('新增 3 筆');
+        await expect(page.locator('.import-receipt')).toContainText(first.batchId);
         assertReceiptEqual(reloaded, first);
         if (!replayReceipt) throw new Error('LOCAL_PERF_REPLAY_RECEIPT_UNAVAILABLE');
         assertReceiptEqual(reloaded, replayReceipt);
@@ -279,8 +318,8 @@ export function defineProductionTests() {
      } catch { diagnostics({ mode, round: round.id, device, run: row.run, kind: 'attempt_final_alerts', outcome: 'unavailable' }); }
      stageNow = 'cleanup';
      try {
-      if (write) await write.cleanup();
-      clearPreviews(s, read.trip, read.owner); row.cleanup_outcome = 'success';
+      try { if (write) await write.cleanup(); } finally { row.prosrc_md5_after = checkDigest(); }
+      if (read) clearPreviews(s, read.trip, read.owner); row.cleanup_outcome = 'success';
      } catch (error) {
       const f = failureFields(error); row.cleanup_outcome = 'failure'; row.cleanup_error_code = f.error_code; row.cleanup_error_message = f.error_message; throw error;
      } finally { await Promise.all(pending);
@@ -290,8 +329,18 @@ export function defineProductionTests() {
       row.ended_at = new Date().toISOString(); current = undefined; captured.clear(); save(); }
     }
    }
-  } finally { await read.cleanup(); save(); }
+  } catch (error) {
+   if (!rows.some(row => row.started_at)) {
+    const f = failureFields(error); rows[0].setup_outcome = 'failure'; rows[0].setup_error_code = f.error_code; rows[0].setup_error_message = f.error_message;
+   }
+   throw error;
+  } finally {
+   try { if (read) await read.cleanup(); }
+   finally { try { checkDigest(); } finally { save(); } }
+  }
   expect(violations).toEqual([]);
-  expect(rows.filter(row => row.setup_outcome !== 'success' || ['preview', 'confirm_preview', 'confirm', 'resend'].some(stage => row[`${stage}_outcome`] !== 'success'))).toEqual([]);
+  if (flow) expect(new Set(rows.map(row => row.confirm_trip)).size).toBe(rows.length);
+  else for (const row of rows) expect(row.preview_trip).not.toBe(row.confirm_trip);
+  expect(rows.filter(row => row.setup_outcome !== 'success' || requiredStages(round).some(stage => row[`${stage}_outcome`] !== 'success'))).toEqual([]);
  });
 }
