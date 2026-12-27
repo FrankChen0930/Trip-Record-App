@@ -28,7 +28,62 @@ export function matchesAction(req:Request,trip:string,prefix:unknown[]) {
 export function invalidSmallAssertions(rows:Timing[]) {
  return rows.filter(r=>[5,15].includes(r.size)&&r.error_code==='ASSERTION');
 }
-export async function measureAction(page:Page,meta:TimingMeta,step:string,action:()=>Promise<void>,rows:Timing[],save:()=>void,validate:()=>void|Promise<void>=()=>{},matchRequest:(req:Request)=>boolean=req=>!!req.headers()['next-action']) {
+export type VisibilityTarget = { kind: 'preview' | 'receipt'; count: number };
+type VisibilityClock = { elapsed: number | null; stop: () => void };
+
+// Record in the page at the actual click and the first ready animation frame.
+// Playwright assertions still validate the result, but their retry cadence does
+// not set the timestamp. A background/throttled tab can still delay a frame.
+export async function armVisibilityClock(page: Page, target: VisibilityTarget) {
+ await page.evaluate(target => {
+  const host = window as typeof window & { __tripPerfClock?: VisibilityClock };
+  host.__tripPerfClock?.stop();
+  let clicked: number | null = null, frame = 0;
+  const clock: VisibilityClock = { elapsed: null, stop: () => {
+   cancelAnimationFrame(frame);
+   document.removeEventListener('click', click, true);
+  } };
+  const visible = (node: Element | null) => !!node && node.getClientRects().length > 0 && getComputedStyle(node).visibility !== 'hidden';
+  const ready = () => {
+   if (target.kind === 'receipt') {
+    const receipt = document.querySelector('.import-receipt');
+    return visible(receipt) && Array.from(receipt?.querySelectorAll('h2') ?? []).some(h => h.textContent === '匯入收據') && !!receipt?.textContent?.includes(`新增 ${target.count} 筆`);
+   }
+   const preview = document.querySelector('.import-preview');
+   const inputs = preview?.querySelectorAll<HTMLInputElement>('.import-item input[type="checkbox"]:not(:disabled)');
+   return visible(preview) && Array.from(preview?.querySelectorAll('h2') ?? []).some(h => h.textContent === '匯入預覽') &&
+    preview?.querySelectorAll('.import-item').length === target.count && !!inputs?.length && Array.from(inputs).every(visible);
+  };
+  const tick = () => {
+   if (clicked !== null && ready()) {
+    clock.elapsed = performance.now() - clicked;
+    clock.stop();
+   } else frame = requestAnimationFrame(tick);
+  };
+  const click = (event: MouseEvent) => {
+   const button = event.target instanceof Element ? event.target.closest('button') : null;
+   const label = target.kind === 'receipt' ? '套用至 本機合成資料庫' : '預覽候選';
+   if (clicked === null && button?.textContent?.trim() === label) {
+    clicked = performance.now();
+    frame = requestAnimationFrame(tick);
+   }
+  };
+  document.addEventListener('click', click, true);
+  host.__tripPerfClock = clock;
+ }, target);
+}
+export async function readVisibilityClock(page: Page) {
+ return page.evaluate(() => (window as typeof window & { __tripPerfClock?: VisibilityClock }).__tripPerfClock?.elapsed ?? null);
+}
+export async function stopVisibilityClock(page: Page) {
+ await page.evaluate(() => {
+  const host = window as typeof window & { __tripPerfClock?: VisibilityClock };
+  host.__tripPerfClock?.stop();
+  delete host.__tripPerfClock;
+ });
+}
+
+export async function measureAction(page:Page,meta:TimingMeta,step:string,action:()=>Promise<void>,rows:Timing[],save:()=>void,validate:()=>void|Promise<void>=()=>{},matchRequest:(req:Request)=>boolean=req=>!!req.headers()['next-action'],visibility?:VisibilityTarget) {
  const actions:{response:Response;start:number}[]=[];
  const starts=new Map<object,number>();
  const onRequest=(req:import('@playwright/test').Request)=>{if(matchRequest(req))starts.set(req,performance.now());};
@@ -37,10 +92,13 @@ export async function measureAction(page:Page,meta:TimingMeta,step:string,action
  const start=performance.now();
  let validating=false;
  try {
+  if(visibility) await armVisibilityClock(page,visibility);
   await action();
   expect(starts.size,'Exactly one matching action request (history requests are excluded)').toBe(1);
   expect(actions.length,'Matching action must return a response before the UI is ready').toBe(1);
-  const elapsed=performance.now()-start;
+  if(visibility) await page.waitForFunction(() => (window as typeof window & { __tripPerfClock?: VisibilityClock }).__tripPerfClock?.elapsed != null,undefined,{polling:'raf'});
+  const elapsed=visibility ? await readVisibilityClock(page) : performance.now()-start;
+  expect(elapsed,'Visibility clock must observe the actual click and a ready frame').not.toBeNull();
   const pending:Timing[]=[];
   for(const a of actions) {
    const networkError=await a.response.finished();
@@ -65,5 +123,5 @@ export async function measureAction(page:Page,meta:TimingMeta,step:string,action
   // Assertion failures remain failed evidence; continue collecting the remaining samples.
   if(!actionFailed&&!assertion) throw error;
   return false;
- } finally {page.off('request',onRequest);page.off('response',onResponse);save();}
+ } finally {page.off('request',onRequest);page.off('response',onResponse);if(visibility)await stopVisibilityClock(page);save();}
 }

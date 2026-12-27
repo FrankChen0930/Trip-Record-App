@@ -134,3 +134,24 @@ test('small-size assertions invalidate every label while original large SQL time
  assert.equal(invalidSmallAssertions([timeout,{...timeout,size:200}]).length,0);
  assert.equal(strictPerfLabel('original'),false);assert.equal(strictPerfLabel('optimized'),true);
 });
+
+test('browser visibility timing uses the recorded page frame timestamp rather than assertion completion',async()=>{
+ const p=pageDouble(),rows:Timing[]=[];
+ let evaluations=0,waits=0;
+ Object.assign(p.page,{
+  evaluate:async()=>{evaluations++;return evaluations===2?17.25:undefined;},
+  waitForFunction:async(_fn:unknown,_arg:unknown,options:{polling:string})=>{assert.equal(options.polling,'raf');waits++;},
+ });
+ assert.equal(await measureAction(p.page,meta,'preview',async()=>p.respond(),rows,()=>{},undefined,undefined,{kind:'preview',count:11}),true);
+ assert.equal(rows[0].step,'preview_click_to_visible');assert.equal(rows[0].real_pg_ms,17.25);
+ assert.equal(rows[1].real_pg_ms,12);assert.equal(waits,1);assert.equal(evaluations,3);
+ assert.equal(p.listeners.size,0);
+});
+
+test('a missing page visibility timestamp is a failed assertion, never a fallback success',async()=>{
+ const p=pageDouble(),rows:Timing[]=[];let evaluations=0;
+ Object.assign(p.page,{evaluate:async()=>{evaluations++;return null;},waitForFunction:async()=>{}});
+ assert.equal(await measureAction(p.page,meta,'confirm',async()=>p.respond(),rows,()=>{},undefined,undefined,{kind:'receipt',count:3}),false);
+ assert.ok(rows.every(r=>r.real_pg_ms===null&&r.error_code==='ASSERTION'));
+ assert.equal(evaluations,3);assert.equal(p.listeners.size,0);
+});

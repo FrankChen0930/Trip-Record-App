@@ -22,7 +22,7 @@ function save() {
  });
  writeFileSync(`test-results/p4a1/browser-${label}-${device}.summary.json`,JSON.stringify({engine:'real PostgreSQL 17 via Next server actions',sizes,runs,invalid_small_assertions:invalidSmallAssertions(rows).length,summaries},null,2)+'\n');
 }
-const measured=(page:Page,meta:TimingMeta,step:string,action:()=>Promise<void>,validate?:()=>void|Promise<void>,prefix:unknown[]=[reply(),false])=>measureAction(page,meta,step,action,rows,save,validate,req=>matchesAction(req,new URL(page.url()).pathname.split('/')[2],prefix));
+const measured=(page:Page,meta:TimingMeta,step:string,action:()=>Promise<void>,validate?:()=>void|Promise<void>,prefix:unknown[]=[reply(),false])=>measureAction(page,meta,step,action,rows,save,validate,req=>matchesAction(req,new URL(page.url()).pathname.split('/')[2],prefix),{kind:step==='confirm'?'receipt':'preview',count:step==='confirm'?3:meta.sample==='built-in-10'?10:11});
 test.afterAll(()=>{
  expect(invalidSmallAssertions(rows),'5／15 筆的斷言失敗代表量測無效；請查 CSV error_message').toEqual([]);
  if(strictPerfLabel(label)) expect(rows.filter(r=>r.outcome!=='success'),'修正版每輪預覽與確認都須成功').toEqual([]);

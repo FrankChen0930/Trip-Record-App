@@ -60,3 +60,20 @@ flock /tmp/trip-e2e.lock env LOCAL_LAYER=p LOCAL_SUITE=p-perf LOCAL_APP_URL=http
 - `git diff --check`：exit 0。
 
 本次未跑 build、App 單元全套、mock browser 或真 PostgreSQL suite；只修改測試 harness 與文件，已執行要求的三項檢查。真 p 的快速診斷及完整桌機／手機量測，均由協調者依前述 **LOCAL_SUITE=p-perf** 命令執行。
+
+## 後續修正：click_to_visible 的取樣解析度
+
+協調者回報 click_to_visible 聚集約 920／1930／4950 ms。本次讀取 `p-perf.spec.ts` 與 `perf-measurement.ts` 確認：舊版先記 Node `performance.now()`，執行 click、`expect(...).toBeVisible()`／count／enabled 等重試斷言，全部完成才讀結束時間。因此舊值包括點擊前的 actionability 等待、斷言輪詢及跨程序往返，**不是畫面剛可操作的時間戳**。群聚與此機制相容，但不能由群聚反推真實後端耗時或校正舊 CSV。
+
+本機安裝 Playwright 1.66.1：`node_modules/playwright-core/lib/coreBundle.js` 的 locator expect 使用 `retryWithProgressAndBackoff`，間隔 20／50／100／100／500 ms，之後重用 500 ms（另有 timeout 調整及每次檢查耗時）。`expect.poll` 預設為 100／250／500／1000 ms，之後重用 1000 ms。舊 UI 量測主路徑使用 locator expect，DB 的 expect.poll 若在驗證階段執行則不納入成功耗時。這些都不是固定 1 ms 解析度；穩定階段的 locator 重試本身可增加約 0–500 ms，負載、排程及多個連續斷言可再增加延遲，不能承諾誤差上限。
+
+未來 `LOCAL_SUITE=p-perf` 的預覽、確認前預覽、確認和內建範例都在 action 前安裝頁面計時器：
+
+- document capture listener 收到對應按鈕的真實 click 時，用頁面 `performance.now()` 記起點。
+- 每個 requestAnimationFrame 檢查畫面就緒。預覽需標題可見、正確項目數及可勾選 checkbox 有顯示範圍；收據需可見、標題正確及顯示新增 3 筆。
+- 在第一個符合條件的 frame 儲存結束時間。後面的 Playwright assertions、waitForFunction（polling: raf）、RPC 回應完成與 DB 驗證仍執行，但不再改寫此時間。沒有取得頁面時間戳就失敗，不用舊輪詢值替代。
+- 每次量測結束移除 listener、取消尚未完成的 RAF。原 action request 比對、完整斷言、失敗列與 HTTP 串流結束時間均保留。
+
+新 UI 計時解析度是 **一個 animation frame**，60 Hz 前景頁面通常約 16.7 ms；繁忙或背景分頁會降低解析度。visibility 與 Playwright 類似，檢查 layout／visibility，不表示該卡一定在 viewport 內。這仍是瀏覽器體感量測，不能宣稱精確 CPU 渲染時間。`server_action_http` 仍使用 request.timing().responseEnd，未更動，協調者可沿用它報告 HTTP 精確數字。舊 CSV 仍保留舊定義，不回填、不重算。
+
+本輪**沒有重跑任何效能量測**。新增兩個離線測試驗證頁面時間戳原值寫入、HTTP 計時保留、沒有時間戳時不能偽造成功。真瀏覽器的 RAF 條件仍待未來授權量測驗證；不要求協調者為此重跑目前已完成矩陣。
