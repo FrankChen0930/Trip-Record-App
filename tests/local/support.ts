@@ -8,7 +8,7 @@ import { fixture, login, storageKey, literal } from '../../scripts/local/verify-
 
 export const layer = () => {
   const value=process.env.LOCAL_LAYER;
-  if(value!=='b'&&value!=='c') throw new Error('LOCAL_BROWSER_LAYER');
+  if(value!=='b'&&value!=='c'&&value!=='p') throw new Error('LOCAL_BROWSER_LAYER');
   return value;
 };
 export const localStatus = () => status(layer()) as Record<string,string>;

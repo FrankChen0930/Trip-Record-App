@@ -1,0 +1,97 @@
+{
+  "candidates": [
+    {
+      "name": "景福宮",
+      "category": "attraction",
+      "city": "首爾",
+      "reason": "想參觀；對話提到聽說穿韓服可免費入場，適用條件待查。",
+      "status": "unconfirmed"
+    },
+    {
+      "name": "北村韓屋村",
+      "category": "attraction",
+      "city": "首爾",
+      "reason": "對話提到位於景福宮附近，可順路參觀。",
+      "status": "unconfirmed"
+    },
+    {
+      "name": "弘大",
+      "category": "nightlife",
+      "city": "首爾",
+      "reason": "對話推薦晚間造訪，氣氛熱鬧。",
+      "status": "unconfirmed"
+    },
+    {
+      "name": "廣藏市場",
+      "category": "shopping",
+      "city": "首爾",
+      "reason": "想品嚐綠豆煎餅；對話估計每份約 5000 韓元，但價格不確定。",
+      "status": "unconfirmed"
+    },
+    {
+      "name": "聖水洞",
+      "category": "attraction",
+      "city": "首爾",
+      "reason": "對話提到有許多咖啡廳。",
+      "status": "unconfirmed"
+    },
+    {
+      "name": "Onion 聖水",
+      "category": "cafe",
+      "city": "首爾",
+      "reason": "旅伴的朋友推薦；價格未知。",
+      "status": "unconfirmed"
+    },
+    {
+      "name": "南山首爾塔",
+      "category": "attraction",
+      "city": "首爾",
+      "reason": "對話提出可考慮造訪；提到纜車需付費，但金額未知。",
+      "status": "unconfirmed"
+    },
+    {
+      "name": "明洞",
+      "category": "shopping",
+      "city": "首爾",
+      "reason": "可逛街購買保養品。",
+      "status": "unconfirmed"
+    },
+    {
+      "name": "漢江公園",
+      "category": "attraction",
+      "city": "首爾",
+      "reason": "對話推薦晚上野餐，並提到免費。",
+      "cost": {
+        "amount_minor": "0",
+        "currency": "KRW",
+        "unit": "person"
+      },
+      "status": "unconfirmed"
+    },
+    {
+      "name": "東大門設計廣場",
+      "category": "attraction",
+      "city": "首爾",
+      "reason": "對話提到夜間燈光漂亮，也有近期整修的不同說法，待查。",
+      "sources": [
+        {
+          "title": "首爾自由行筆記",
+          "url": "https://example.com/seoul-notes",
+          "claim": "晚上燈光很漂亮。"
+        },
+        {
+          "title": "對話提及的另一篇文章（未提供篇名）",
+          "claim": "最近在整修。"
+        }
+      ],
+      "status": "unconfirmed"
+    },
+    {
+      "name": "益善洞韓屋街",
+      "category": "attraction",
+      "city": "首爾",
+      "reason": "對話提到可探訪當地咖啡廳。",
+      "status": "unconfirmed"
+    }
+  ]
+}
