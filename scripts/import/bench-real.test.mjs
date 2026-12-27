@@ -16,6 +16,7 @@ test('fixed A08 first reply stays byte-identical and has at least three importab
 test('timeouts and failures never enter successful median/max, including all failures',()=>{
  const rows=[{outcome:'success',real_pg_ms:1},{outcome:'timeout',real_pg_ms:null},{outcome:'success',real_pg_ms:3},{outcome:'failure',real_pg_ms:null}];
  assert.deepEqual(summary(rows),{success:2,timeout:1,failed:1,median_ms:2,max_ms:3});
+ assert.deepEqual(summary([{outcome:'success',real_pg_ms:null}]),{success:1,timeout:0,failed:0,median_ms:null,max_ms:null});
  assert.deepEqual(summary(rows.filter(r=>r.outcome!=='success')),{success:0,timeout:1,failed:1,median_ms:null,max_ms:null});
 });
 test('RPC transport logs one explicit read with the GoTrue JWT and never service credentials',async()=>{
@@ -41,11 +42,28 @@ test('statement timeout keeps the failing RPC step and no duration',async()=>{
 });
 
 test('separate profiler records exactly one internal read; missing/concurrent stats fail without a duration',async()=>{
- for(const count of [0,1,2]) {
+ for(const name of ['app_import_read','app_import_prepare','app_import_apply']) for(const count of [0,1,2,-1]) {
   const rows=[];let calls=0;
   const client=profiledClient({}, {rpc:async()=>({data:null,error:null})},r=>rows.push(r),{readStats:()=>calls++===0?{calls:10,ms:50}:{calls:10+count,ms:53},pause:async()=>{}});
-  if(count===1) await client.rpc('app_import_prepare',{});else await assert.rejects(client.rpc('app_import_prepare',{}),/FUNCTION_STATS_MISSING_OR_CONCURRENT/);
+  if(count===1) await client.rpc(name,{});else await assert.rejects(client.rpc(name,{}),/FUNCTION_STATS_MISSING_OR_CONCURRENT/);
   assert.equal(rows[0].real_pg_ms,count===1?3:null);assert.equal(rows[0].outcome,count===1?'success':'failure');
+  assert.equal(rows[0].observed_read_count,count);
+ }
+});
+
+test('profiler waits up to 25s for pooled backend flush, including the last poll',async()=>{
+ for(const flushAt of [101,250,251]) {
+  let waited=0;
+  const rows=[];
+  const client=profiledClient({}, {rpc:async()=>({data:null,error:null})},r=>rows.push(r),{
+   readStats:()=>({calls:waited>=flushAt*100?11:10,ms:waited>=flushAt*100?53:50}),
+   pause:async ms=>{assert.equal(ms,100);waited+=ms;},
+  });
+  if(flushAt<=250)await client.rpc('app_import_read',{});
+  else await assert.rejects(client.rpc('app_import_read',{}),/FUNCTION_STATS_MISSING_OR_CONCURRENT/);
+  assert.equal(waited,Math.min(flushAt,250)*100);
+  assert.equal(rows[0].observed_read_count,flushAt<=250?1:0);
+  assert.equal(rows[0].real_pg_ms,flushAt<=250?3:null);
  }
 });
 
@@ -155,6 +173,7 @@ test('profile pass continues every run/size independently after read, prepare an
   assert.ok(rows.some(r=>r.size===50&&r.step==='app_import_apply'&&r.outcome==='timeout'));
   assert.equal(rows.filter(r=>r.size===200&&r.step==='app_import_apply'&&r.outcome==='success').length,6);
   assert.ok(rows.filter(r=>r.outcome==='timeout').every(r=>r.real_pg_ms===null));
+  assert.ok(rows.filter(r=>['profile_preview','profile_confirm'].includes(r.step)).every(r=>r.real_pg_ms===null));
   assert.ok(existsSync(join(directory,'profile-original.summary.json')));assert.equal(process.exitCode,1);
  } finally {process.exitCode=exit;rmSync(directory,{recursive:true,force:true});}
 });
@@ -211,7 +230,7 @@ test('bench and profile reject mutated previews, short receipts and wrong candid
     const group=rows.filter(r=>r.step===step),failed=defect==='preview'?step===previewStep:['receipt','candidates'].includes(defect)&&step===confirmStep;
     assert.equal(group.length,6);
     assert.deepEqual(group.map(r=>r.run),[0,1,2,3,4,5]);
-    assert.ok(group.every(r=>failed?r.outcome==='failure'&&r.error_code==='ASSERTION'&&r.real_pg_ms===null:r.outcome==='success'&&Number.isFinite(r.real_pg_ms)));
+    assert.ok(group.every(r=>failed?r.outcome==='failure'&&r.error_code==='ASSERTION'&&r.real_pg_ms===null:r.outcome==='success'&&(runner===profileBench?r.real_pg_ms===null:Number.isFinite(r.real_pg_ms))));
     if(failed)assert.deepEqual(summary(group),{success:0,timeout:0,failed:6,median_ms:null,max_ms:null});
    }
    assert.equal(cleaned.length,6);assert.equal(cleared.length,6);

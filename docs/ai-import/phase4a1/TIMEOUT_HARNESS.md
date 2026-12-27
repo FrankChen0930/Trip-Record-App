@@ -23,7 +23,7 @@ LOCAL_DEBUG=1 node --experimental-strip-types scripts/import/bench-real.mjs --la
 - 原版成功者：後三版都要求成功並 deepEqual 原版。原版 timeout 者：optimized 必須成功，首份 JSON 存在 `read-optimized-baseline.json`；reapplied 必須成功且 deepEqual 該 JSON。restored／verify 可再次 timeout（comparison=`restored_timeout`），或成功且 deepEqual fallback（`equal_optimized_baseline`）。成功的回復版若無 fallback，不能宣稱相等。
 - 比對結果在 comparison／comparison_error，與 RPC 的 outcome 分開，避免把成功 RPC 的耗時抹成失敗。comparison failure 設 exit 1，並保留後續角色結果。
 - `<label>.csv`／`.summary.json`：全部四尺寸，每尺寸 run=0 首輪、run=1..5 暖機。explicit read、service preview+prepare、另一份等價寫入 fixture 的 preview+apply 各自嘗試；前一個 read 逾時不會阻止下一個 preview 嘗試。RPC 各步驟分列；上游失敗時不捏造未呼叫的 apply 資料。
-- `profile-<label>.csv`／`.summary.json`：獨立 pass；失敗 RPC 與內部 read 都明記 timeout／failure，沒有 duration。只在 RPC 成功且函式統計 calls delta 恰好 1 才記內部 read 耗時。
+- `profile-<label>.csv`／`.summary.json`：獨立 pass；失敗 RPC 與內部 read 都明記 timeout／failure，沒有 duration。只在 RPC 成功且函式統計 calls delta 符合已核對 SQL 路徑次數（目前均 1）才記內部 read 耗時。輪詢與次數規則更新見 RUNBOOK.md「每次內部 read 的獨立 profiling」。
 - 每個 summary 及終端表按 size／step／warm 分組，列 success、timeout、failed、median_ms、max_ms；不混算不同步驟的中位數。timeout 不納入成功耗時。size 下的 steps 也保留同樣分組。
 
 `sequence` 允許 original／restored 的 timeout 後繼續；一般 failure、比對失敗、optimized／reapplied 的任何 timeout 都停止推進。整個 sequence 如曾有 timeout，最終仍 exit 1，不能把它寫成全成功。
@@ -71,3 +71,24 @@ service preview／confirm、profile_preview／profile_confirm 及 browser 量測
 - `npx eslint scripts/import/bench-real.mjs scripts/import/bench-real.test.mjs scripts/import/browser-perf.test.ts scripts/local/perf-results.mjs tests/local/p-perf.spec.ts tests/local/perf-measurement.ts`：exit 0，0 errors／0 warnings。
 - `node --experimental-strip-types --test --test-isolation=none --test-name-pattern='bench and profile reject|browser data assertions|browser UI assertion' scripts/import/bench-real.test.mjs scripts/import/browser-perf.test.ts`：暫換修正前兩個實作為 0 passed／3 failed；還原修正後為 3 passed／0 failed，沒有改測試斷言。
 - `git diff --check`：exit 0。
+
+## pooled backend 統計延遲修正
+
+本次沿用工作樹既有 `779026c`，未更動 SQL。25 秒輪詢、prepare／首次 apply 的一次快照讀取及重送零次例外、等待時間與預估執行時間，見 RUNBOOK.md profiling 段落。失敗統計列保留實際 observed delta；profile 整體驗收列不再包含輪詢耗時，空耗時不進 median／max。
+
+離線驗證：
+
+- `npm run test:scripts`：沙箱內 183 passed／18 failed／0 skipped，子程序／loopback 受 EPERM 阻擋；允許所需子程序與 loopback 後原命令重跑 exit 0，201 passed／0 failed／0 skipped。
+- `npm run typecheck`：exit 0，0 型別錯誤。
+- `npx eslint scripts/import/bench-real.mjs scripts/import/bench-real.test.mjs`：exit 0，0 errors／0 warnings。
+- `node --experimental-strip-types --test --test-isolation=none --test-name-pattern='profiler waits up to 25s' scripts/import/bench-real.test.mjs`：暫換舊實作時 0 passed／1 failed；還原修正後 1 passed／0 failed，原斷言不變。
+- `git diff --check`：exit 0。
+
+未執行 Docker、真庫、瀏覽器或 3000。協調者在已啟用 track_functions=pl 的隔離 p 層，依版本順序重跑（兩版分別使用正確 SQL 狀態，不以不同版本合併統計）：
+
+```bash
+node --experimental-strip-types scripts/import/bench-real.mjs --layer p profile-original
+node --experimental-strip-types scripts/import/bench-real.mjs --layer p profile-optimized
+```
+
+本修正不需新增 LOCAL_SUITE。原版逾時仍應保留為逾時；修正是否能取得實際內部 read 統計，仍待上述真庫命令驗證。

@@ -73,7 +73,11 @@ node --experimental-strip-types scripts/import/bench-real.mjs --layer p profile-
 
 profile-on 不授予 postgres login 或 authenticated 新權限；它透過已核對的精確 p 容器、Unix socket，使用既有 supabase_admin，先驗 current_user／rolsuper 再 ALTER SYSTEM。若此 socket 管理員不可用，保留錯誤並將內部 read 分拆標記未驗證，不授權 authenticated、更不碰 B/C。`LOCAL_DEBUG=1` 只為 SQL 管理工具印 ERROR/CONTEXT，可協助協調者查拒絕原因；不要輸出 CLI status 金鑰。成功後必須全程保持同一 profiling 設定，包含原版／修正／回復／重套。
 
-完整成功時預期 `LOCAL_PERF_PROFILE reads=144`；含失敗時依 CSV 計數，不當成 144 次成功。每個成功的 read／prepare／apply RPC 前後讀 pg_stat_user_functions，等待該次 stats flush；只有 calls delta **恰好 1** 才把 total_time delta 當成該次 `read_inside_<rpc>` 的 PostgreSQL 函式時間。0（未啟用／未 flush）或 >1（有併行請求）立即失敗、duration 空值。profile 時關閉測試瀏覽器，不手動操作 p App；不量 service total。先執行獨立原版常規 bench，再 profiling，避免首次／暖機定義混淆。後面每個版本照相同次序。
+完整成功時預期 `LOCAL_PERF_PROFILE reads=144`；含失敗時依 CSV 計數，不當成 144 次成功。開始先等 25 秒，讓前一輪 pending stats flush。每個成功的 read／prepare／apply RPC 前後讀 pg_stat_user_functions；每 100ms 輪詢，最多等 25 秒（另加查詢本身耗時）。PostgreSQL 15+ 的 pooled backend 閒置統計可能約 10 秒才 flush，原本 4 秒不足。只有 calls delta 等於該 RPC 的已知讀取次數才記 total_time delta；0 到期、超過預期或負值都失敗，duration 空值，`observed_read_count` 保留實際 delta（包含 0／>1），不假裝成功。
+
+已核對 SQL：Phase 3 `20261226000500_import_adapter.sql` 的 prepare 在驗證 snapshot 時呼叫一次 app_import_read；Phase 4 `20261226000800_review_fixes.sql` 的 apply 在版本檢查時呼叫一次，不隨 operations 筆數增加。apply 若已套用同 hash，會在 read 之前回傳（0 次），此 profile 每輪使用新 request／獨立寫入 fixture，不走該重送分支。三個已知 profile 路徑（直接 read、prepare、首次 apply）預期均為 1；因此目前 >1 一律失敗，未發現可接受的固定多次內部 read 路徑。
+
+輪詢不計入 RPC timer 或函式 total_time delta；`profile_preview`／`profile_confirm` 只記驗收 outcome、耗時留空，summary 不把空耗時算成 0。profile 時關閉測試瀏覽器，不手動操作 p App。先執行獨立常規 bench，再 profiling，避免首輪／暖機定義混淆。每版本 144 次成功取樣若各約等 10 秒，僅等待就約 24 分鐘；若都用滿 25 秒約 60 分鐘，另加開頭 25 秒、SQL 查詢、RPC、fixture 建立與清理時間；實際 flush 時間需真庫確認。後面每個版本照相同次序。
 
 ## 套用、回復、再套用
 

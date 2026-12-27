@@ -13,8 +13,9 @@ import { ImportService } from '../../lib/import/service.ts';
 import { SupabaseImportAuthorizer, SupabaseImportRepository, importRpc } from '../../lib/import/supabase.ts';
 
 export function summary(rows) {
- const ok=rows.filter(r=>r.outcome==='success').map(r=>r.real_pg_ms).sort((a,b)=>a-b);
- return {success:ok.length,timeout:rows.filter(r=>r.outcome==='timeout').length,failed:rows.filter(r=>r.outcome==='failure').length,
+ const successful=rows.filter(r=>r.outcome==='success');
+ const ok=successful.map(r=>r.real_pg_ms).filter(Number.isFinite).sort((a,b)=>a-b);
+ return {success:successful.length,timeout:rows.filter(r=>r.outcome==='timeout').length,failed:rows.filter(r=>r.outcome==='failure').length,
   median_ms:ok.length?(ok[Math.floor((ok.length-1)/2)]+ok[Math.ceil((ok.length-1)/2)])/2:null,max_ms:ok.length?ok.at(-1):null};
 }
 export function timedClient(s,actor,record=()=>{}) {
@@ -36,23 +37,32 @@ export function timedClient(s,actor,record=()=>{}) {
   }
  }};
 }
+// Successful fresh-fixture paths: direct read=1; prepare snapshot check=1 (phase3
+// 20261226000500:151); first apply snapshot check=1 (phase4 20261226000800:31).
+// Apply's already-applied hash returns before that check (0 reads): not profiled here.
+const profileReadCounts={app_import_read:1,app_import_prepare:1,app_import_apply:1};
 export function profiledClient(s,client,record,{readStats,pause=ms=>new Promise(resolve=>setTimeout(resolve,ms))}={}) {
  const stats=readStats??(()=>JSON.parse(sql(s.DB_URL,"select json_build_object('calls',coalesce((select calls from pg_stat_user_functions where funcid='app_import_read(uuid)'::regprocedure),0),'ms',coalesce((select total_time from pg_stat_user_functions where funcid='app_import_read(uuid)'::regprocedure),0));",{readonly:true})));
  return {rpc:async(name,args)=>{
-  if(!['app_import_read','app_import_prepare','app_import_apply'].includes(name)) return client.rpc(name,args);
+  if(!Object.hasOwn(profileReadCounts,name)) return client.rpc(name,args);
+  const expected=profileReadCounts[name];
   const before=stats();let result;
   try {result=await client.rpc(name,args);}
   catch(error) {record({step:'read_inside_'+name,...failureFields(error),observed_read_count:null});throw error;}
   if(result.error) return result;
+  // Pooled PostgREST backends can stay idle until PGSTAT_IDLE_INTERVAL (10s).
+  // Poll for 25s, outside RPC timers; a partial delta must reach the SQL path's count.
   let after;
-  for(let n=0;n<40;n++) {
-   after=stats();if(after.calls>before.calls)break;
+  for(let n=0;n<=250;n++) {
+   after=stats();
+   const count=after.calls-before.calls;
+   if(count>=expected||count<0||n===250)break;
    await pause(100);
   }
-  const count=after.calls-before.calls;
-  record({step:'read_inside_'+name,outcome:count===1?'success':'failure',real_pg_ms:count===1?after.ms-before.ms:null,pglite_ms:null,
-   error_code:count===1?'':'FUNCTION_STATS_MISSING_OR_CONCURRENT',explicit_read_count:0,observed_read_count:count===1?1:null,internal_read_upper_bound:name==='app_import_read'?0:1});
-  assert.equal(count,1,'LOCAL_PERF_FUNCTION_STATS_MISSING_OR_CONCURRENT');
+  const count=after.calls-before.calls,valid=count===expected;
+  record({step:'read_inside_'+name,outcome:valid?'success':'failure',real_pg_ms:valid?after.ms-before.ms:null,pglite_ms:null,
+   error_code:valid?'':'FUNCTION_STATS_MISSING_OR_CONCURRENT',explicit_read_count:0,observed_read_count:count,internal_read_upper_bound:name==='app_import_read'?0:expected});
+  assert.equal(count,expected,'LOCAL_PERF_FUNCTION_STATS_MISSING_OR_CONCURRENT');
   return result;
  }};
 }
@@ -187,7 +197,7 @@ export async function profileBench(label,deps={}) {
   clearPreviews:clear=clearPreviews,previewFor:preview=previewFor,saveRows:save=saveRows,pause=ms=>new Promise(resolve=>setTimeout(resolve,ms)),sql:query=sql}=deps;
  const s=target(),rows=[];
  // Let stats from the preceding unprofiled pass flush before taking the baseline.
- await pause(1500);
+ await pause(25000);
  if(query(s.DB_URL,"show track_functions;",{readonly:true}).trim()!=='pl') throw new Error('LOCAL_PERF_TRACK_FUNCTIONS_REQUIRED');
  for(const f of seedFor(s).fixtures) {
   assert.deepEqual(snapshot(s,f.trip),f.baseline,'LOCAL_PERF_READ_SEED_CHANGED');
@@ -197,18 +207,15 @@ export async function profileBench(label,deps={}) {
    const copy=await fixture(s,f.size);
    try {
     await attempt(record,'profile_preview',async()=>{
-     const start=performance.now();
      await preview(s,actor,f.trip,record,true);
-     const elapsed=+(performance.now()-start).toFixed(3);
      assert.deepEqual(snapshot(s,f.trip),f.baseline,'LOCAL_PERF_PREVIEW_MUTATED_DATA');
-     record({step:'profile_preview',outcome:'success',real_pg_ms:elapsed});
+     record({step:'profile_preview',outcome:'success',real_pg_ms:null});
     });
     await attempt(record,'profile_confirm',async()=>{
-    const p=await preview(s,copy.owner,copy.trip,record,true),start=performance.now();
+    const p=await preview(s,copy.owner,copy.trip,record,true);
     const receipt=await p.service.apply(p.who,p.preview,p.preview.confirmableRefs.slice(0,3),p.preview.hash);
-    const elapsed=+(performance.now()-start).toFixed(3);
     assert.equal(receipt.createdIds.length,3);assert.equal(snapshot(s,copy.trip).candidates.length,f.size+3);
-    record({step:'profile_confirm',outcome:'success',real_pg_ms:elapsed});
+    record({step:'profile_confirm',outcome:'success',real_pg_ms:null});
     });
    } finally {save(label,rows);clear(s,f.trip,actor);await copy.cleanup();}
   }
