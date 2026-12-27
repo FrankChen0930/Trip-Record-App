@@ -1,3 +1,4 @@
+import { proveRealReviewed } from './oracle-read.mjs';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -11,7 +12,8 @@ import { adaptCandidateReply } from '../../lib/import/ai-candidates.ts';
 import { importRpc } from '../../lib/import/supabase.ts';
 export async function correctness(o) {
  if(o.layer!=='p') throw new Error('LOCAL_PERF_LAYER_P_ONLY');
- const s=perfTarget(),f=await candidateFixture(s,5),other=await candidateFixture(s,5),results=[];
+ const s=perfTarget();proveRealReviewed(s);
+ const f=await candidateFixture(s,5),other=await candidateFixture(s,5),results=[];
  const check=async(name,fn)=>{
   try {await fn();results.push({name,result:'pass'});console.log(`PASS LOCAL_PERF_${name}`);}
   catch(error) {results.push({name,result:'failure',code:error.code??error.name});throw error;}
@@ -54,8 +56,11 @@ export async function correctness(o) {
    const refs=p.preview.confirmableRefs.slice(0,3);
    const receipts=await Promise.all([p.service.apply(p.who,p.preview,refs,p.preview.hash),p.service.apply(p.who,p.preview,refs,p.preview.hash)]);
    assert.deepEqual(receipts[0],receipts[1]);assert.equal(receipts[0].createdIds.length,3);
+   const afterConfirm=dataSnapshot(s,f.trip);
    assert.deepEqual(await p.service.apply(p.who,p.preview,refs,p.preview.hash),receipts[0]);
+   assert.deepEqual(dataSnapshot(s,f.trip),afterConfirm);
    const fresh=serviceFor(s,f.owner,f.trip);assert.ok((await fresh.service.history(fresh.who,p.req)).some(r=>r.batchId===receipts[0].batchId));
+   assert.equal(refs.length,3);assert.equal(afterConfirm.candidates.length-before.candidates.length,3);
    assert.equal(dataSnapshot(s,f.trip).candidates.length,8);
    assert.deepEqual(dataSnapshot(s,f.trip).votes,before.votes);assert.deepEqual(dataSnapshot(s,f.trip).itinerary,before.itinerary);
    await assert.rejects(member.service.apply(member.who,p.preview,refs,p.preview.hash),/Invalid preview/);
