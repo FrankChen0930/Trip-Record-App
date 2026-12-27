@@ -1,5 +1,7 @@
 # Claude 遠端 MCP 待辦
 
+本次操作限工作樹 `/home/frank/projects/travel-record-project/my-trip-app-wt-4ab`、分支 `wt/p4bc-int`。來源分支證據與整合後證據分列於 [整合驗證紀錄](../phase4c/INTEGRATED_EVIDENCE.md)；真 p 指令統一見 [協調者命令](../phase4c/COORDINATOR_COMMANDS.md)。
+
 預期格式為本人控制的 `https://TRIP_RECORD_TEST_HOST_PLACEHOLDER/mcp`。這是地址格式，沒有已部署服務；不要直接設定佔位值，也不要把 ChatGPT Site 的 /mcp 當 Claude 的 App 入口。雲端工具設定不能填 localhost／127.0.0.1；本機 gateway 僅供本機 SDK client 測試，不開 tunnel。
 
 本輪官方 SDK 1.32.2 的 Client + StreamableHTTPClientTransport 已在本機跑 initialize、tools/list、tools/call。只有五個唯讀工具：list_trips、get_itinerary、list_candidates、get_vote_summary、list_drafts。工具參數及錯誤見 API_CONTRACT.md。這是測試授權，並非 Claude、真 App 登入、真 OAuth 或遠端 grant 已完成。真 App MCP 仍回 MCP_GRANT_REQUIRED。

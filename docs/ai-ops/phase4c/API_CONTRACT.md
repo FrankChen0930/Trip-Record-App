@@ -1,5 +1,7 @@
 # Phase 4C 本機測試契約
 
+本次操作限工作樹 `/home/frank/projects/travel-record-project/my-trip-app-wt-4ab`、分支 `wt/p4bc-int`。來源分支證據與整合後證據分列於 [整合驗證紀錄](../phase4c/INTEGRATED_EVIDENCE.md)；真 p 指令統一見 [協調者命令](../phase4c/COORDINATOR_COMMANDS.md)。
+
 這是測試授權。服務只聽 127.0.0.1，預設自動選埠；手動模式用 3210。不部署到 App，不接受外部目的地或工具指定身分。真 App MCP 仍回 MCP_GRANT_REQUIRED。這份契約沒有授權上線或解除外部寫入限制。
 
 | 路徑 | 方法 | 認證／行為 |
@@ -65,3 +67,5 @@ list_drafts 需要 drafts 欄位權限、同旅程及 caller 可見資料，排�
 ```
 
 撤銷連線後兩個 transport 都不能再讀；撤銷旅程資格但仍在同群組可保留摘要，明細回 FORBIDDEN。隱藏／不存在回同一 NOT_FOUND。失效成員回 MEMBER_REQUIRED，無法確認資料回 DATA_UNAVAILABLE／AUTHORIZATION_UNAVAILABLE。完整既有 code/status 表見 ../phase4b/CONTRACT.md；真 App MCP 固定拒絕行為不受本測試層影響。
+
+fixture 準備與工具讀取分開：`scripts/ai-gateway/source-p.mjs` 的 `resumeActor` 使用管理金鑰核對合成帳號、重設隨機密碼並準備真 Auth session；其後讀取使用 caller JWT／requireMember／caller RLS。fixture 控制也有管理 SQL，不表示整條啟動流程不用管理權限。沒有改變此行為。

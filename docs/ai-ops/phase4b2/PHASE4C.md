@@ -1,6 +1,8 @@
 # Phase 4C 共用介面與接入條件
 
-可共用四個唯讀操作、窄欄位輸出、時區／Day 0／固定交通／票數分頁、InternalOperations 的候選 prepare/confirm/execute、本人批次查詢、undo preview/confirm/execute 及原 ImportService 完整 receipt。內部版本用 snapshot 字串；成功重送的 replayed 在外層。測試專用 SQL 必須另行產品化審查，不能直接加入 C 清單。
+本次操作限工作樹 `/home/frank/projects/travel-record-project/my-trip-app-wt-4ab`、分支 `wt/p4bc-int`。來源分支證據與整合後證據分列於 [整合驗證紀錄](../phase4c/INTEGRATED_EVIDENCE.md)；真 p 指令統一見 [協調者命令](../phase4c/COORDINATOR_COMMANDS.md)。
+
+可共用五個唯讀操作（含 list_drafts）、窄欄位輸出、時區／Day 0／固定交通／票數分頁、InternalOperations 的候選 prepare/confirm/execute、本人批次查詢、undo preview/confirm/execute 及原 ImportService 完整 receipt。內部版本用 snapshot 字串；成功重送的 replayed 在外層。測試專用 SQL 必須另行產品化審查，不能直接加入 C 清單。
 
 仍缺外部登入到 App actor 的可靠綁定、每個客戶端獨立 grant、trip／operation／selection／期限的交集、grant 撤銷與 token 生命週期驗證、可信任 App 確認 UI 接線，以及新草案的安全原子匯入路徑。未來指定候選預授權是另一個 extension point，不可把一次人工預覽變成永久 grant。
 

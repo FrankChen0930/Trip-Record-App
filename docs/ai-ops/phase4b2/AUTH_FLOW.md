@@ -1,5 +1,7 @@
 # App 內部確認流程
 
+本次操作限工作樹 `/home/frank/projects/travel-record-project/my-trip-app-wt-4ab`、分支 `wt/p4bc-int`。來源分支證據與整合後證據分列於 [整合驗證紀錄](../phase4c/INTEGRATED_EVIDENCE.md)；真 p 指令統一見 [協調者命令](../phase4c/COORDINATOR_COMMANDS.md)。
+
 此文件先於實作。依據：`lib/import/service.ts`、`lib/import/supabase.ts`、phase3 import adapter、phase4 review fixes。未讀環境檔，未啟動真庫。
 
 既有 preview 的 SHA-256 綁定 actor、request（含 trip、requestId、全部內容）、snapshot、分類及 atomic。`app_import_prepare` 用 caller JWT 檢查 actor、trip、完整最新 snapshot，保存在 `app_import.previews`，一小時有效；apply 再比對完整 body、版本、權限及已成功批次。requestId 唯一鍵是 Auth user＋trip＋requestId。完整 receipt 包含 digest、pending、createdIds、committed、原文、來源和 appliedHashes；重送不可修改它。
@@ -16,7 +18,7 @@ undo 的確認紀錄保存精確 batchId／receiptId（既有 receipt 沒有獨�
 
 既有 `trip_itinerary.candidate_id` 是同旅程外鍵，並非單純複製名稱；`app_import_undo` 的 placed 理由保護草案引用。故 A 被 B 引用時，不能硬湊候選回 N。
 
-目前 import SQL `plan_draft` 由 DB 產生 id；同批 itinerary 只在省略 plan_id 時選取這份新草案。既有 resolve_ref 只解批次內候選，不能直接用既有候選 UUID；Day 計算固定 date-start_date+1，沒有 day_zero。安全完成「新草案、既有候選、明確 planId、Day 0、整批交易」需要改既有 apply 或增加超出最小確認物件的寫入編排。本輪禁止改既有 SQL，因此 create_plan_draft 保持拒絕。不得用兩次獨立寫入、缺 planId、自動啟用方案或複製候選掩飾此缺口；核心 A→B→undo A 示範不能宣稱完成。
+目前 import SQL `plan_draft` 由 DB 產生 id；同批 itinerary 只在省略 plan_id 時選取這份新草案。既有 resolve_ref 可用 preview 的 DUPLICATE.targetId 解析既有候選，但不能直接把任意既有 UUID 當 batch-local ref；Day 計算固定 date-start_date+1，沒有 day_zero。安全完成「新草案、既有候選、明確 planId、Day 0、整批交易」需要改既有 apply 或增加超出最小確認物件的寫入編排。本輪禁止改既有 SQL，因此 create_plan_draft 保持拒絕。不得用兩次獨立寫入、缺 planId、自動啟用方案或複製候選掩飾此缺口；核心 A→B→undo A 示範不能宣稱完成。
 
 只在新 p 套 reviewed A → query B → 此測試確認物件。rollback 先刪此新物件，再 B → A，驗證指紋。這不是日常 C 起點回復或外部 grant。未授權確認紀錄、過期、切換帳號、撤權一律拒絕。未實跑的真 p 結果另列，不以 mock 代替。
 
@@ -27,3 +29,9 @@ undo 的確認紀錄保存精確 batchId／receiptId（既有 receipt 沒有獨�
 本輪新物件只有 private confirmations 表（含自有 identity sequence）、純讀 undo preview、confirmation prepare/read/confirm、確認後 execute wrapper。wrapper 沿用既有 apply/undo；舊函式／ACL／policy 指紋在同交易中核對不變。新函式的完整 prosrc MD5 和檔案 SHA-256 由 perf-only manifest 固定。這是測試物件的審查，不是日常 C 或外部 grant 的核准。
 
 undo 執行時還會重新讀取保存批次的完整 receipt，比對確認時的完整物件；即使只有 receipt metadata／pending 改變而未影響 business snapshot，也回 RECONFIRM_REQUIRED。對此已加 receipt-only 變動、無刪除、重新核發 ID 後才可撤的回歸；獨立 reviewer 另檢視此補強，未發現重要問題。
+
+## 本次完整集合修正
+
+confirm 從保存的 preview.items、confirmableRefs 與 selection 推導有效 candidate/add 操作，存入 effective_operations；DUPLICATE 不列入。execute 比對 preview、完整操作物件與集合筆數，忽略順序但保留重複次數，因此漏項、重複項、額外項目均回 CONFIRMATION_SCOPE_CHANGED，不保存結果或消耗確認。零選取與合法去重仍可執行，原 re-auth/version/undo 及重送保護保留。
+
+apply/status 會列出 owner、rolsuper、rolbypassrls。非 postgres owner 若有 BYPASSRLS 即拒絕；postgres 高權限仍如實記錄。這是實測權限證據，不是已證明最小權限，日常接入前仍需審查低權限設計。

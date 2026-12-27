@@ -1,5 +1,7 @@
 # 八個操作的本機契約
 
+本次操作限工作樹 `/home/frank/projects/travel-record-project/my-trip-app-wt-4ab`、分支 `wt/p4bc-int`。來源分支證據與整合後證據分列於 [整合驗證紀錄](../phase4c/INTEGRATED_EVIDENCE.md)；真 p 指令統一見 [協調者命令](../phase4c/COORDINATOR_COMMANDS.md)。
+
 這是受控 App 內部入口，不能從聊天直接操作 App。真正 MCP 一律 MCP_GRANT_REQUIRED，對外讀取入口對預留四操作仍回 WRITE_TOOLS_DISABLED。沒有 route、server 註冊、模型連線或服務金鑰。
 
 | 操作 | 入口與輸入 | 安全輸出／狀態 |
@@ -13,7 +15,7 @@
 | create_plan_draft | 預留 scope、name、active:false、placements（candidateRef/planRef/day/start/end） | DRAFT_IMPORT_UNSUPPORTED；尚未實作。任何輸入不寫入，包含 Day 0、錯誤參照、額滿或沒有 active plan；這些是拒絕測試，不能當作草案建立／上限驗收通過 |
 | undo_action | prepare 精確 batchId/receiptId → App 顯示可撤與保護原因 → confirm → execute | replayed、undo 白名單；執行重算並使用原 app_import_undo，部分撤回及已撤重送不再改動 |
 
-既有四個讀取操作的完整欄位／分頁／權限，沿用 [Phase 4B 契約](../phase4b/CONTRACT.md)。availableOperations 仍只列四讀，不能當成本輪寫入 grant。`contracts.ts` 的 FutureInput 是舊的停用型別，不是新內部入口的執行契約；以下以 `internal.ts` 的 Preparation/Execution 為準。
+既有四個讀取操作的完整欄位／分頁／權限，沿用 [Phase 4B 契約](../phase4b/CONTRACT.md)。availableOperations 只列五項唯讀（含 list_drafts），不能當成本輪寫入 grant。`contracts.ts` 的 FutureInput 是舊的停用型別，不是新內部入口的執行契約；以下以 `internal.ts` 的 Preparation/Execution 為準。
 
 ## 內部確認與執行
 

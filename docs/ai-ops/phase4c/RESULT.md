@@ -1,5 +1,12 @@
 # Phase 4C 本輪結果
 
+本次操作限工作樹 `/home/frank/projects/travel-record-project/my-trip-app-wt-4ab`、分支 `wt/p4bc-int`。來源分支證據與整合後證據分列於 [整合驗證紀錄](../phase4c/INTEGRATED_EVIDENCE.md)；真 p 指令統一見 [協調者命令](../phase4c/COORDINATOR_COMMANDS.md)。
+
+本次整合結果以 INTEGRATED_EVIDENCE.md 為準。以下是來源分支 `wt/p4c0，程式 539d6dc` 的歷史紀錄；其中未執行、空間讀值、logs 路徑與測試總數只適用來源版本，不是目前整合狀態。來源工作樹不提供本輪操作命令。
+
+## 來源分支證據
+
+
 受測程式 `539d6dc`，分支 wt/p4c0。五項唯讀已接到同一核心；HTTP 與官方 SDK MCP 在同一個 mock repository 實跑，兩端看得到相同合成 tripId、短碼與即時改名。Day 2、候選、票數、Day 3 預置雨天草案相同，正式行程不變；單一連線撤銷不影響另一端，重新綁定後移除旅程資格，兩端明細都拒絕。服務只聽 127.0.0.1，正常／拋錯路徑有 finally 清理；demo 已驗結束後原埠可重新綁定。
 
 這是「測試授權」，不是 App 登入、OAuth 或外部供應商連線。真 App MCP 仍固定拒絕 MCP_GRANT_REQUIRED，沒有新增 App route、MCP 註冊、服務角色代替 caller 或任何寫入工具。未修改既有 SQL、RLS、權限函式、角色、grants、env、寫入操作、import re-auth/version/undo 保護。

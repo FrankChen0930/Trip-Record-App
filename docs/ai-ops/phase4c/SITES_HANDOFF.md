@@ -1,5 +1,7 @@
 # 交給 ChatGPT 的私人測試版指示
 
+本次操作限工作樹 `/home/frank/projects/travel-record-project/my-trip-app-wt-4ab`、分支 `wt/p4bc-int`。來源分支證據與整合後證據分列於 [整合驗證紀錄](../phase4c/INTEGRATED_EVIDENCE.md)；真 p 指令統一見 [協調者命令](../phase4c/COORDINATOR_COMMANDS.md)。
+
 請保留舊 Site，另用私人測試版。第一輪只接 list_trips。不要取得或改 Sites 登入、外掛或公開發布設定；不要接 D1 假資料 fallback。下列是待部署的設計，沒有執行外部測試。
 
 伺服器端 adapter 只向固定 `https://TRIP_RECORD_TEST_HOST_PLACEHOLDER/api/ai/v1/operations` POST `{operation:"list_trips",input:{}}`。此地址是佔位，不可直接呼叫；本人確定受控 HTTPS host 後逐字固定，不接受瀏覽器／模型指定 URL 或 redirect。Bearer 只能由伺服器安全保存、依目前使用者取出，不能出現在前端 bundle、模型、URL 或 log。不要把本機測試 bearer 上線。依 API_CONTRACT.md 處理 `{ok,data/error}`、timezone=null、cursor 和 x-request-id。

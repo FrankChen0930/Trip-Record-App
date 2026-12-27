@@ -1,5 +1,12 @@
 # Phase 4B2 結果：三項內部操作可離線驗，草案與完整核心示範未完成
 
+本次操作限工作樹 `/home/frank/projects/travel-record-project/my-trip-app-wt-4ab`、分支 `wt/p4bc-int`。來源分支證據與整合後證據分列於 [整合驗證紀錄](../phase4c/INTEGRATED_EVIDENCE.md)；真 p 指令統一見 [協調者命令](../phase4c/COORDINATOR_COMMANDS.md)。
+
+本次整合結果以 INTEGRATED_EVIDENCE.md 為準。以下是來源分支 `wt/p4b2-write` 的歷史紀錄；其中未執行、空間讀值、logs 路徑與測試總數只適用來源版本，不是目前整合狀態。來源工作樹不提供本輪操作命令。
+
+## 來源分支證據
+
+
 | 新操作 | mock／PGlite | 真 p |
 | --- | --- | --- |
 | list_activity | 通過：本人、同旅程、仍有未撤項目的批次；只輸出摘要 | 未執行 |
@@ -7,7 +14,7 @@
 | create_plan_draft | 保持 DRAFT_IMPORT_UNSUPPORTED；只有拒絕不寫入測試，未實作建立 | 未執行／仍阻擋 |
 | undo_action | 通過：App 預覽＋獨立確認；完整／部分撤回、保護理由、原收據重檢查及重送不改動 | 未執行 |
 
-**整份寫入規格尚未完成。** 既有 import SQL 新建草案後須省略 plan_id 才能選取該草案，候選參照只支援批次內 ref，Day 固定從 1 計算；在本輪禁止改既有 SQL 的範圍下，無法同時保證新草案、明確 planId、既有候選與 Day 0 的單筆原子寫入。因此依規格停止受影響操作，不用兩次交易或自動啟用方案替代。三份草案上限／時間衝突／錯誤參照／無 active plan 的完整新草案寫入驗收仍缺。
+**整份寫入規格尚未完成。** 既有 import SQL 新建草案後須省略 plan_id 才能選取該草案，候選參照透過批次 ref 或 preview 的 DUPLICATE.targetId，不能直接傳任意既有 UUID，Day 固定從 1 計算；在本輪禁止改既有 SQL 的範圍下，無法同時保證新草案、明確 planId、既有候選與 Day 0 的單筆原子寫入。因此依規格停止受影響操作，不用兩次交易或自動啟用方案替代。三份草案上限／時間衝突／錯誤參照／無 active plan 的完整新草案寫入驗收仍缺。
 
 候選與草案是外鍵參照：trip_itinerary.candidate_id 指到同旅程候選；舊 undo 的 placed 會保護引用。不是單純複製名稱，所以真正 B 成功後不能硬湊候選回 N。PGlite 另對既有草案外鍵驗 placed 預覽保護；這不是已建立四站 B 的證據。
 
