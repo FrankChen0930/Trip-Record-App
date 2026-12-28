@@ -1,5 +1,9 @@
 import { createHash, randomBytes } from 'node:crypto';
-export const operations = ['list_trips','get_itinerary','list_candidates','get_vote_summary','list_drafts','list_activity','add_candidates','create_plan_draft','undo_action'] as const;
+export const operations = ['list_trips','get_itinerary','list_candidates','get_vote_summary','list_drafts','list_activity','add_candidates','create_plan_draft','undo_action','create_trip','add_flight','add_lodging','add_expense'] as const;
+export const supportedScopes = operations.filter(o=>o!=='add_expense');
+export const supportedProposals = ['create_trip','add_flight','add_lodging'] as const;
+export const writeOperations = ['add_candidates','create_plan_draft','undo_action',...supportedProposals,'add_expense'] as const;
+export function proposalsSupported(env: NodeJS.ProcessEnv = process.env) { return env.AI_CONNECT_WRITES_ENABLED==='true' ? [...supportedProposals] : []; }
 export const hashToken = (value: string) => createHash('sha256').update(value).digest('hex');
 export const opaqueToken = () => randomBytes(32).toString('base64url');
 export interface Sql { query(sql: string, values?: unknown[]): Promise<{rows: Record<string, unknown>[]}> }
@@ -24,7 +28,7 @@ export function authorizationInput(params: URLSearchParams, config: ReturnType<t
  if (get('response_type') !== 'code' || get('code_challenge_method') !== 'S256' || !/^[A-Za-z0-9_-]{43}$/.test(get('code_challenge')) ||
   !/^[0-9a-f-]{36}$/i.test(get('client_id')) || get('state').length > 2048 || get('resource') !== config.resource) throw new OAuthError('invalid_request');
  const scopes = get('scope').split(' ').filter(Boolean);
- if (!scopes.length || scopes.some(s => !operations.includes(s as typeof operations[number]))) throw new OAuthError('invalid_scope');
+ if (!scopes.length || scopes.some(s => !(supportedScopes as readonly string[]).includes(s))) throw new OAuthError('invalid_scope');
  return {clientId:get('client_id'),redirect:validateRedirect(get('redirect_uri'),config.redirects),challenge:get('code_challenge'),state:get('state'),scopes,resource:config.resource};
 }
 export class OAuthStore {
@@ -58,6 +62,7 @@ export class OAuthStore {
    const table = kind === 'authorization_code' ? 'codes' : 'tokens';
    const row = (await sql.query(`select t.*,g.client_id,g.resource,g.operations,g.expires_at as grant_expiry,g.revoked_at,c.enabled from ai_connect.${table} t join ai_connect.grants g on g.id=t.grant_id join ai_connect.clients c on c.id=g.client_id where t.hash=$1 for update of t,g`,[hashToken(value)])).rows[0];
    if (!row || row.client_id !== get('client_id') || row.resource !== config.resource || !row.enabled || row.revoked_at || Date.parse(String(row.expires_at)) <= Date.now() || Date.parse(String(row.grant_expiry)) <= Date.now() || (kind === 'refresh_token' && row.kind !== 'refresh')) return null;
+   if (params.has('scope') && get('scope').split(' ').filter(Boolean).some(s=>!(row.operations as string[]).includes(s))) throw new OAuthError('invalid_scope');
    if (row.used) {
     // Commit family revocation even though the exchange fails. Concurrent refreshes fail closed.
     await sql.query('update ai_connect.grants set revoked_at=now() where id=$1',[row.grant_id]);return null;

@@ -1,10 +1,12 @@
+import { parseProposal, requiredScopes, type ProposalOperation } from './create-input.ts';
+import { authorizeTripAction } from '../server/authorization.ts';
 import { randomUUID } from 'node:crypto';
 import { executeRead } from '../ai-ops/service.ts';
 import { readOperations } from '../ai-ops/contracts.ts';
 import { InternalOperations, parsePreparation } from '../ai-ops/internal.ts';
 import type { ConnectionResolver, ReadConnection } from './handler.ts';
 import { boundedJson, checkRequest, json } from './http-common.ts';
-import { OAuthError, oauthConfig, operations } from './oauth.ts';
+import { OAuthError, oauthConfig, operations, supportedProposals } from './oauth.ts';
 import { importRpc } from '../import/supabase.ts';
 const safeCodes=new Set(['LEGACY_DRAFT_UNAVAILABLE','RECONFIRM_REQUIRED','CONFIRMATION_REQUIRED','CONFIRMATION_SCOPE_CHANGED','IDEMPOTENCY_CONTENT_CONFLICT','PROPOSAL_REFUSED','PROPOSAL_CONFLICT','PLAN_LIMIT','DATE_OUT_OF_RANGE','DRAFT_INVALID_STOP','DRAFT_TIME_CONFLICT','DRAFT_CANDIDATE_FORBIDDEN','DRAFT_SETTINGS_UNAVAILABLE','CANDIDATE_INVALID','CANDIDATE_UPDATE_UNSUPPORTED','DRAFT_IMPORT_UNSUPPORTED','INVALID_INPUT','INVALID_ID','INVALID_RECEIPT','BATCH_FORBIDDEN','RECEIPT_CHANGED','FORBIDDEN','NOT_FOUND','MEMBER_REQUIRED','AUTHORIZATION_UNAVAILABLE']);
 export function operationError(error: unknown) {
@@ -23,9 +25,19 @@ async function executeOperation(connection: ReadConnection,operation: unknown,in
  const i = input as Record<string,unknown>;
  if (Object.keys(i).some(k=>['operation','actor','userId','memberId','channel','grant','confirmed','authorizationId'].includes(k))) throw new OAuthError('INVALID_INPUT');
  if (!(connection.grant.operations ?? ['list_trips']).includes(operation)) throw new OAuthError('FORBIDDEN',403);
+ if(operation==='add_expense') throw new OAuthError('WRITE_TOOLS_DISABLED',403);
+ const creating=operation==='create_trip';
  const tripId = operation === 'list_trips' ? undefined : typeof i.scope === 'object' && i.scope ? (i.scope as Record<string,unknown>).tripId : i.tripId;
- if (operation !== 'list_trips' && (typeof tripId !== 'string' || !connection.grant.trip_ids.includes(tripId))) throw new OAuthError('NOT_FOUND',404);
+ if (!creating && operation !== 'list_trips' && (typeof tripId !== 'string' || !connection.grant.trip_ids.includes(tripId))) throw new OAuthError('NOT_FOUND',404);
  let result: unknown;
+ if((supportedProposals as readonly string[]).includes(operation)) {
+  if(process.env.AI_CONNECT_WRITES_ENABLED!=='true' || !connection.client) throw new OAuthError('WRITE_TOOLS_DISABLED',403);
+  parseProposal(operation as ProposalOperation,i);
+  if(requiredScopes(operation as ProposalOperation,i).some(s=>!connection.grant.operations?.includes(s))) throw new OAuthError('FORBIDDEN',403);
+  if(!creating) await authorizeTripAction(connection.context,tripId as string,'ai_add');
+  const p=await importRpc<{id:string;result?:unknown}>(connection.client,'ai_create_proposal',{p_action:'prepare',p_grant:connection.grant.id,p_operation:operation,p_input:i});
+  return {ok:true as const,data:{status:'pending',authorizationId:p.id,confirmationUrl:creating?`${origin}/ai-confirm/${p.id}`:`${origin}/trip/${tripId}/ai-confirm/${p.id}`,...(p.result?{receipt:p.result}:{})}};
+ }
  if ((readOperations as readonly string[]).includes(operation)) {
   const r = await executeRead(connection.context,connection.port,{operation,...i});
   if (!r.ok) return r;

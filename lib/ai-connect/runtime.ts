@@ -38,8 +38,16 @@ export function connectionResolver(lookup: GrantLookup, issuer: UserTokenIssuer,
  return { async resolve(token) {
   const hash = createHash('sha256').update(token).digest('hex');
   const grant = await lookup.lookup(hash);
-  if (!grant || !grant.trip_ids.length) throw new Error('CONNECTION_REQUIRED');
+  if (!grant) throw new Error('CONNECTION_REQUIRED');
   const client = clientFor(await issuer.issue(grant.user_id));
+  const originalGrant=structuredClone(grant);
+  const effective=async()=>{
+   if(!grant.grant_mode) return grant.trip_ids.filter(id=>!(grant.excluded_trip_ids??[]).includes(id));
+   const r=await client.rpc('ai_connect_effective_trips',{p_grant:grant.id});
+   if(r.error || !Array.isArray(r.data)) throw new Error('CONNECTION_REQUIRED');
+   return r.data as string[];
+  };
+  grant.trip_ids=await effective();
   const repository = memoRepository(new SupabaseRepository(client));
   const checkMember = async (repository: ReturnType<typeof memoRepository>) => {
    if (!await repository.actor(grant.user_id, grant.member_id)) throw new Error('MEMBER_REQUIRED');
@@ -47,17 +55,29 @@ export function connectionResolver(lookup: GrantLookup, issuer: UserTokenIssuer,
   await checkMember(repository);
   const context = { userId: grant.user_id, memberId: grant.member_id, repository,
    channel: 'human' as const, now: () => new Date().toISOString() };
+  const used=new Set<string>();
+  const port=new GrantedReadPort(client,grant.trip_ids);
+  const summaries=port.summaries.bind(port);
+  port.summaries=async(...args)=>{const rows=await summaries(...args);rows.forEach(r=>used.add(r.id));return rows;};
+  const trackedRepository=context.repository;
+  context.repository={
+   actor:trackedRepository.actor.bind(trackedRepository),
+   resource:trackedRepository.resource.bind(trackedRepository),
+   async trip(actor,tripId) { used.add(tripId);return trackedRepository.trip(actor,tripId); },
+  };
   return { grant, context,
    // 'human' is the existing core policy vocabulary, not evidence of consent.
    // Grant validation above and below supplies external authorization separately.
-   port: new GrantedReadPort(client, grant.trip_ids), client,
+   port, client,
    async recheck() {
     const current = await lookup.lookup(hash);
-    if (JSON.stringify(current) !== JSON.stringify(grant)) throw new Error('CONNECTION_CHANGED');
+    if (JSON.stringify(current) !== JSON.stringify(originalGrant)) throw new Error('CONNECTION_CHANGED');
     const freshRepository = memoRepository(new SupabaseRepository(client));
     await checkMember(freshRepository);
     const freshContext = { ...context, repository: freshRepository };
-    await Promise.all(grant.trip_ids.map(tripId => authorizeTripAction(freshContext, tripId, 'read_summary')));
+    const ids=await effective();
+    // Only trips actually used by this request must survive the final authorization check.
+    await Promise.all([...used].map(async tripId=>{if(!ids.includes(tripId)) throw new Error('NOT_FOUND');await authorizeTripAction(freshContext,tripId,'read_summary');}));
    },
   };
  } };
@@ -84,7 +104,7 @@ export function brokerLookupWithPool(pool: SqlPool, oauth = false, resource?: st
     and parent.rolname<>'ai_connect_broker') as other_roles,
    has_table_privilege(current_user,'ai_connect.grants','insert') as can_insert
    from pg_roles r where r.rolname=current_user), grant_rows as (
-   select g.id,g.user_id,g.member_id,g.trip_ids,g.version,g.operations
+   select g.id,g.user_id,g.member_id,g.trip_ids,g.version,g.operations,g.grant_mode,g.excluded_trip_ids
    from ai_connect.tokens t join ai_connect.grants g on g.id=t.grant_id
    join ai_connect.clients c on c.id=g.client_id
    where t.hash=$1 and t.expires_at>now() and g.expires_at>now()

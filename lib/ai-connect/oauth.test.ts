@@ -38,3 +38,35 @@ test('production import requires explicit server enablement and never chooses a 
  assert.equal(localImportEnabled({NODE_ENV:'production',NEXT_PUBLIC_FEATURE_AI_IMPORT:'1',AI_IMPORT_ENABLED:'true'}),true);
  assert.equal(localImportEnabled({NODE_ENV:'production',AI_IMPORT_ENABLED:'true'}),false);
 });
+test('discovery advertises only usable Stage 1 proposals and keeps five read scopes',async()=>{
+ const old={AI_CONNECT_ENABLED:process.env.AI_CONNECT_ENABLED,AI_CONNECT_ORIGIN:process.env.AI_CONNECT_ORIGIN,AI_CONNECT_WRITES_ENABLED:process.env.AI_CONNECT_WRITES_ENABLED};
+ Object.assign(process.env,{AI_CONNECT_ENABLED:'true',AI_CONNECT_ORIGIN:config.issuer});
+ try {for(const enabled of [false,true]) {
+  process.env.AI_CONNECT_WRITES_ENABLED=String(enabled);
+  const r=await oauthEndpoint(new Request(config.issuer+'/.well-known/oauth-authorization-server'),'metadata');const b=await r.json();
+  assert.deepEqual(b.trip_record_proposals_supported,enabled?['create_trip','add_flight','add_lodging']:[]);
+  for(const op of ['list_trips','get_itinerary','list_candidates','get_vote_summary','list_drafts','create_trip','add_flight','add_lodging']) assert.ok(b.scopes_supported.includes(op));assert.ok(!b.scopes_supported.includes('add_expense'));
+ }} finally {for(const [k,v] of Object.entries(old)) if(v===undefined) delete process.env[k];else process.env[k]=v;}
+});
+test('refresh refuses widening and returns exactly consented scopes, space separated',async()=>{
+ let writes=0;
+ const row={client_id:query().get('client_id'),resource:config.resource,enabled:true,revoked_at:null,expires_at:new Date(Date.now()+60000).toISOString(),grant_expiry:new Date(Date.now()+60000).toISOString(),operations:['list_trips'],kind:'refresh',used:false,grant_id:'synthetic'};
+ const store=new OAuthStore({async transaction(run){return run({async query(sql){if(sql.startsWith('select')) return {rows:[row]};writes++;return {rows:[]};}});}});
+ const params=new URLSearchParams({grant_type:'refresh_token',client_id:row.client_id!,resource:config.resource,refresh_token:'a'.repeat(43),scope:'list_trips create_trip'});
+ await assert.rejects(store.exchange(params,config),/invalid_scope/);assert.equal(writes,0);
+ params.delete('scope');assert.equal((await store.exchange(params,config)).scope,'list_trips');assert.equal(writes,2);
+});
+test('consent forwards explicit future mode and the narrowed operations for a zero-trip account',async()=>{
+ const {default:assert}=await import('node:assert/strict');
+ const old={AI_CONNECT_ENABLED:process.env.AI_CONNECT_ENABLED,AI_CONNECT_ORIGIN:process.env.AI_CONNECT_ORIGIN,AI_CONNECT_ALLOWED_REDIRECT_URIS:process.env.AI_CONNECT_ALLOWED_REDIRECT_URIS};
+ Object.assign(process.env,{AI_CONNECT_ENABLED:'true',AI_CONNECT_ORIGIN:config.issuer,AI_CONNECT_ALLOWED_REDIRECT_URIS:config.redirects.join(',')});
+ let consentCalls=0;
+ const store={async client(){return {name:'合成連線'};}} as unknown as OAuthStore;
+ const authenticate=async()=>({userId:'44000000-0000-4000-8000-000000000002',memberId:'44000000-0000-4000-8000-000000000003',client:{async rpc(name:string,args:Record<string,unknown>){assert.equal(name,'ai_connect_authorize');assert.equal(args.p_mode,'created');assert.deepEqual(args.p_trips,[]);assert.deepEqual(args.p_operations,['create_trip']);consentCalls++;return {data:'synthetic',error:null};}}}) as unknown as Awaited<ReturnType<typeof import('../serverAuth.ts').requireMember>>;
+ try {
+  const q=query();q.set('scope','list_trips create_trip add_flight add_lodging');
+  const make=(more:object={})=>new Request(config.issuer+'/api/ai/connect/consent',{method:'POST',headers:{origin:config.issuer,'content-type':'application/json'},body:JSON.stringify({query:q.toString(),tripIds:[],operations:['create_trip'],grantMode:'created',excludedTripIds:[],...more})});
+  assert.equal((await oauthEndpoint(make(),'consent',{store,authenticate})).status,200);assert.equal(consentCalls,1);
+  assert.equal((await oauthEndpoint(make({operations:['undo_action']}),'consent',{store,authenticate})).status,400);assert.equal(consentCalls,1);
+ } finally {for(const [k,v] of Object.entries(old)) if(v===undefined) delete process.env[k];else process.env[k]=v;}
+});

@@ -1,4 +1,4 @@
-import { OAuthError, oauthConfig, OAuthStore, authorizationInput, hashToken, opaqueToken } from './oauth.ts';
+import { OAuthError, oauthConfig, OAuthStore, authorizationInput, hashToken, opaqueToken, proposalsSupported } from './oauth.ts';
 import { oauthDatabase } from './database.ts';
 import { requireMember } from '../serverAuth.ts';
 import { createRequestContext } from '../server/context.ts';
@@ -11,8 +11,8 @@ interface Dependencies { store?: OAuthStore; authenticate?: typeof requireMember
 export async function oauthEndpoint(request: Request, action: 'metadata'|'resource'|'register'|'token'|'revoke'|'consent'|'connections', dependencies: Dependencies = {}) {
  try {
   const config = oauthConfig();checkRequest(request,config,action === 'consent' || (action === 'connections' && request.method === 'POST'));
-  if (action === 'metadata') return json({issuer:config.issuer,authorization_endpoint:`${config.issuer}/oauth/authorize`,token_endpoint:`${config.issuer}/oauth/token`,registration_endpoint:`${config.issuer}/oauth/register`,revocation_endpoint:`${config.issuer}/oauth/revoke`,response_types_supported:['code'],grant_types_supported:['authorization_code','refresh_token'],token_endpoint_auth_methods_supported:['none'],code_challenge_methods_supported:['S256'],scopes_supported:(await import('./oauth.ts')).operations,authorization_response_iss_parameter_supported:true});
-  if (action === 'resource') return json({resource:config.resource,authorization_servers:[config.issuer],bearer_methods_supported:['header'],scopes_supported:(await import('./oauth.ts')).operations});
+  if (action === 'metadata') return json({issuer:config.issuer,authorization_endpoint:`${config.issuer}/oauth/authorize`,token_endpoint:`${config.issuer}/oauth/token`,registration_endpoint:`${config.issuer}/oauth/register`,revocation_endpoint:`${config.issuer}/oauth/revoke`,response_types_supported:['code'],grant_types_supported:['authorization_code','refresh_token'],token_endpoint_auth_methods_supported:['none'],code_challenge_methods_supported:['S256'],scopes_supported:(await import('./oauth.ts')).supportedScopes,trip_record_proposals_supported:proposalsSupported(),authorization_response_iss_parameter_supported:true});
+  if (action === 'resource') return json({resource:config.resource,authorization_servers:[config.issuer],bearer_methods_supported:['header'],scopes_supported:(await import('./oauth.ts')).supportedScopes});
   if (action === 'register') return json(await (dependencies.store??configuredStore()).register(await boundedJson(request),config),201);
   if (action === 'token' || action === 'revoke') {
    if (!request.headers.get('content-type')?.startsWith('application/x-www-form-urlencoded')) throw new OAuthError('invalid_request');
@@ -26,24 +26,28 @@ export async function oauthEndpoint(request: Request, action: 'metadata'|'resour
   if (action === 'connections') {
    if (request.method === 'POST') {
     const body = await boundedJson(request);
-    if (Object.keys(body).join() !== 'grantId' || typeof body.grantId !== 'string') throw new OAuthError('invalid_request');
-    const r = await auth.client.rpc('ai_connect_revoke',{p_grant:body.grantId});if (r.error || !r.data) throw new OAuthError('access_denied',403);return json({ok:true});
+    if (Object.keys(body).some(k=>!['grantId','tripIds','excludedTripIds'].includes(k)) || typeof body.grantId !== 'string') throw new OAuthError('invalid_request');
+    const adjust=body.tripIds!==undefined || body.excludedTripIds!==undefined;
+    const r = await auth.client.rpc(adjust?'ai_connect_adjust':'ai_connect_revoke',adjust?{p_grant:body.grantId,p_trips:body.tripIds,p_excluded:body.excludedTripIds}:{p_grant:body.grantId});if (r.error || !r.data) throw new OAuthError('access_denied',403);return json({ok:true});
    }
-   const r = await auth.client.rpc('ai_connect_connections');if (r.error) throw new OAuthError('temporarily_unavailable',503);return json({items:r.data});
+   const r = await auth.client.rpc('ai_connect_connections');if (r.error) throw new OAuthError('temporarily_unavailable',503);const trips=await auth.client.rpc('app_trip_summaries').select('id,name').order('id');if(trips.error) throw new OAuthError('temporarily_unavailable',503);return json({items:r.data,trips:trips.data});
   }
   const body = await boundedJson(request);
-  if (Object.keys(body).some(k=>!['query','tripIds','operations'].includes(k)) || typeof body.query !== 'string') throw new OAuthError('invalid_request');
+  if (Object.keys(body).some(k=>!['query','tripIds','operations','grantMode','excludedTripIds'].includes(k)) || typeof body.query !== 'string') throw new OAuthError('invalid_request');
   const input = authorizationInput(new URLSearchParams(body.query),config);
   const client = await (dependencies.store??configuredStore()).client(input.clientId,input.redirect);if (!client) throw new OAuthError('invalid_client');
   const ctx = await createRequestContext(request,{authenticate:async()=>auth});
   if (request.method === 'GET') throw new OAuthError('invalid_request');
-  if (!Array.isArray(body.tripIds) || !body.tripIds.length || body.tripIds.length>50 || !body.tripIds.every(t=>typeof t==='string') || !Array.isArray(body.operations) || !body.operations.length || !body.operations.every(o=>typeof o==='string' && input.scopes.includes(o))) throw new OAuthError('invalid_scope');
+  if (!Array.isArray(body.tripIds) || body.tripIds.length>50 || !body.tripIds.every(t=>typeof t==='string') || !Array.isArray(body.operations) || !body.operations.length || !body.operations.every(o=>typeof o==='string' && input.scopes.includes(o))) throw new OAuthError('invalid_scope');
+  const mode=body.grantMode??'trips',excluded=body.excludedTripIds??[];
+  if(!['trips','created','accessible'].includes(String(mode)) || !Array.isArray(excluded) || excluded.length>50 || !excluded.every(t=>typeof t==='string') || (body.operations as string[]).includes('add_expense')) throw new OAuthError('invalid_scope');
   for (const tripId of body.tripIds as string[]) {
    await authorizeTripAction(ctx,tripId,'read_summary');
-   if ((body.operations as string[]).some(o=>['add_candidates','create_plan_draft','undo_action'].includes(o))) await authorizeTripAction(ctx,tripId,'ai_add');
+   if ((body.operations as string[]).some(o=>['add_candidates','create_plan_draft','undo_action','add_flight','add_lodging'].includes(o))) await authorizeTripAction(ctx,tripId,'ai_add');
   }
+  for(const tripId of excluded as string[]) await authorizeTripAction(ctx,tripId,'read_summary');
   const code = opaqueToken();
-  const r = await auth.client.rpc('ai_connect_authorize',{p_client:input.clientId,p_trips:body.tripIds,p_operations:body.operations,p_resource:input.resource,p_hash:hashToken(code),p_redirect:input.redirect,p_challenge:input.challenge});
+  const r = await auth.client.rpc('ai_connect_authorize',{p_client:input.clientId,p_trips:body.tripIds,p_operations:body.operations,p_resource:input.resource,p_hash:hashToken(code),p_redirect:input.redirect,p_challenge:input.challenge,p_mode:mode,p_excluded:excluded});
   if (r.error) throw new OAuthError('access_denied',403);
   const redirect = new URL(input.redirect);redirect.searchParams.set('code',code);redirect.searchParams.set('iss',config.issuer);if(input.state) redirect.searchParams.set('state',input.state);
   return json({redirect:redirect.href});

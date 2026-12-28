@@ -180,3 +180,23 @@ test('refused read results still get one final check; grant operation/trip check
  assert.equal(rechecks, 1);
  assert.equal(f.counts().summaries, 0);
 });
+test('zero-trip grants can resolve and list an empty set with one final check',async()=>{
+ const grant={id:id(1),user_id:id(2),member_id:id(3),trip_ids:[],version:1,operations:['list_trips','create_trip']};
+ let lookups=0;
+ const client={rpc(name:string){
+  if(name==='app_current_membership') return Promise.resolve({data:{id:grant.member_id,status:'active',platformRole:'member',groups:[]},error:null});
+  assert.equal(name,'app_trip_summaries');const q={select:()=>q,in:()=>q,order:()=>q,limit:()=>Promise.resolve({data:[],error:null})};return q;
+ }} as unknown as SupabaseClient;
+ const resolver=connectionResolver({async lookup(){lookups++;return structuredClone(grant);}},{async issue(){return 'synthetic';}},()=>client);
+ const c=await resolver.resolve('synthetic');const r=await runOperation(c,'list_trips',{},'https://synthetic.invalid');
+ assert.equal(r.ok,true);if(r.ok) assert.deepEqual((r.data as {items:unknown[]}).items,[]);assert.equal(lookups,2);
+});
+for(const mode of ['trips','created','accessible'] as const) test(`runtime re-derives ${mode} grants without letting a hidden unrelated trip break the request`,async()=>{
+ const f=fixture(),g={...f.grant,trip_ids:[id(200),id(999)],grant_mode:mode,excluded_trip_ids:[]};let effectiveCalls=0;
+ const c=await f.resolver.resolve('synthetic');
+ const base=c.client!;
+ const client={rpc(name:string,...args:unknown[]){if(name==='ai_connect_effective_trips'){effectiveCalls++;return Promise.resolve({data:[id(200)],error:null});}if(name==='app_trip_summaries'){const q={select:()=>q,in:()=>q,order:()=>q,limit:()=>Promise.resolve({data:[{id:id(200),name:'合成',start_date:null,end_date:null}],error:null})};return q;}return base.rpc(name,...args as []);}} as unknown as SupabaseClient;
+ const resolver=connectionResolver({async lookup(){return structuredClone(g);}},{async issue(){return 'synthetic';}},()=>client);
+ const connection=await resolver.resolve('synthetic');assert.deepEqual(connection.grant.trip_ids,[id(200)]);
+ const r=await runOperation(connection,'list_trips',{},'https://synthetic.invalid');assert.equal(r.ok,true);assert.equal(effectiveCalls,2);
+});
