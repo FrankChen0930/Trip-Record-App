@@ -7,7 +7,28 @@ import {SupabaseRepository} from '../../lib/server/repository.ts';
 import {randomUUID,createHash} from 'node:crypto';
 import {OAuthStore,hashToken,opaqueToken} from '../../lib/ai-connect/oauth.ts';
 import {pgliteFixture} from '../../scripts/ai-ops/pglite.mjs';
-let f,db,owner,clientId,migrationRole;
+let f,db,owner,clientId,migrationRole,legacyPermissions,stage4Permissions;
+// Compare named ACL edges (including grantors/options), independent of recreated OIDs.
+async function permissions(roles=null) {
+ return (await db.query(`with objects as (
+  select 'schema:'||nspname key,nspacl acl,nspowner owner,'n'::"char" kind from pg_namespace where nspname !~ '^(pg_|information_schema)'
+  union all select 'relation:'||n.nspname||'.'||c.relname,c.relacl,c.relowner,'r'::"char" from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname !~ '^(pg_|information_schema)' and c.relkind in ('r','p','v','m','S')
+  union all select 'column:'||n.nspname||'.'||c.relname||'.'||a.attname,coalesce(a.attacl,'{}'::aclitem[]),c.relowner,'c'::"char" from pg_attribute a join pg_class c on c.oid=a.attrelid join pg_namespace n on n.oid=c.relnamespace where n.nspname !~ '^(pg_|information_schema)' and a.attnum>0 and not a.attisdropped
+  union all select 'function:'||p.oid::regprocedure::text,p.proacl,p.proowner,'f'::"char" from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname !~ '^(pg_|information_schema)'
+ ), edges as (
+  select o.key,pg_get_userbyid(a.grantor) grantor,case when a.grantee=0 then 'PUBLIC' else pg_get_userbyid(a.grantee) end grantee,a.privilege_type,a.is_grantable
+  from objects o cross join lateral aclexplode(case when cardinality(o.acl)=0 then null else coalesce(o.acl,acldefault(o.kind,o.owner)) end) a
+ ) select key,coalesce((select jsonb_agg(to_jsonb(e) order by grantor,grantee,privilege_type,is_grantable) from edges e where e.key=o.key and ($1::text[] is null or e.grantee=any($1))),'[]'::jsonb) acl
+ from objects o order by key`,[roles])).rows;
+}
+async function memberships() {
+ return (await db.query(`select pg_get_userbyid(roleid) role,pg_get_userbyid(member) member,pg_get_userbyid(grantor) grantor,admin_option,inherit_option,set_option from pg_auth_members order by 1,2,3`)).rows;
+}
+const legacyRoles=['app_import_adapter','ai_connect_broker','ai_connect_proposal_reader','ai_ops_confirmation_writer','ai_ops_p4b3_writer','synthetic_create_broker_login'];
+async function assertPermissions(before,roles=null) {
+ const keys=new Set(before.map(r=>r.key));
+ assert.deepEqual((await permissions(roles)).filter(r=>keys.has(r.key)),before);
+}
 async function migrate(name) {
  await db.exec(`set role "${migrationRole}"`);
  try {await db.exec(await sql(name));} catch(e){await db.exec('rollback');throw e;}finally {await db.exec('reset role');}
@@ -49,10 +70,23 @@ before(async()=>{
   await db.exec(`create role synthetic_create_migration_owner nosuperuser nobypassrls createrole inherit;grant "${migrationRole}" to synthetic_create_migration_owner with inherit true,set false;grant app_import_adapter to synthetic_create_migration_owner with admin true,inherit false,set false`);
   migrationRole='synthetic_create_migration_owner';
  }
- for(const name of ['01_ai_connect','02_ai_confirmations','03_ai_drafts','04_ai_create','05_ai_expense']) {
+ for(const name of ['01_ai_connect','02_ai_confirmations','03_ai_drafts']) {
   try {await migrate(name);} catch(e){await db.exec('rollback');throw new Error(name+': '+e.message,{cause:e});}
  }
  await db.exec('grant ai_connect_broker to current_user with inherit false,set true');
+ // Model production's isolated broker LOGIN without granting it fixture powers.
+ await db.exec('create role synthetic_create_broker_login login nosuperuser nobypassrls nocreaterole nocreatedb inherit;grant ai_connect_broker to synthetic_create_broker_login');
+ legacyPermissions=await permissions(legacyRoles);
+ const legacyMemberships=await memberships();
+ await migrate('04_ai_create');
+ await assertPermissions(legacyPermissions,legacyRoles);
+ const onlyLegacy=rows=>rows.filter(r=>legacyRoles.includes(r.role)||legacyRoles.includes(r.member));
+ assert.deepEqual(onlyLegacy(await memberships()),onlyLegacy(legacyMemberships));
+ stage4Permissions=await permissions();
+ const stage4Memberships=await memberships();
+ await migrate('05_ai_expense');
+ await assertPermissions(legacyPermissions,legacyRoles);
+ assert.deepEqual(await memberships(),stage4Memberships);
  await db.query("update trip_members set nickname='合成付款人' where id=$1",[owner.member]);
  await db.query("update trip_members set nickname='合成分帳人' where id=$1",[f.fixture.actors[1].member]);
  clientId=(await db.query("insert into ai_connect.clients(name,redirect_uris) values('合成連線',array['https://callback.example.test/oauth']) returning id")).rows[0].id;
@@ -210,7 +244,12 @@ test('mid-transaction booking failure rolls back trip and all bookings',async()=
 });
 test('rollback, repeated rollback and reapply preserve business rows',async()=>{
  const before=(await db.query('select count(*)::int n from trips')).rows[0].n;
- for(let n=0;n<2;n++) {try {await migrate('05_ai_expense.rollback');await migrate('04_ai_create.rollback');}catch(e){await db.exec('rollback');throw e;}}
+ for(let n=0;n<2;n++) {try {
+  await migrate('05_ai_expense.rollback');
+  if(n===0) await assertPermissions(stage4Permissions);
+  await migrate('04_ai_create.rollback');
+ }catch(e){await db.exec('rollback');throw e;}}
+ await assertPermissions(legacyPermissions,legacyRoles);
  assert.equal((await db.query('select count(*)::int n from trips')).rows[0].n,before);
  await migrate('04_ai_create');
  // Stage 04 must work independently before the expense migration is installed.
@@ -222,6 +261,16 @@ test('rollback, repeated rollback and reapply preserve business rows',async()=>{
   const receipt=await confirm(p);const c=await grant();assert.deepEqual((await prepare(c,i,op)).result,receipt.result);
  }
  await migrate('05_ai_expense');
+});
+
+test('broker LOGIN retains exactly one membership and no App or writer authority',async()=>{
+ assert.deepEqual((await memberships()).filter(r=>r.member==='synthetic_create_broker_login').map(r=>r.role),['ai_connect_broker']);
+ assert.deepEqual((await memberships()).filter(r=>r.member==='ai_connect_broker'),[]);
+ const row=(await db.query(`select has_table_privilege('synthetic_create_broker_login','public.trips','select') app_read,
+  has_table_privilege('synthetic_create_broker_login','ai_connect.grants','insert') mint_grants,
+  pg_has_role('synthetic_create_broker_login','ai_create_writer','member') writer,
+  pg_has_role('synthetic_create_broker_login','ai_connect_activator','member') activator`)).rows[0];
+ assert.deepEqual(row,{app_read:false,mint_grants:false,writer:false,activator:false});
 });
 
 test('expense proposal validates date, minor units and explicit custom split; one atomic receipt',async()=>{

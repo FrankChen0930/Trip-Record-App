@@ -22,6 +22,9 @@ before(async()=>{
  db=await productionFixture();
  await db.query("insert into public.trip_bucket_list(id,trip_id,title,category) values($1,$2,'合成既有候選','attraction')",[id(96),trip]);
  await applySteps(db,await loadSteps(),id(1),()=>{});
+ // Fixture impersonation only: the PG17 migration login is not a superuser.
+ // Production broker logins retain only their ai_connect_broker membership.
+ await db.exec('grant ai_connect_broker to current_user with inherit false,set true');
  await db.exec('update app_import.state set enabled=true');
  // Synthetic old trip is made writable for the test; no participant is created.
  await db.query("update public.trips set manual_lifecycle='planning',start_date='2035-01-16',end_date='2035-01-20' where id=$1",[trip]);
@@ -77,8 +80,8 @@ test('legacy external grant binds App confirmation and refuses replay after revo
  const code=opaqueToken(),verifier=opaqueToken(),challenge=createHash('sha256').update(verifier).digest('base64url');
  const grant=(await caller(()=>db.query("select public.ai_connect_authorize($1,array[$2]::uuid[],array['add_candidates'],'https://app.example.test/api/mcp',$3,'https://callback.example.test/oauth',$4) id",[clientId,trip,hashToken(code),challenge]))).rows[0].id;
  const store=new OAuthStore({async transaction(run){
-  await db.exec('begin;set local role ai_connect_broker');
-  try {const result=await run(db);await db.exec('commit');return result;}catch(e){await db.exec('rollback');throw e;}
+  await db.exec('begin');
+  try {await db.exec('set local role ai_connect_broker');const result=await run(db);await db.exec('commit');return result;}catch(e){await db.exec('rollback');throw e;}
  }});
  await store.exchange(new URLSearchParams({grant_type:'authorization_code',client_id:clientId,resource:'https://app.example.test/api/mcp',redirect_uri:'https://callback.example.test/oauth',code,code_verifier:verifier}),{issuer:'https://app.example.test',resource:'https://app.example.test/api/mcp',redirects:['https://callback.example.test/oauth']});
  const content={operation:'add_candidates',scope:{tripId:trip,requestId:'synthetic-legacy-granted',expectedVersion:await service.version(trip)},candidates:[{clientRef:'granted-stop',name:'合成連線候選',category:'attraction'}],selectedRefs:['granted-stop']};
