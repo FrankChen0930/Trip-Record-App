@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { argumentsFor,loadSteps,applySteps,transactionSql } from './upgrade.mjs';
+import { argumentsFor,loadSteps,applySteps,transactionSql,inventoryQueries } from './upgrade.mjs';
+import pg from 'pg';
 import { readFile } from 'node:fs/promises';
 import { pgEnvironment,restoreList,restoreDiagnostic,publicationRestoreSql,main as backupMain } from './backup.mjs';
 import { snapshotDifference } from '../../tests/db/restore-snapshot.mjs';
@@ -19,6 +20,7 @@ test('publication restore keeps columns, filters and quoted identifiers; creates
  assert.match(rehearsal,/IF NOT EXISTS.*pg_publication/);
  assert.match(rehearsal,/CREATE PUBLICATION "supabase_realtime"/);
  for(const value of [undefined,{},[{...rows[0],attnames:[]}],[{...rows[0],rowfilter:undefined}],[{...rows[0],tablename:'bad\0name'}]])assert.throws(()=>publicationRestoreSql(value),/INVALID_PUBLICATION_CATALOG/);
+ assert.throws(()=>publicationRestoreSql([{...rows[0],attnames:'{id,day,location}'}]),/INVALID_PUBLICATION_CATALOG/);
  const toc=['1; 6104 1 PUBLICATION - supabase_realtime postgres','2; 0 0 PUBLICATION TABLE public supabase_realtime trip_itinerary postgres','3; 0 0 COMMENT - PUBLICATION supabase_realtime postgres','4; 0 0 PUBLICATION TABLES IN SCHEMA public supabase_realtime postgres','5; 1259 5 TABLE public trip_itinerary postgres'].join('\n');
  for(const managedProject of [false,true])assert.equal(restoreList(toc,{managedProject}),toc.split('\n').at(-1));
 });
@@ -44,11 +46,16 @@ test('publication SQL restores exact membership in memory and rolls back conflic
   await db.exec('rollback');
   assert.equal((await db.query('select * from pg_publication_tables')).rows.length,0);
   await db.exec(publicationRestoreSql(rows,{rehearsal:true}));
-  const actual=(await db.query('select * from pg_publication_tables order by pubname')).rows;
+  const catalog=await db.query(inventoryQueries.publication);
+  const actual=catalog.rows;
+  // The shared backup/snapshot query must use a type node-pg parses as an array.
+  const field=catalog.fields.find(field=>field.name==='attnames');
+  assert.equal(field.dataTypeID,114); // json, not the unparsed name[] OID 1003
+  assert.deepEqual(pg.types.getTypeParser(field.dataTypeID)(JSON.stringify(actual[0].attnames)),['id','day']);
   assert.deepEqual(actual,[rows[0],{...rows[1],attnames:['id','day','note']}]);
   await assert.rejects(db.exec(publicationRestoreSql([rows[0]])),/already member/);
   await db.exec('rollback');
-  assert.deepEqual((await db.query('select * from pg_publication_tables order by pubname')).rows,actual);
+  assert.deepEqual((await db.query(inventoryQueries.publication)).rows,actual);
  } finally {await db.close();}
 });
 test('snapshot difference exposes fixed keys and counts without private rows or identifiers',()=>{

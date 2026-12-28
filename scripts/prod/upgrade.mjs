@@ -46,7 +46,8 @@ export const inventoryQueries = {
   acl: `select n.nspname,c.relname,c.relkind,c.relrowsecurity,c.relacl::text from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname in ('public','auth','storage') or (left(n.nspname,4)='app_' or left(n.nspname,3)='ai_') order by 1,2`,
   routines: `select n.nspname,p.proname,pg_get_function_identity_arguments(p.oid) args,p.prosecdef,p.proacl::text from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='public' or (left(n.nspname,4)='app_' or left(n.nspname,3)='ai_') order by 1,2,3`,
   extensions: `select extname,nspname from pg_extension e join pg_namespace n on n.oid=e.extnamespace order by 1`,
-  publication: `select * from pg_publication_tables order by pubname,schemaname,tablename`,
+  // node-pg leaves name[] as a string; JSON preserves column order and NULL as arrays/null.
+  publication: `select pubname,schemaname,tablename,array_to_json(attnames) as attnames,rowfilter from pg_publication_tables order by pubname,schemaname,tablename`,
   roles: `select rolname,rolsuper,rolbypassrls,rolcanlogin from pg_roles order by rolname`,
 };
 export async function preconditions(db, ownerUserId) {
