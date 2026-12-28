@@ -173,7 +173,7 @@
     {
       "id": "32_legacy_bridge",
       "path": "supabase/production/legacy_bridge.sql",
-      "sha256": "0b12f1bbd7b2565c3f455eac929a9794fe5b865393b88ee8e7e6279e7fa6e678"
+      "sha256": "71f5816483ac0e0cab4c1e4af633c5be5f028f62d474ec717f94cf8c159a7e94"
     },
     {
       "id": "33_media_switch",
@@ -184,19 +184,22 @@
       "id": "01_ai_connect",
       "path": "supabase/production/ai/01_ai_connect.sql",
       "rollback": "supabase/production/ai/01_ai_connect.rollback.sql",
-      "dependsOn": "wt/launch-ai"
+      "dependsOn": "wt/launch-ai",
+      "sha256": "e65860ce49f88a38cd34f7b36d03394931a7e48c8c4c11dcb9a40d8afb5f8989"
     },
     {
       "id": "02_ai_confirmations",
       "path": "supabase/production/ai/02_ai_confirmations.sql",
       "rollback": "supabase/production/ai/02_ai_confirmations.rollback.sql",
-      "dependsOn": "wt/launch-ai"
+      "dependsOn": "wt/launch-ai",
+      "sha256": "bdbd1cc9285b7140524756c644cac05d395f7bcb2c3f80deed4ff3bb091ae587"
     },
     {
       "id": "03_ai_drafts",
       "path": "supabase/production/ai/03_ai_drafts.sql",
       "rollback": "supabase/production/ai/03_ai_drafts.rollback.sql",
-      "dependsOn": "wt/launch-ai"
+      "dependsOn": "wt/launch-ai",
+      "sha256": "ca8810b38219bbf2846e1a2daa0984001ffc7997b9432104bf25264fb9bc333e"
     }
   ]
 }
