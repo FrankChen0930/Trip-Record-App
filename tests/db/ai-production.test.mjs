@@ -56,6 +56,22 @@ test('production SQL: restricted owners, broker cannot read App or mint grants; 
  const other=rpcClient(f.fixture.actors[1]);assert.equal((await other.rpc('ai_connect_revoke',{p_grant:a.grant})).data,false);
  const denied=await other.rpc('ai_connect_authorize',{p_client:registered.client_id,p_trips:[f.fixture.hiddenTrip??'44000000-0000-4000-8000-999999999999'],p_operations:['list_trips'],p_resource:config.resource,p_hash:hashToken(opaqueToken()),p_redirect:'https://callback.example.test/oauth',p_challenge:opaqueToken()});assert.ok(denied.error);
 });
+test('proposal reader uses only the caller UID wrapper without auth schema access',async()=>{
+ const role='ai_connect_proposal_reader';
+ assert.equal((await db.query("select has_schema_privilege($1,'auth','USAGE') allowed",[role])).rows[0].allowed,false);
+ assert.equal((await db.query("select has_schema_privilege($1,'app_import','USAGE') and has_function_privilege($1,'app_import.uid()','EXECUTE') allowed",[role])).rows[0].allowed,true);
+ const helper=(await db.query("select prosecdef,proconfig from pg_proc where oid='app_import.uid()'::regprocedure")).rows[0];
+ assert.equal(helper.prosecdef,true);assert.ok(helper.proconfig.includes('search_path=""'));
+ await asRole(role,async()=>{
+  assert.equal((await db.query('select app_import.uid() id')).rows[0].id,owner.user);
+  await assert.rejects(db.query('select id from auth.users'));
+ });
+ const guard=(await db.query("select pg_get_functiondef('public.ai_connect_assert_proposal(uuid,uuid)'::regprocedure) body")).rows[0].body;
+ assert.doesNotMatch(guard,/auth\./);assert.match(guard,/app_import\.uid\(\)/);
+ const policies=(await db.query("select qual from pg_policies where schemaname='ai_connect' and policyname in ('proposal_guard','grant_guard','grant_guard_lock')")).rows;
+ assert.equal(policies.length,3);
+ for(const p of policies) {assert.doesNotMatch(p.qual,/auth\./);assert.match(p.qual,/app_import\.uid\(\)/);}
+});
 test('OAuth code: PKCE, redirect, client, audience, expiry and single use',async()=>{
  const a=await authorize();
  for(const extra of [{code_verifier:opaqueToken()},{redirect_uri:'https://wrong.example.test'},{client_id:'44000000-0000-4000-8000-000000000999'},{resource:'https://other.example.test/api/mcp'}]) await assert.rejects(exchange(a,extra));
@@ -159,5 +175,6 @@ test('reverse rollback preserves business rows; repeated rollback; forward reapp
  const before=(await db.query('select count(*)::int n from trip_plans')).rows[0].n;
  for(const name of [...files].reverse()) {const sql=await source(name+'.rollback');await db.exec(sql);await db.exec(sql);}
  assert.equal((await db.query('select count(*)::int n from trip_plans')).rows[0].n,before);
+ assert.equal((await db.query("select count(*)::int n from pg_roles where rolname='ai_connect_proposal_reader'")).rows[0].n,0);
  for(const name of files) await db.exec(await source(name));
 });

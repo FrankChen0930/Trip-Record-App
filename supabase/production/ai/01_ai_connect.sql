@@ -104,14 +104,16 @@ grant execute on function public.ai_connect_authorize(uuid,uuid[],text[],text,te
 
 create role ai_connect_proposal_reader nologin nosuperuser nobypassrls noinherit;
 grant ai_connect_proposal_reader to current_user with inherit true,set true;
-grant usage on schema public,auth,ai_connect to ai_connect_proposal_reader;
-grant execute on function auth.uid() to ai_connect_proposal_reader;
+-- Supabase postgres cannot re-grant auth schema access. Reuse the existing
+-- caller-UID wrapper; it reads request claims and never accepts a caller ID.
+grant usage on schema public,app_import,ai_connect to ai_connect_proposal_reader;
+grant execute on function app_import.uid() to ai_connect_proposal_reader;
 grant select on ai_connect.proposals,ai_connect.grants,ai_connect.clients to ai_connect_proposal_reader;
 grant update(revoked_at) on ai_connect.grants to ai_connect_proposal_reader;
 grant update(enabled) on ai_connect.clients to ai_connect_proposal_reader;
-create policy proposal_guard on ai_connect.proposals for select to ai_connect_proposal_reader using(user_id=auth.uid());
-create policy grant_guard on ai_connect.grants for select to ai_connect_proposal_reader using(user_id=auth.uid());
-create policy grant_guard_lock on ai_connect.grants for update to ai_connect_proposal_reader using(user_id=auth.uid()) with check(revoked_at is not null);
+create policy proposal_guard on ai_connect.proposals for select to ai_connect_proposal_reader using(user_id=app_import.uid());
+create policy grant_guard on ai_connect.grants for select to ai_connect_proposal_reader using(user_id=app_import.uid());
+create policy grant_guard_lock on ai_connect.grants for update to ai_connect_proposal_reader using(user_id=app_import.uid()) with check(revoked_at is not null);
 create policy client_guard_lock on ai_connect.clients for update to ai_connect_proposal_reader using(true) with check(not enabled);
 create policy client_guard on ai_connect.clients for select to ai_connect_proposal_reader using(true);
 create function public.ai_connect_assert_proposal(p_id uuid,p_trip uuid) returns void
@@ -123,7 +125,7 @@ begin
  if not found then return;end if;
  select * into g from ai_connect.grants where id=p.grant_id for share;
  select * into c from ai_connect.clients where id=g.client_id for share;
- if p.trip_id<>p_trip or p.user_id<>auth.uid() or g.id is null or g.user_id<>auth.uid()
+ if p.trip_id<>p_trip or p.user_id<>app_import.uid() or g.id is null or g.user_id<>app_import.uid()
  or g.revoked_at is not null or g.expires_at<=now() or c.id is null or not c.enabled
  or not p.trip_id=any(g.trip_ids) or not p.operation=any(g.operations)
  then raise exception 'PROPOSAL_REFUSED';end if;
