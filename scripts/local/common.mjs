@@ -173,6 +173,12 @@ export async function layerPlan(layer, optional = false) {
   if (files.some(e => (/unlock|rollback/i.test(e.path) || /hotfix\/[^/]*00300/.test(e.path)))) throw new Error('LOCAL_UNSAFE_PLAN');
   return files;
 }
+/**
+ * @param {string} api
+ * @param {string} path
+ * @param {string} key
+ * @param {{ token?: string, method?: string, body?: unknown }} [options]
+ */
 export async function request(api, path, key, { token = key, method = 'GET', body } = {}) {
   loopback(api);
   if (!path.startsWith('/') || path.startsWith('//')) throw new Error('LOCAL_REQUEST_PATH');
