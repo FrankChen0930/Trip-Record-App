@@ -17,7 +17,7 @@
 - `NEXT_PUBLIC_FEATURE_DETAILED_TRANSPORT`
 - `NEXT_PUBLIC_FEATURE_LODGING_ALLOCATION`
 
-Pretrip／付款／records 無獨立 flag，隨 schema／會員功能使用。`NEXT_PUBLIC_FEATURE_AI_IMPORT` **depends on wt/launch-ai**：對方完成 production adapter 與原 App 驗證才開，不能落到 MOCK。AI 額外 env 名稱由對方填 checklist。Realtime 維持程式既有關閉設定。
+Pretrip／付款／records 無獨立 flag，隨 schema／會員功能使用。`NEXT_PUBLIC_FEATURE_AI_IMPORT` 在原 App smoke 後，配合 `AI_IMPORT_ENABLED=true` 才開；production adapter 已整合，設定不完整會拒絕，不回 MOCK。AI env／signing secret 相容性見 `AI_CONNECT.md`。Realtime 維持程式既有關閉設定。
 
 Production 不得啟用 `NEXT_PUBLIC_LOCAL_AUTH`、`R2_ENDPOINT_OVERRIDE`、`MOCK_EXTERNAL_SERVICES`、`NEXT_PUBLIC_MOCK_EXTERNAL_SERVICES`；不提供測試維護憑證 `DB_TEST_URL`、`DB_TEST_DISPOSABLE`、`DB_TEST_CONTAINER`、`SUPABASE_DB_URL`、`SUPABASE_SERVICE_ROLE_KEY`、`BACKUP_SUPABASE_URL`。
 
