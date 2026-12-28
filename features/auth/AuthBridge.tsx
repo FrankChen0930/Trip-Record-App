@@ -14,6 +14,7 @@ import { clearMemoAutosaveQueues } from '@/features/memo/autosaveState';
 import LoginScreen from './components/LoginScreen';
 import { membershipEnabled } from '@/features/management/hooks';
 import { membershipsApi } from '@/features/memberships/api';
+import { bridgeGate } from './bridgeGate';
 
 export function AuthBridge({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
@@ -73,10 +74,13 @@ export function AuthBridge({ children }: { children: React.ReactNode }) {
     return () => { cancelled = true; };
   }, [userId, retry, queryClient]);
 
+  // Wait for this bridge's initial identity reset before mounting any consent fetch.
+  // A later account change must still cancel all work from the previous identity.
   // The OAuth consent page performs its own login and server-verified membership checks.
   // Preserve its PKCE/state query through the existing Supabase Google flow.
-  if (pathname === '/login' || pathname === '/oauth/authorize') return children;
-  if (loading) return <p role="status" className="p-8">確認登入狀態中…</p>;
+  const gate = bridgeGate({ pathname, loading });
+  if (gate === 'children') return children;
+  if (gate === 'loading') return <p role="status" className="p-8">確認登入狀態中…</p>;
   const invitation = membershipEnabled && pathname.startsWith('/invite/');
   if (invitation && !session) return children;
   if (!session) return <LoginScreen />;

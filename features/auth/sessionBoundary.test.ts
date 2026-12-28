@@ -1,6 +1,45 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { resetSessionState, sessionGeneration, assertSessionGeneration, sessionSignal } from './sessionBoundary.ts';
+import { resetSessionState, sessionGeneration, assertSessionGeneration, sessionSignal, createIdentityBoundary, captureSessionOperation, SessionChangedError } from './sessionBoundary.ts';
+
+test('consent captured before the bridge first identity reset fails with SESSION_CHANGED (original bug)', async () => {
+  const event = createIdentityBoundary(() => resetSessionState());
+  const operation = captureSessionOperation();
+  event('INITIAL_SESSION', 'consent-user');
+  assert.equal(operation.signal.aborted, true);
+  assert.throws(() => operation.assert(), { name: 'SessionChangedError', code: 'SESSION_CHANGED' });
+  await assert.rejects(operation.run(() => 'consent'), SessionChangedError);
+});
+
+test('consent captured after the bridge initial reset for the same user passes assert and run', async () => {
+  const event = createIdentityBoundary(() => resetSessionState());
+  event('INITIAL_SESSION', 'consent-user');
+  const operation = captureSessionOperation();
+  assert.equal(operation.userId, 'consent-user');
+  assert.equal(operation.signal.aborted, false);
+  assert.doesNotThrow(() => operation.assert());
+  assert.equal(await operation.run(() => Promise.resolve('consent')), 'consent');
+});
+
+test('an account switch still aborts and invalidates a captured consent operation', async () => {
+  const event = createIdentityBoundary(() => resetSessionState());
+  event('INITIAL_SESSION', 'consent-user');
+  const operation = captureSessionOperation();
+  event('SIGNED_IN', 'different-user');
+  assert.equal(operation.signal.aborted, true);
+  assert.throws(() => operation.assert(), { name: 'SessionChangedError', code: 'SESSION_CHANGED' });
+  await assert.rejects(operation.run(() => 'consent'), SessionChangedError);
+});
+
+test('same-user TOKEN_REFRESHED preserves a captured consent operation', async () => {
+  const event = createIdentityBoundary(() => resetSessionState());
+  event('INITIAL_SESSION', 'consent-user');
+  const operation = captureSessionOperation();
+  event('TOKEN_REFRESHED', 'consent-user');
+  assert.equal(operation.signal.aborted, false);
+  assert.doesNotThrow(() => operation.assert());
+  assert.equal(await operation.run(() => Promise.resolve('consent')), 'consent');
+});
 
 test('reset drops all user preferences, keeps Auth storage and theme, and invalidates pending work', () => {
   const values = new Map(['my_member_id', 'plan-panel-sizes:v1', 'trip_a_dayZero', 'trip_b_photoDay', 'app-theme', 'sb-127-auth-token'].map(key => [key, 'synthetic']));
