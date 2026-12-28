@@ -36,7 +36,7 @@ export function connectionResolver(lookup: GrantLookup, issuer: UserTokenIssuer,
  return { async resolve(token) {
   const hash = createHash('sha256').update(token).digest('hex');
   const grant = await lookup.lookup(hash);
-  if (!grant || grant.trip_ids.length !== 1) throw new Error('CONNECTION_REQUIRED');
+  if (!grant || !grant.trip_ids.length) throw new Error('CONNECTION_REQUIRED');
   const client = clientFor(await issuer.issue(grant.user_id));
   const repository = new SupabaseRepository(client);
   const checkMember = async () => {
@@ -48,7 +48,7 @@ export function connectionResolver(lookup: GrantLookup, issuer: UserTokenIssuer,
   return { grant, context,
    // 'human' is the existing core policy vocabulary, not evidence of consent.
    // Grant validation above and below supplies external authorization separately.
-   port: new GrantedReadPort(client, grant.trip_ids),
+   port: new GrantedReadPort(client, grant.trip_ids), client,
    async recheck() {
     const current = await lookup.lookup(hash);
     if (JSON.stringify(current) !== JSON.stringify(grant)) throw new Error('CONNECTION_CHANGED');
@@ -62,7 +62,7 @@ interface QueryResult { rows: Record<string, unknown>[] }
 interface SqlPool { query(sql: string, values?: unknown[]): Promise<QueryResult>; end(): Promise<void> }
 /** Dedicated DB login must have ONLY ai_connect_broker membership. No App data ACLs.
  * Runtime rejects superuser/BYPASSRLS/owner connections. */
-export function brokerLookup(databaseUrl: string): GrantLookup & { close(): Promise<void> } {
+export function brokerLookup(databaseUrl: string, oauth = false, resource?: string): GrantLookup & { close(): Promise<void> } {
  const target = new URL(databaseUrl);
  if (!['postgres:', 'postgresql:'].includes(target.protocol) ||
   (!['127.0.0.1', 'localhost'].includes(target.hostname) && target.searchParams.get('sslmode') !== 'verify-full')) throw new Error('BROKER_TLS_REQUIRED');
@@ -81,11 +81,11 @@ export function brokerLookup(databaseUrl: string): GrantLookup & { close(): Prom
    from pg_roles r where r.rolname=current_user`);
   const role = check.rows[0];
   if (!role || role.rolsuper || role.rolbypassrls || role.rolcreaterole || role.rolcreatedb || !role.broker || role.app_read || role.other_roles || role.can_insert) throw new Error('BROKER_ROLE_REFUSED');
-  const { rows } = await pool.query(`select g.id,g.user_id,g.member_id,g.trip_ids,g.version
+  const { rows } = await pool.query(`select g.id,g.user_id,g.member_id,g.trip_ids,g.version,g.operations
    from ai_connect.tokens t join ai_connect.grants g on g.id=t.grant_id
    join ai_connect.clients c on c.id=g.client_id
    where t.hash=$1 and t.expires_at>now() and g.expires_at>now()
-   and g.revoked_at is null and c.enabled and g.operations=array['list_trips']::text[]`, [hash]);
+   and g.revoked_at is null and c.enabled ${oauth ? "and t.kind='access' and not t.used and g.resource=$2" : "and g.operations=array['list_trips']::text[]"}`, oauth ? [hash,resource] : [hash]);
   return rows.length === 1 ? rows[0] as unknown as ConnectionGrant : null;
  } };
 }
@@ -101,7 +101,7 @@ export function configuredResolver(env: NodeJS.ProcessEnv = process.env): Connec
   if (role !== 'anon') throw new Error('PUBLIC_API_KEY_REQUIRED');
  }
  const issuer = supabaseUserIssuer(env.AI_CONNECT_SUPABASE_JWT_SECRET!);
- const lookup = brokerLookup(env.AI_CONNECT_BROKER_DATABASE_URL!);
+ const lookup = brokerLookup(env.AI_CONNECT_BROKER_DATABASE_URL!, env.AI_CONNECT_ENABLED === 'true', env.AI_CONNECT_ENABLED === 'true' ? `${new URL(env.AI_CONNECT_ORIGIN!).origin}/api/mcp` : undefined);
  const resolver = connectionResolver(lookup, issuer, jwt =>
   createClient(url.origin, env.AI_CONNECT_SUPABASE_ANON_KEY!, {
    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },

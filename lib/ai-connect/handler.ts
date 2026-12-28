@@ -3,10 +3,10 @@ import { executeRead } from '../ai-ops/service.ts';
 import type { ReadPort } from '../ai-ops/port.ts';
 import type { RequestContext } from '../server/context.ts';
 export interface ConnectionGrant {
- id: string; user_id: string; member_id: string; trip_ids: string[]; version: number;
+ id: string; user_id: string; member_id: string; trip_ids: string[]; version: number; operations?: string[];
 }
 export interface ReadConnection {
- grant: ConnectionGrant; context: RequestContext; port: ReadPort;
+ grant: ConnectionGrant; context: RequestContext; port: ReadPort; client?: import('@supabase/supabase-js').SupabaseClient;
  /** Reload token, grant, client and current membership. Refuse on any change. */
  recheck(): Promise<void>;
 }
