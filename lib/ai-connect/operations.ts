@@ -25,12 +25,11 @@ async function executeOperation(connection: ReadConnection,operation: unknown,in
  const i = input as Record<string,unknown>;
  if (Object.keys(i).some(k=>['operation','actor','userId','memberId','channel','grant','confirmed','authorizationId'].includes(k))) throw new OAuthError('INVALID_INPUT');
  if (!(connection.grant.operations ?? ['list_trips']).includes(operation)) throw new OAuthError('FORBIDDEN',403);
- if(operation==='add_expense') throw new OAuthError('WRITE_TOOLS_DISABLED',403);
  const creating=operation==='create_trip';
  const tripId = operation === 'list_trips' ? undefined : typeof i.scope === 'object' && i.scope ? (i.scope as Record<string,unknown>).tripId : i.tripId;
  if (!creating && operation !== 'list_trips' && (typeof tripId !== 'string' || !connection.grant.trip_ids.includes(tripId))) throw new OAuthError('NOT_FOUND',404);
  let result: unknown;
- if((supportedProposals as readonly string[]).includes(operation)) {
+ if((supportedProposals as readonly string[]).includes(operation) && !['add_candidates','create_plan_draft'].includes(operation)) {
   if(process.env.AI_CONNECT_WRITES_ENABLED!=='true' || !connection.client) throw new OAuthError('WRITE_TOOLS_DISABLED',403);
   parseProposal(operation as ProposalOperation,i);
   if(requiredScopes(operation as ProposalOperation,i).some(s=>!connection.grant.operations?.includes(s))) throw new OAuthError('FORBIDDEN',403);
@@ -55,6 +54,10 @@ async function executeOperation(connection: ReadConnection,operation: unknown,in
    // Only prepare is reachable from a tool. No confirm/execute method is exposed here.
    const scope = i.scope as Record<string,unknown> | undefined;
    if (!scope || typeof tripId !== 'string') throw new OAuthError('INVALID_INPUT');
+   await authorizeTripAction(connection.context,tripId,'ai_add');
+   if(operation==='add_candidates' || operation==='create_plan_draft') parseProposal(operation,i);
+   const prior=operation==='undo_action'?null:await importRpc<{id:string;preview:Record<string,unknown>;receipt?:unknown}|null>(connection.client,'ai_connect_find_proposal',{p_grant:connection.grant.id,p_trip:tripId,p_operation:operation,p_input:i});
+   if(prior) return {ok:true as const,data:{...prior.preview,status:'pending',authorizationId:prior.id,confirmationUrl:`${origin}/trip/${tripId}/ai-confirm/${prior.id}`,...(prior.receipt?{receipt:prior.receipt}:{})}};
    const preparation = parsePreparation({operation,...i,scope:{...scope,expectedVersion:scope.expectedVersion ?? await service.version(tripId)}});
    const preview = await service.prepare(preparation);
    await importRpc(connection.client,'ai_connect_proposal',{p_action:'create',p_id:preview.authorizationId,p_grant:connection.grant.id,p_trip:tripId,p_operation:operation,p_content:preparation,p_preview:preview});

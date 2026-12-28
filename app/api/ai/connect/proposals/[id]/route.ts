@@ -20,8 +20,8 @@ async function handle(request: Request,params: Promise<{id:string}>) {
   if(!stage1.error && stage1.data) {
    if(request.method==='GET') return json(stage1.data);
    const body=await boundedJson(request);
-   if(Object.keys(body).some(k=>!['hash','version','groupId'].includes(k)) || typeof body.hash!=='string' || !Number.isInteger(body.version)) return json({error:'RECONFIRM_REQUIRED'},409);
-   const result=await importRpc(auth.client,'ai_create_proposal',{p_action:'confirm',p_id:id,p_hash:body.hash,p_version:body.version,p_group:body.groupId??null});
+   if(Object.keys(body).some(k=>!['hash','version','groupId','expenseConfirmation'].includes(k)) || typeof body.hash!=='string' || !Number.isInteger(body.version)) return json({error:'RECONFIRM_REQUIRED'},409);
+   const result=await importRpc(auth.client,'ai_create_proposal',{p_action:'confirm',p_id:id,p_hash:body.hash,p_version:body.version,p_group:body.groupId??null,...(stage1.data.operation==='add_expense'?{p_expense_confirmation:body.expenseConfirmation??null}:{})});
    return json(result);
   }
 

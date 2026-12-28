@@ -30,7 +30,9 @@ export function mcpHandler(resolver: ConnectionResolver) {
    server=new Server({name:'travel-record',version:'1.0.0'},{capabilities:{tools:{}}});
    server.setRequestHandler(ListToolsRequestSchema,async()=>{
     operationHandled=true;
-    const result={tools:mcpTools.filter(t=>t.name!=='add_expense' && (connection.grant.operations??[]).includes(t.name) && (!(writeOperations as readonly string[]).includes(t.name) || process.env.AI_CONNECT_WRITES_ENABLED==='true'))};
+    const available=process.env.AI_CONNECT_WRITES_ENABLED==='true' && connection.client?await connection.client.rpc('ai_connect_proposals_supported'):null;
+    const usable=Array.isArray(available?.data)?available.data:[];
+    const result={tools:mcpTools.filter(t=>(connection.grant.operations??[]).includes(t.name) && (!(writeOperations as readonly string[]).includes(t.name) || (process.env.AI_CONNECT_WRITES_ENABLED==='true' && (t.name==='undo_action'?usable.includes('add_candidates'):usable.includes(t.name)))))};
     await connection.recheck();return result;
    });
    server.setRequestHandler(CallToolRequestSchema,async r=>{

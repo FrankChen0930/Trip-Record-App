@@ -1,8 +1,8 @@
 import { createHash, randomBytes } from 'node:crypto';
 export const operations = ['list_trips','get_itinerary','list_candidates','get_vote_summary','list_drafts','list_activity','add_candidates','create_plan_draft','undo_action','create_trip','add_flight','add_lodging','add_expense'] as const;
-export const supportedScopes = operations.filter(o=>o!=='add_expense');
-export const supportedProposals = ['create_trip','add_flight','add_lodging'] as const;
-export const writeOperations = ['add_candidates','create_plan_draft','undo_action',...supportedProposals,'add_expense'] as const;
+export const supportedScopes = operations;
+export const supportedProposals = ['create_trip','add_flight','add_lodging','add_expense','add_candidates','create_plan_draft'] as const;
+export const writeOperations = ['undo_action',...supportedProposals] as const;
 export function proposalsSupported(env: NodeJS.ProcessEnv = process.env) { return env.AI_CONNECT_WRITES_ENABLED==='true' ? [...supportedProposals] : []; }
 export const hashToken = (value: string) => createHash('sha256').update(value).digest('hex');
 export const opaqueToken = () => randomBytes(32).toString('base64url');
@@ -34,6 +34,9 @@ export function authorizationInput(params: URLSearchParams, config: ReturnType<t
 export class OAuthStore {
  private db: OAuthDatabase;
  constructor(db: OAuthDatabase) {this.db=db;}
+ async proposalsAvailable(): Promise<string[]> {
+  return this.db.transaction(async sql=>{const r=await sql.query('select public.ai_connect_proposals_supported() operations');return r.rows[0].operations as string[];});
+ }
  async close() {await this.db.close?.();}
  async register(body: Record<string, unknown>, config: ReturnType<typeof oauthConfig>) {
   if (Object.keys(body).some(k => !['client_name','redirect_uris','token_endpoint_auth_method','grant_types','response_types'].includes(k)) ||

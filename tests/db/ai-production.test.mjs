@@ -14,7 +14,7 @@ import {oauthEndpoint,consentPreview} from '../../lib/ai-connect/http.ts';
 import {requireMember} from '../../lib/serverAuth.ts';
 import {runOperation} from '../../lib/ai-connect/operations.ts';
 let f,db,store,client,owner,config,registered,migrationRole;
-const files=['01_ai_connect','02_ai_confirmations','03_ai_drafts','04_ai_create'];
+const files=['01_ai_connect','02_ai_confirmations','03_ai_drafts','04_ai_create','05_ai_expense'];
 const source=n=>readFile(new URL(`../../supabase/production/ai/${n}.sql`,import.meta.url),'utf8');
 const quoteRole=role=>'"'+role.replaceAll('"','""')+'"';
 // Preserve the first SQL error before a failed transaction can hide it behind 25P02.
@@ -272,6 +272,37 @@ test('PG17 revoke or disable first blocks then refuses confirm and execute witho
   await db.query('update ai_connect.clients set enabled=true where id=$1',[registered.client_id]);
  }
 }));
+test('Sites candidate/draft input binds server snapshot; pending and committed resends keep ID/receipt',async()=>{
+ const {trip,candidate}=await freshDraftTrip();
+ const a=await authorize(['add_candidates','create_plan_draft','add_expense'],trip);
+ // Use the same caller-scoped resolver used by deployment transports.
+ const tokens=await exchange(a);
+ const lookup={async lookup(hash){return asRole('ai_connect_broker',async()=>(await db.query("select g.id,g.user_id,g.member_id,g.trip_ids,g.operations,g.version from ai_connect.tokens t join ai_connect.grants g on g.id=t.grant_id where t.hash=$1 and not t.used and t.expires_at>now() and g.revoked_at is null",[hash])).rows[0]??null);}};
+ const c=await connectionResolver(lookup,{async issue(){return 'offline-'+owner.user;}},()=>client).resolve(tokens.access_token);
+ let rechecks=0;const originalRecheck=c.recheck;c.recheck=async()=>{rechecks++;await originalRecheck();};
+ const invoke=async(op,input)=>{const before=rechecks;const result=await runOperation(c,op,input,config.issuer);assert.equal(rechecks,before+1);return result;};
+ const service=await internalSession(client,'offline-'+owner.user);
+ const before=process.env.AI_CONNECT_WRITES_ENABLED;process.env.AI_CONNECT_WRITES_ENABLED='true';
+ try {
+  for(const [op,input] of [
+   ['add_candidates',{scope:{tripId:trip,requestId:'synthetic-sites-candidates'},candidates:[{clientRef:'s1',name:'合成新候選',category:'attraction'}],selectedRefs:['s1']}],
+   ['create_plan_draft',{scope:{tripId:trip,requestId:'synthetic-sites-draft'},name:'合成 Sites 草案',active:false,placements:[{candidateId:candidate,day:1,start:'09:00',end:'10:00'}]}],
+  ]) {
+   const p=await invoke(op,input);
+   assert.equal(p.data.confirmationUrl,`${config.issuer}/trip/${trip}/ai-confirm/${p.data.authorizationId}`);
+   assert.equal((await invoke(op,input)).data.authorizationId,p.data.authorizationId);
+   const saved=await client.rpc('ai_connect_proposal',{p_action:'read',p_id:p.data.authorizationId});assert.equal(saved.error,null);assert.ok(saved.data.content.scope.expectedVersion);
+   await service.confirm(trip,p.data.authorizationId);const result=await service.execute({...saved.data.content,authorizationId:p.data.authorizationId});
+   const replay=await invoke(op,input);assert.equal(replay.data.authorizationId,p.data.authorizationId);assert.deepEqual(replay.data.receipt.createdIds,result.data.receipt.createdIds);assert.ok(!('actorId' in replay.data.receipt));
+   if(op==='add_candidates') {
+    await asRole('authenticated',async()=>assert.rejects(db.query("select public.ai_create_proposal('prepare',p_grant=>$1,p_operation=>'add_expense',p_input=>$2) value",[a.grant,JSON.stringify({scope:input.scope,expense:{name:'合成衝突費用',amount:100,currency:'JPY',date:'2035-01-17'}})]),/IDEMPOTENCY_CONTENT_CONFLICT/));
+   }
+   const changed=op==='add_candidates'?{...input,selectedRefs:['other']}:{...input,name:'合成不同草案'};
+   await assert.rejects(invoke(op,changed),/IDEMPOTENCY_CONTENT_CONFLICT|INVALID_INPUT/);
+  }
+ }finally {if(before===undefined) delete process.env.AI_CONNECT_WRITES_ENABLED;else process.env.AI_CONNECT_WRITES_ENABLED=before;}
+});
+
 test('reverse rollback preserves business rows; repeated rollback; forward reapply',async()=>checkedStep('reverse rollback/reapply',async()=>{
  const before=await businessSnapshot();
  assert.equal((await db.query("select has_schema_privilege('ai_ops_confirmation_writer','public','CREATE') allowed")).rows[0].allowed,false);

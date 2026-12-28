@@ -1,3 +1,4 @@
+import { currencyExponents, fromDecimal, type Currency } from '../domain/money.ts';
 /** Stage 1 input contract from the Sites appendix. No identity fields are accepted. */
 export const proposalSchemas = {
  "create_trip": {
@@ -400,14 +401,223 @@ export const proposalSchemas = {
    "lodging"
   ],
   "additionalProperties": false
+ },
+ "add_expense": {
+  "type": "object",
+  "properties": {
+   "scope": {
+    "type": "object",
+    "properties": {
+     "tripId": {
+      "type": "string",
+      "format": "uuid"
+     },
+     "requestId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "description": "同一提案重試必須使用相同的請求編號。"
+     }
+    },
+    "required": [
+     "tripId",
+     "requestId"
+    ],
+    "additionalProperties": false
+   },
+   "expense": {
+    "type": "object",
+    "properties": {
+     "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 120
+     },
+     "amount": {
+      "type": "number",
+      "exclusiveMinimum": 0
+     },
+     "currency": {
+      "type": "string",
+      "pattern": "^[A-Z]{3}$"
+     },
+     "date": {
+      "type": "string",
+      "format": "date"
+     }
+    },
+    "required": [
+     "name",
+     "amount",
+     "currency",
+     "date"
+    ],
+    "additionalProperties": false
+   }
+  },
+  "required": [
+   "scope",
+   "expense"
+  ],
+  "additionalProperties": false
+ },
+ "add_candidates": {
+  "type": "object",
+  "properties": {
+   "scope": {
+    "type": "object",
+    "properties": {
+     "tripId": {
+      "type": "string",
+      "format": "uuid"
+     },
+     "requestId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "description": "同一提案重試必須使用相同的請求編號。"
+     }
+    },
+    "required": [
+     "tripId",
+     "requestId"
+    ],
+    "additionalProperties": false
+   },
+   "candidates": {
+    "type": "array",
+    "items": {
+     "type": "object",
+     "properties": {
+      "clientRef": {
+       "type": "string",
+       "minLength": 1,
+       "maxLength": 128
+      },
+      "name": {
+       "type": "string",
+       "minLength": 1,
+       "maxLength": 500
+      },
+      "category": {
+       "type": "string",
+       "minLength": 1,
+       "maxLength": 64
+      }
+     },
+     "required": [
+      "clientRef",
+      "name",
+      "category"
+     ],
+     "additionalProperties": false
+    },
+    "minItems": 1,
+    "maxItems": 50
+   },
+   "selectedRefs": {
+    "type": "array",
+    "items": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 128
+    },
+    "minItems": 1,
+    "maxItems": 50
+   }
+  },
+  "required": [
+   "scope",
+   "candidates",
+   "selectedRefs"
+  ],
+  "additionalProperties": false
+ },
+ "create_plan_draft": {
+  "type": "object",
+  "properties": {
+   "scope": {
+    "type": "object",
+    "properties": {
+     "tripId": {
+      "type": "string",
+      "format": "uuid"
+     },
+     "requestId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "description": "同一提案重試必須使用相同的請求編號。"
+     }
+    },
+    "required": [
+     "tripId",
+     "requestId"
+    ],
+    "additionalProperties": false
+   },
+   "name": {
+    "type": "string",
+    "minLength": 1,
+    "maxLength": 80
+   },
+   "active": {
+    "type": "boolean",
+    "enum": [
+     false
+    ]
+   },
+   "placements": {
+    "type": "array",
+    "items": {
+     "type": "object",
+     "properties": {
+      "candidateId": {
+       "type": "string",
+       "format": "uuid"
+      },
+      "day": {
+       "type": "integer",
+       "minimum": 0,
+       "maximum": 9999
+      },
+      "start": {
+       "type": "string",
+       "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"
+      },
+      "end": {
+       "type": "string",
+       "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"
+      }
+     },
+     "required": [
+      "candidateId",
+      "day",
+      "start",
+      "end"
+     ],
+     "additionalProperties": false
+    },
+    "minItems": 1,
+    "maxItems": 50
+   }
+  },
+  "required": [
+   "scope",
+   "name",
+   "active",
+   "placements"
+  ],
+  "additionalProperties": false
  }
 } as const;
 export type ProposalOperation = keyof typeof proposalSchemas;
 export interface Endpoint { airport: string; date: string; time: string; timezone: string; terminal?: string }
 export interface FlightInput { flightNumber: string; departure: Endpoint; arrival: Endpoint; status: 'tentative'|'confirmed' }
 export interface LodgingInput { name: string; address?: string; checkIn: string; checkOut: string; timezone: string; status: 'tentative'|'confirmed'; url?: string }
+export interface ExpenseInput {name:string;amount:number;currency:string;date:string}
 export interface CreateInput { requestId: string; name: string; startDate: string; endDate: string; timezone: string; currency?: string; travelers?: number; flights?: FlightInput[]; lodgings?: LodgingInput[]; note?: string }
-interface Schema { type: string; properties?: Record<string,Schema>; required?: readonly string[]; additionalProperties?: boolean; items?: Schema; minItems?: number; maxItems?: number; minLength?: number; maxLength?: number; format?: string; pattern?: string; enum?: readonly string[]; minimum?: number; maximum?: number }
+interface Schema { type: string; properties?: Record<string,Schema>; required?: readonly string[]; additionalProperties?: boolean; items?: Schema; minItems?: number; maxItems?: number; minLength?: number; maxLength?: number; format?: string; pattern?: string; enum?: readonly unknown[]; minimum?: number; maximum?: number; exclusiveMinimum?: number }
 const invalid = (): never => { throw new Error('INVALID_INPUT'); };
 export function validDate(s: string) {
  const ms=Date.parse(s+'T00:00:00Z');
@@ -428,6 +638,10 @@ function validate(s: Schema,v: unknown): void {
   if(!t.trim() || t.length<(s.minLength??0) || t.length>(s.maxLength??Infinity) || (s.pattern && !new RegExp(s.pattern).test(t)) || (s.enum && !s.enum.includes(t))) invalid();
   if(s.format==='date' && !validDate(t)) invalid();
   if(s.format==='uuid' && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(t)) invalid();
+ } else if(s.type==='boolean') {
+  if(typeof v!=='boolean' || (s.enum && !s.enum.includes(v))) invalid();
+ } else if(s.type==='number') {
+  if(typeof v!=='number' || !Number.isFinite(v) || v <= (s.exclusiveMinimum??-Infinity)) invalid();
  } else if(s.type==='integer' && (!Number.isInteger(v) || Number(v)<s.minimum! || Number(v)>s.maximum!)) invalid();
 }
 export function timezone(zone: string) {
@@ -444,6 +658,11 @@ export function instant(e: Endpoint) {
 }
 export function parseProposal(operation: ProposalOperation,input: unknown): CreateInput | {scope:{tripId:string;requestId:string};flight?:FlightInput;lodging?:LodgingInput} {
  validate(proposalSchemas[operation],input);
+ if(operation==='add_expense') {
+  const e=(input as {expense:ExpenseInput}).expense;
+  if(!Object.hasOwn(currencyExponents,e.currency)) invalid();
+  try {const m=fromDecimal(String(e.amount),e.currency as Currency);if(!Number.isSafeInteger(Number(m.amountMinor))) invalid();} catch {invalid();}
+ }
  const i=input as CreateInput & {flight?:FlightInput;lodging?:LodgingInput};
  if(operation==='create_trip') {
   timezone(i.timezone);

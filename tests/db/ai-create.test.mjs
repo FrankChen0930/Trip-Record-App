@@ -29,11 +29,13 @@ async function grant({ops=['list_trips','get_itinerary','create_trip','add_fligh
 const prepare=(g,i=input(),op='create_trip')=>rpc('ai_create_proposal',{p_action:'prepare',p_grant:g,p_operation:op,p_input:i});
 const confirm=(p,group=f.fixture.group,more={})=>rpc('ai_create_proposal',{p_action:'confirm',p_id:p.id,p_hash:p.hash,p_version:p.version,p_group:group,...more});
 before(async()=>{
- f=await pgliteFixture();db=f.db;owner=f.fixture.actors[0];
+ f=await pgliteFixture({disposableReal:true});db=f.db;owner=f.fixture.actors[0];
  await db.exec('create role synthetic_create_migration_owner nosuperuser nobypassrls createrole inherit;grant postgres to synthetic_create_migration_owner with inherit true,set false;grant app_import_adapter to synthetic_create_migration_owner with admin true,inherit false,set false');
- for(const name of ['01_ai_connect','02_ai_confirmations','03_ai_drafts','04_ai_create']) {
+ for(const name of ['01_ai_connect','02_ai_confirmations','03_ai_drafts','04_ai_create','05_ai_expense']) {
   try {await migrate(name);} catch(e){await db.exec('rollback');throw new Error(name+': '+e.message,{cause:e});}
  }
+ await db.query("update trip_members set nickname='合成付款人' where id=$1",[owner.member]);
+ await db.query("update trip_members set nickname='合成分帳人' where id=$1",[f.fixture.actors[1].member]);
  clientId=(await db.query("insert into ai_connect.clients(name,redirect_uris) values('合成連線',array['https://callback.example.test/oauth']) returning id")).rows[0].id;
 });
 after(async()=>db?.close());
@@ -168,7 +170,65 @@ test('mid-transaction booking failure rolls back trip and all bookings',async()=
 });
 test('rollback, repeated rollback and reapply preserve business rows',async()=>{
  const before=(await db.query('select count(*)::int n from trips')).rows[0].n;
- for(let n=0;n<2;n++) {try {await migrate('04_ai_create.rollback');}catch(e){await db.exec('rollback');throw e;}}
+ for(let n=0;n<2;n++) {try {await migrate('05_ai_expense.rollback');await migrate('04_ai_create.rollback');}catch(e){await db.exec('rollback');throw e;}}
  assert.equal((await db.query('select count(*)::int n from trips')).rows[0].n,before);
- await migrate('04_ai_create');
+ await migrate('04_ai_create');await migrate('05_ai_expense');
+});
+
+test('expense proposal validates date, minor units and explicit custom split; one atomic receipt',async()=>{
+ const g=await grant({ops:['list_trips','add_expense'],mode:'trips',trips:[f.fixture.trip]});
+ const i={scope:{tripId:f.fixture.trip,requestId:randomUUID()},expense:{name:'合成午餐',amount:12.34,currency:'USD',date:'2035-01-17'}};
+ const p=await prepare(g,i,'add_expense');assert.equal(p.result,null);assert.ok(p.members.length);
+ assert.equal((await prepare(g,i,'add_expense')).id,p.id);
+ await assert.rejects(prepare(g,{...i,expense:{...i.expense,name:'其他'}},'add_expense'),/IDEMPOTENCY_CONTENT_CONFLICT/);
+ await assert.rejects(confirm(p),/INVALID_INPUT/);
+ const nickname=p.members[0].name,other=p.members[1].name;
+ const choice={payer:nickname,splits:{[nickname]:5,[other]:7.34}};
+ await assert.rejects(confirm(p,null,{p_expense_confirmation:{payer:nickname,splits:{[nickname]:12}}}),/INVALID_INPUT/);
+ await assert.rejects(confirm(p,null,{p_expense_confirmation:{payer:'不在旅程',splits:{[nickname]:12.34}}}),/INVALID_INPUT/);
+ const before=(await db.query('select count(*)::int n from trip_expenses')).rows[0].n;
+ await db.exec("create function public.synthetic_fail_expense() returns trigger language plpgsql as $$begin raise exception 'SYNTHETIC_FAILURE';end $$;create trigger synthetic_fail_expense before insert on trip_expenses for each row execute function public.synthetic_fail_expense()");
+ try {await assert.rejects(confirm(p,null,{p_expense_confirmation:choice}),/SYNTHETIC_FAILURE/);}finally {await db.exec('drop trigger synthetic_fail_expense on trip_expenses;drop function public.synthetic_fail_expense()');}
+ assert.equal((await rpc('ai_create_proposal',{p_action:'read',p_id:p.id})).result,null);
+ const r=await confirm(p,null,{p_expense_confirmation:choice});
+ assert.equal(r.result.createdIds.length,1);
+ assert.deepEqual((await confirm(p)).result,r.result);
+ assert.equal((await db.query('select count(*)::int n from trip_expenses')).rows[0].n,before+1);
+ const row=(await db.query('select * from trip_expenses where id=$1',[r.result.createdIds[0]])).rows[0];
+ assert.deepEqual(row.split_details,choice.splits);assert.equal(row.payer,nickname);
+ assert.equal(Number(row.amount_minor),1234);assert.equal(row.split_type,'custom');assert.equal(row.currency,'USD');assert.equal(row.created_by,owner.member);assert.equal(row.expense_date.toISOString().slice(0,10),'2035-01-17');
+ for(const e of [{amount:0},{amount:-1},{amount:1.001},{currency:'KRW',amount:1.2},{currency:'CAD'},{date:'2035-01-21'},{date:'2035-02-30'}]) await assert.rejects(prepare(g,{scope:{...i.scope,requestId:randomUUID()},expense:{...i.expense,...e}},'add_expense'));
+});
+test('PG17 two backends: concurrent first confirms block, then return one execution/receipt for trip and expense',async(t)=>{
+ if(!db.openPeer) {t.skip('PGlite cannot prove two-backend contention; run ai-create on PG17');return;}
+ const g=await grant({ops:['create_trip','add_flight','add_lodging','add_expense']});
+ const trip=await prepare(g);
+ // Reuse the existing synthetic trip for expense.
+ const expense=await prepare(g,{scope:{tripId:f.fixture.trip,requestId:randomUUID()},expense:{name:'合成競爭支出',amount:100,currency:'JPY',date:'2035-01-17'}},'add_expense');
+ const peers=await Promise.all([db.openPeer(),db.openPeer()]);
+ try {
+  for(const peer of peers) {await peer.query("select set_config('request.jwt.claims',$1,false)",[JSON.stringify({sub:owner.user,role:'authenticated'})]);await peer.exec("set role authenticated;set statement_timeout='8s'");}
+  const pids=await Promise.all(peers.map(peer=>peer.query('select pg_backend_pid() pid')));assert.notEqual(pids[0].rows[0].pid,pids[1].rows[0].pid);
+  for(const p of [trip,expense]) {
+   const choice=p.operation==='add_expense'?{payer:p.members[0].name,splits:{[p.members[0].name]:100}}:null;
+   const table=p===trip?'trips':'trip_expenses',before=(await db.query(`select count(*)::int n from ${table}`)).rows[0].n;
+   const query="select public.ai_create_proposal('confirm',p_id=>$1,p_hash=>$2,p_version=>$3,p_group=>$4,p_expense_confirmation=>$5) value",args=[p.id,p.hash,p.version,f.fixture.group,choice?JSON.stringify(choice):null];
+   await peers[0].exec('begin');const first=await peers[0].query(query,args);
+   const pending=peers[1].query(query,args);let blocked=false;
+   for(let n=0;n<100;n++) {if((await db.query('select cardinality(pg_blocking_pids($1))>0 blocked',[pids[1].rows[0].pid])).rows[0].blocked){blocked=true;break;}await new Promise(r=>setTimeout(r,20));}
+   assert.equal(blocked,true);await peers[0].exec('commit');const second=await pending;
+   assert.deepEqual(first.rows[0].value.result,second.rows[0].value.result);
+   assert.equal((await db.query(`select count(*)::int n from ${table}`)).rows[0].n,before+1);
+  }
+  t.diagnostic('PG17_AI_CREATE_TWO_BACKENDS_ONE_EXECUTION');
+ }finally {await peers[0].exec('rollback');await Promise.all(peers.map(peer=>peer.close()));}
+});
+test('discovery capability RPC works for broker with Import disabled; no App data access',async()=>{
+ await db.exec('set role ai_connect_broker');
+ try {
+  assert.deepEqual((await db.query('select public.ai_connect_proposals_supported() ops')).rows[0].ops,['create_trip','add_flight','add_lodging','add_expense']);
+  await assert.rejects(db.query('select * from app_import.state'));
+  await assert.rejects(db.query('select * from trip_expenses'));
+ }finally {await db.exec('reset role');}
+ assert.equal((await db.query('select enabled from app_import.state')).rows[0].enabled,false);
 });

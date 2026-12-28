@@ -38,3 +38,18 @@ test('schema string/integer bounds, urls and scoped identities are strict',()=>{
  assert.throws(()=>parseProposal('add_flight',{scope:{tripId:'invalid',requestId:'synthetic'},flight:flight()}));
  assert.throws(()=>parseProposal('add_flight',{scope:{tripId:'44000000-0000-4000-8000-000000000001',requestId:'synthetic',actor:'forged'},flight:flight()}));
 });
+test('Sites Stage 2 schemas accept exact expense/candidate/draft inputs and reject caller versions',()=>{
+ const scope={tripId:'44000000-0000-4000-8000-000000000001',requestId:'synthetic-stage2'};
+ const expense={name:'合成餐費',amount:12.34,currency:'USD',date:'2035-01-17'};
+ assert.ok(parseProposal('add_expense',{scope,expense}));
+ for(const e of [{amount:0},{amount:-1},{amount:Infinity},{amount:NaN},{amount:1.001},{amount:0.001},{amount:1.2,currency:'JPY'},{amount:1.2,currency:'KRW'},{currency:'CAD'},{currency:'usd'},{amount:1e20},{date:'2035-02-30'},{payer:'不接受外部付款人'}]) assert.throws(()=>parseProposal('add_expense',{scope,expense:{...expense,...e}}));
+ assert.ok(parseProposal('add_expense',{scope,expense:{...expense,currency:'KRW',amount:100}}));
+ const candidates={scope,candidates:[{clientRef:'s1',name:'合成景點',category:'attraction'}],selectedRefs:['s1']};
+ const draft={scope,name:'合成草案',active:false,placements:[{candidateId:scope.tripId,day:1,start:'09:00',end:'10:00'}]};
+ assert.ok(parseProposal('add_candidates',candidates));assert.ok(parseProposal('create_plan_draft',draft));
+ for(const [op,i] of [['add_candidates',candidates],['create_plan_draft',draft],['add_expense',{scope,expense}]] as const) assert.throws(()=>parseProposal(op,{...i,scope:{...scope,expectedVersion:'forged'}}));
+ assert.throws(()=>parseProposal('add_candidates',{...candidates,candidates:Array(51).fill(candidates.candidates[0])}));
+ assert.throws(()=>parseProposal('add_candidates',{...candidates,selectedRefs:[]}));
+ assert.throws(()=>parseProposal('create_plan_draft',{...draft,active:true}));
+ assert.throws(()=>parseProposal('create_plan_draft',{...draft,placements:[{...draft.placements[0],start:'24:00'}]}));
+});

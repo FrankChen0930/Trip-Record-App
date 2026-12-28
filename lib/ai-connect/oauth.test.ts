@@ -38,14 +38,14 @@ test('production import requires explicit server enablement and never chooses a 
  assert.equal(localImportEnabled({NODE_ENV:'production',NEXT_PUBLIC_FEATURE_AI_IMPORT:'1',AI_IMPORT_ENABLED:'true'}),true);
  assert.equal(localImportEnabled({NODE_ENV:'production',AI_IMPORT_ENABLED:'true'}),false);
 });
-test('discovery advertises only usable Stage 1 proposals and keeps five read scopes',async()=>{
+test('discovery advertises only usable installed proposals and keeps five read scopes',async()=>{
  const old={AI_CONNECT_ENABLED:process.env.AI_CONNECT_ENABLED,AI_CONNECT_ORIGIN:process.env.AI_CONNECT_ORIGIN,AI_CONNECT_WRITES_ENABLED:process.env.AI_CONNECT_WRITES_ENABLED};
  Object.assign(process.env,{AI_CONNECT_ENABLED:'true',AI_CONNECT_ORIGIN:config.issuer});
  try {for(const enabled of [false,true]) {
   process.env.AI_CONNECT_WRITES_ENABLED=String(enabled);
-  const r=await oauthEndpoint(new Request(config.issuer+'/.well-known/oauth-authorization-server'),'metadata');const b=await r.json();
-  assert.deepEqual(b.trip_record_proposals_supported,enabled?['create_trip','add_flight','add_lodging']:[]);
-  for(const op of ['list_trips','get_itinerary','list_candidates','get_vote_summary','list_drafts','create_trip','add_flight','add_lodging']) assert.ok(b.scopes_supported.includes(op));assert.ok(!b.scopes_supported.includes('add_expense'));
+  const r=await oauthEndpoint(new Request(config.issuer+'/.well-known/oauth-authorization-server'),'metadata',{store:new OAuthStore({async transaction(run){return run({async query(){return {rows:[{operations:['create_trip','add_flight','add_lodging','add_expense','add_candidates','create_plan_draft']}]};}});}})});const b=await r.json();
+  assert.deepEqual(b.trip_record_proposals_supported,enabled?['create_trip','add_flight','add_lodging','add_expense','add_candidates','create_plan_draft']:[]);
+  for(const op of ['list_trips','get_itinerary','list_candidates','get_vote_summary','list_drafts']) assert.ok(b.scopes_supported.includes(op));assert.equal(b.scopes_supported.includes('add_expense'),enabled);
  }} finally {for(const [k,v] of Object.entries(old)) if(v===undefined) delete process.env[k];else process.env[k]=v;}
 });
 test('refresh refuses widening and returns exactly consented scopes, space separated',async()=>{
@@ -69,4 +69,16 @@ test('consent forwards explicit future mode and the narrowed operations for a ze
   assert.equal((await oauthEndpoint(make(),'consent',{store,authenticate})).status,200);assert.equal(consentCalls,1);
   assert.equal((await oauthEndpoint(make({operations:['undo_action']}),'consent',{store,authenticate})).status,400);assert.equal(consentCalls,1);
  } finally {for(const [k,v] of Object.entries(old)) if(v===undefined) delete process.env[k];else process.env[k]=v;}
+});
+test('unconfigured write backend advertises no proposals or write scopes and preserves reads',async()=>{
+ const old={AI_CONNECT_ENABLED:process.env.AI_CONNECT_ENABLED,AI_CONNECT_ORIGIN:process.env.AI_CONNECT_ORIGIN,AI_CONNECT_WRITES_ENABLED:process.env.AI_CONNECT_WRITES_ENABLED};
+ Object.assign(process.env,{AI_CONNECT_ENABLED:'true',AI_CONNECT_ORIGIN:config.issuer,AI_CONNECT_WRITES_ENABLED:'true'});
+ try {
+  const store=new OAuthStore({async transaction(){throw new Error('NOT_CONFIGURED');}});
+  for(const action of ['metadata','resource'] as const) {
+   const r=await oauthEndpoint(new Request(config.issuer+'/.well-known/'+action),action,{store});assert.equal(r.status,200);const b=await r.json();
+   if(action==='metadata') assert.deepEqual(b.trip_record_proposals_supported,[]);
+   assert.ok(b.scopes_supported.includes('list_trips'));assert.ok(!b.scopes_supported.includes('add_expense'));assert.ok(!b.scopes_supported.includes('add_candidates'));assert.ok(!b.scopes_supported.includes('undo_action'));
+  }
+ }finally {for(const [k,v] of Object.entries(old)) if(v===undefined) delete process.env[k];else process.env[k]=v;}
 });
