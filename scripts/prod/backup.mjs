@@ -5,12 +5,17 @@ import { pathToFileURL } from 'node:url';
 import { Client } from 'pg';
 import { inventoryQueries } from './upgrade.mjs';
 // Keep the complete archive; a restore list selects only objects owned by the app.
-export function restoreList(toc,{existingSchemas=['public'],managedProject=false}={}) {
+export function restoreList(toc,{existingSchemas=['public','extensions'],managedProject=false}={}) {
   const lines=toc.split('\n').filter(line=>{
     if (!line || line.startsWith(';')) return true;
     const schema=line.match(/^\d+; \d+ \d+ SCHEMA - (\S+) /)?.[1];
     if (schema && existingSchemas.includes(schema)) return false;
+    // Schema-scoped pg_dump may omit extension declarations while retaining defaults
+    // that call their functions. These prerequisites are installed/verified first.
+    if (/^\d+; \d+ \d+ (?:EXTENSION - |(?:COMMENT|ACL|SECURITY LABEL) - EXTENSION )(?:uuid-ossp|pgcrypto|plpgsql)(?: |$)/.test(line)) return false;
     if (!managedProject) return true;
+    // Preserve custom objects in extensions; only its managed schema metadata is skipped.
+    if (/^\d+; \d+ \d+ (?:COMMENT|ACL|SECURITY LABEL) - SCHEMA extensions /.test(line)) return false;
     // Supabase creates its own Auth/Storage definitions, ACLs and migration state.
     if (/^\d+; \d+ \d+ [A-Z][A-Z ]* (?:auth|storage) /.test(line)) {
       return /^\d+; \d+ \d+ TABLE DATA (?:auth (?:users|identities)|storage (?:buckets|objects)) /.test(line);
@@ -81,7 +86,7 @@ export async function main(args=process.argv.slice(2)) {
     if (!['pg17','supabase'].includes(mode)||!input||!output||extra.length) throw new Error('RESTORE_LIST_INPUT_REQUIRED');
     const toc=await readFile(input,'utf8');
     const fd=await open(output,'wx',0o600);
-    try { await fd.writeFile(restoreList(toc,{existingSchemas:mode==='supabase'?['public','auth','storage']:['public'],managedProject:mode==='supabase'})); }
+    try { await fd.writeFile(restoreList(toc,{existingSchemas:mode==='supabase'?['public','auth','storage','extensions']:['public','extensions'],managedProject:mode==='supabase'})); }
     finally { await fd.close(); }
     return;
   }

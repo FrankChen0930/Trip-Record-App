@@ -32,6 +32,45 @@ test('restore lists keep app definitions and data, skip existing schemas and Sup
   const appNames='18; 1259 18 TABLE public storage postgres\n19; 0 18 TABLE DATA public storage postgres\n20; 1255 20 FUNCTION public auth() postgres';
   assert.equal(restoreList(appNames,managed),appNames);
 });
+test('restore prerequisites install providers before defaults and reject a misplaced extension',async()=>{
+  const { stagingDatabase }=await import('../../tests/db/staging-bootstrap.mjs');
+  const sql=await readFile(new URL('./restore-prerequisites.sql',import.meta.url),'utf8');
+  const db=await stagingDatabase();
+  try {
+    await db.exec('drop extension "uuid-ossp"; drop schema extensions;');
+    await db.exec(sql);
+    await db.exec(sql); // Safe to verify an already prepared target.
+    await db.exec('create table public.restore_default_probe(id uuid default extensions.uuid_generate_v4()); insert into public.restore_default_probe default values;');
+    assert.equal((await db.query('select count(*)::int n from public.restore_default_probe')).rows[0].n,1);
+    await db.exec('alter extension pgcrypto set schema public');
+    await assert.rejects(db.exec(sql),/RESTORE_PREREQUISITES_MISMATCH/);
+    await db.exec('rollback');
+  } finally {await db.close();}
+});
+test('restore TOC skips prepared extensions and managed schema metadata but retains custom objects and ACL',()=>{
+  const skip=[
+    '21; 2615 21 SCHEMA - extensions postgres',
+    '22; 3079 22 EXTENSION - uuid-ossp ',
+    '23; 0 0 COMMENT - EXTENSION uuid-ossp ',
+    '24; 3079 24 EXTENSION - pgcrypto ',
+    '25; 0 0 COMMENT - EXTENSION pgcrypto ',
+    '26; 3079 26 EXTENSION - plpgsql ',
+    '27; 0 0 COMMENT - EXTENSION plpgsql ',
+  ];
+  const schemaMetadata=[
+    '28; 0 0 ACL - SCHEMA extensions postgres',
+    '29; 0 0 COMMENT - SCHEMA extensions postgres',
+  ];
+  const keep=[
+    '30; 1255 30 FUNCTION extensions custom_helper() postgres',
+    '31; 0 0 ACL extensions FUNCTION custom_helper() postgres',
+    '32; 0 0 ACL public TABLE trips postgres',
+    '33; 3079 33 EXTENSION - other_provider ',
+  ];
+  const toc=[...skip,...schemaMetadata,...keep].join('\n');
+  assert.equal(restoreList(toc),[...schemaMetadata,...keep].join('\n'));
+  assert.equal(restoreList(toc,{managedProject:true}),keep.join('\n'));
+});
 test('restore diagnostic exposes structural failure, bounds output and hides SQL context and credentials',()=>{
   const error='pg_restore: error: could not execute query: ERROR: schema "public" already exists\nCommand was: CREATE SCHEMA public;\nCONTEXT: COPY users, line 1: private-data\nDETAIL: Key (email)=(private-data) already exists\npg_restore: error: synthetic-password';
   const safe=restoreDiagnostic(error,{PGPASSWORD:'synthetic-password'});

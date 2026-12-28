@@ -1,7 +1,7 @@
 // Coordinator only: the disposable PG17 runner supplies both the DB and its client container.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp,writeFile,rm } from 'node:fs/promises';
+import { mkdtemp,readFile,writeFile,rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawn } from 'node:child_process';
@@ -55,6 +55,9 @@ test('PG17 production-shaped inventory → backup → upgrade → member smoke �
  let fresh;
  try {
   await admin.connect();
+  const prerequisites=await readFile(new URL('../../scripts/prod/restore-prerequisites.sql',import.meta.url),'utf8');
+  // Model Supabase's providers on the synthetic source as well as the fresh target.
+  await db.exec(prerequisites);
   for(const query of Object.values(inventoryQueries))await db.query(query);
   await preconditions(db,id(1));
   const before=await snapshot(db);
@@ -65,6 +68,9 @@ test('PG17 production-shaped inventory → backup → upgrade → member smoke �
   await admin.query(`create database "${freshName}"`);
   // Same role catalogue is already present in this disposable server. A fresh Supabase
   // project requires role/ownership mapping documented in scripts/prod/backup.md.
+  const freshUrl=new URL(base);freshUrl.pathname='/'+freshName;
+  fresh=new pg.Client({connectionString:freshUrl.href});await fresh.connect();
+  await fresh.query(prerequisites);
   const env=pgEnvironment(target.href);env.PGDATABASE=freshName;
   const remoteArchive=`/tmp/${freshName}.dump`,remoteList=`/tmp/${freshName}.list`;
   const clientArgs=['exec',...['PGUSER','PGPASSWORD','PGDATABASE','PGSSLMODE'].flatMap(k=>['-e',k]),container];
@@ -76,8 +82,6 @@ test('PG17 production-shaped inventory → backup → upgrade → member smoke �
    await docker(['cp',list,`${container}:${remoteList}`],env);
    await docker([...clientArgs,'pg_restore','--host=127.0.0.1','--port=5432','--exit-on-error','--single-transaction','--use-list',remoteList,'--dbname',freshName,remoteArchive],env);
   }finally{await docker(['exec',container,'rm','-f',remoteArchive,remoteList],env);}
-  const freshUrl=new URL(base);freshUrl.pathname='/'+freshName;
-  fresh=new pg.Client({connectionString:freshUrl.href});await fresh.connect();
   assert.deepEqual(await snapshot(fresh),before);
   console.log('PRODUCTION_RESTORE_EQUALITY_PROVEN');
  }finally{
