@@ -3,10 +3,15 @@ begin;
 do $rollback$ begin
  if to_regnamespace('ai_ops_p4b3') is null then return; end if;
  execute $remove$
-do $$ declare f record; a record; restored integer[]; progressed boolean; migration_role text:=current_user; begin
+do $$ declare f record; a record; restored integer[]; progressed boolean; owner_can_create boolean; migration_role text:=current_user; begin
  for f in select * from ai_ops_p4b3.function_baseline loop
   execute f.definition;
+  -- Non-superuser migration owners must temporarily allow ALTER OWNER's target
+  -- to create in public. Preserve any CREATE privilege it already had.
+  owner_can_create:=has_schema_privilege(f.owner,'public','CREATE');
+  if not owner_can_create then execute format('grant create on schema public to %I',f.owner); end if;
   execute format('alter function %s owner to %I',f.signature,f.owner);
+  if not owner_can_create then execute format('revoke create on schema public from %I',f.owner); end if;
   for a in select distinct grantee from aclexplode(coalesce((select proacl from pg_proc where oid=f.signature::regprocedure),acldefault('f',(select proowner from pg_proc where oid=f.signature::regprocedure)))) loop
    execute format('revoke all on function %s from %s cascade',f.signature,case when a.grantee=0 then 'public' else quote_ident(pg_get_userbyid(a.grantee)) end);
   end loop;

@@ -1,7 +1,7 @@
 import {test,before,after} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {createHash} from 'node:crypto';
+import {createHash,randomUUID} from 'node:crypto';
 import {pgliteFixture} from '../../scripts/ai-ops/pglite.mjs';
 import {importTestClient} from '../../scripts/ai-ops/write-fixture.mjs';
 import {internalSession} from '../../scripts/ai-ops/write-session.ts';
@@ -13,9 +13,35 @@ import {mcpHandler} from '../../lib/ai-connect/mcp.ts';
 import {oauthEndpoint,consentPreview} from '../../lib/ai-connect/http.ts';
 import {requireMember} from '../../lib/serverAuth.ts';
 import {runOperation} from '../../lib/ai-connect/operations.ts';
-let f,db,store,client,owner,config,registered;
+let f,db,store,client,owner,config,registered,migrationRole;
 const files=['01_ai_connect','02_ai_confirmations','03_ai_drafts'];
 const source=n=>readFile(new URL(`../../supabase/production/ai/${n}.sql`,import.meta.url),'utf8');
+const quoteRole=role=>'"'+role.replaceAll('"','""')+'"';
+// Preserve the first SQL error before a failed transaction can hide it behind 25P02.
+async function checkedStep(label,run) {
+ try {return await run();} catch(error) {
+  await db.exec('rollback').catch(()=>{});
+  await db.exec('reset role').catch(()=>{});
+  throw new Error(`${label}: ${error.message}${error.code?' ['+error.code+']':''}${error.where?' | '+error.where.split('\n')[0]:''}`,{cause:error});
+ }
+}
+async function migration(name) {
+ return checkedStep(`migration ${name} as ${migrationRole}`,async()=>{
+  await db.exec(`set role ${quoteRole(migrationRole)}`);
+  assert.equal((await db.query('select rolsuper from pg_roles where rolname=current_user')).rows[0].rolsuper,false);
+  await db.exec(await source(name));
+  await db.exec('reset role');
+ });
+}
+async function freshDraftTrip() {
+ const trip=randomUUID(),candidate=randomUUID();
+ await db.query(`insert into public.trips(id,name,group_id,organizer_member_id,visibility,start_date,end_date,start_timezone,end_timezone,manual_lifecycle)
+  values($1,'合成鎖定旅程',$2,$3,'private','2035-01-16','2035-01-20','Asia/Seoul','Asia/Seoul','planning')`,[trip,f.fixture.group,owner.member]);
+ await db.query("insert into public.trip_participants(trip_id,member_id,kind) values($1,$2,'group_member') on conflict do nothing",[trip,owner.member]);
+ await db.query('insert into app_destinations.settings(trip_id,day_zero) values($1,true)',[trip]);
+ await db.query("insert into public.trip_bucket_list(id,trip_id,title,category) values($1,$2,'合成候選','attraction')",[candidate,trip]);
+ return {trip,candidate};
+}
 async function asRole(role,fn,actor=owner) {
  await db.query("select set_config('request.jwt.claims',$1,false)",[JSON.stringify({sub:actor.user,role})]);await db.exec(`set role ${role}`);
  try{return await fn();}finally{await db.exec('reset role');}
@@ -45,16 +71,25 @@ async function functionSnapshot(signature) {
    from aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a) acl
   from pg_proc p where p.oid=$1::regprocedure`,[signature])).rows[0];
 }
-async function authorize(ops=['list_trips']) {
+async function authorize(ops=['list_trips'],trip=f.fixture.trip) {
  const code=opaqueToken(),verifier=opaqueToken(),challenge=createHash('sha256').update(verifier).digest('base64url');
- const r=await client.rpc('ai_connect_authorize',{p_client:registered.client_id,p_trips:[f.fixture.trip],p_operations:ops,p_resource:config.resource,p_hash:hashToken(code),p_redirect:'https://callback.example.test/oauth',p_challenge:challenge});
+ const r=await client.rpc('ai_connect_authorize',{p_client:registered.client_id,p_trips:[trip],p_operations:ops,p_resource:config.resource,p_hash:hashToken(code),p_redirect:'https://callback.example.test/oauth',p_challenge:challenge});
  assert.equal(r.error,null);return {code,verifier,grant:r.data};
 }
 const exchange=(a,more={})=>store.exchange(new URLSearchParams({grant_type:'authorization_code',client_id:registered.client_id,resource:config.resource,redirect_uri:'https://callback.example.test/oauth',code:a.code,code_verifier:a.verifier,...more}),config);
 const refresh=(token)=>store.exchange(new URLSearchParams({grant_type:'refresh_token',client_id:registered.client_id,resource:config.resource,refresh_token:token}),config);
 before(async()=>{
  f=await pgliteFixture({disposableReal:true});db=f.db;owner=f.fixture.actors[0];
- for(const name of files) {await db.exec(await source(name));await db.exec(await source(name));}
+ migrationRole=(await db.query('select current_user name')).rows[0].name;
+ if(!process.env.DB_TEST_URL) {
+  // PGlite connects as superuser. Exercise AI migrations as a non-superuser owner,
+  // inheriting fixture ownership but unable to SET ROLE to the bootstrap superuser.
+  await db.exec(`create role synthetic_migration_owner nosuperuser nobypassrls createrole inherit;
+   grant ${quoteRole(migrationRole)} to synthetic_migration_owner with inherit true,set false;
+   grant app_import_adapter to synthetic_migration_owner with admin true,inherit false,set false;`);
+  migrationRole='synthetic_migration_owner';
+ }
+ for(const name of files) {await migration(name);await migration(name);}
  // Test harness impersonation only; production broker privileges stay unchanged.
  await db.exec('grant ai_connect_broker to current_user with inherit false,set true');
  await db.exec('update app_import.state set enabled=true');
@@ -155,16 +190,28 @@ test('HTTP OAuth consent with test issuer and official MCP SDK client use the de
   const refused=await handler(new Request(config.resource,{method:'POST',headers:{authorization:'Bearer '+token.access_token}}));assert.equal(refused.status,401);assert.ok(refused.headers.get('www-authenticate').includes('resource_metadata'));
  } finally {await sdk?.close();for(const [k,v] of Object.entries(previous)) if(v===undefined) delete process.env[k];else process.env[k]=v;}
 });
+test('fresh draft trip can prepare after the shared trip reaches its plan cap',async()=>{
+ const service=await internalSession(client,'offline-'+owner.user);
+ assert.equal((await db.query('select count(*)::int n from public.trip_plans where trip_id=$1',[f.fixture.trip])).rows[0].n,3);
+ const original={operation:'create_plan_draft',scope:{tripId:f.fixture.trip,requestId:'synthetic-capped-trip',expectedVersion:await service.version(f.fixture.trip)},name:'合成上限',active:false,placements:[{candidateId:f.fixture.candidates[0],day:3,start:'10:00',end:'11:00'}]};
+ await assert.rejects(service.prepare(original),/PLAN_LIMIT/);
+ const {trip,candidate}=await freshDraftTrip();
+ const a=await authorize(['create_plan_draft'],trip);
+ const content={...original,scope:{tripId:trip,requestId:'synthetic-fresh-trip',expectedVersion:await service.version(trip)},placements:[{candidateId:candidate,day:3,start:'10:00',end:'11:00'}]};
+ const preview=await service.prepare(content);
+ assert.equal((await client.rpc('ai_connect_proposal',{p_action:'create',p_id:preview.authorizationId,p_grant:a.grant,p_trip:trip,p_operation:'create_plan_draft',p_content:content,p_preview:preview})).error,null);
+ await service.confirm(trip,preview.authorizationId);
+ assert.equal((await db.query('select count(*)::int n from public.trip_plans where trip_id=$1',[trip])).rows[0].n,0);
+});
 test('PG17 two backends serialize grant revocation and client disable against draft execution',{skip:!process.env.DB_TEST_URL},async(t)=>{
  // Only the disposable PG17 runner supplies openPeer and passes the loopback guard.
  assert.equal(typeof db.openPeer,'function');
- await db.query('delete from trip_itinerary where plan_id=$1',[f.fixture.draft]);await db.query('delete from trip_plans where id=$1',[f.fixture.draft]);
- const a=await authorize(['create_plan_draft']),service=await internalSession(client,'offline-'+owner.user);
- const candidate=(await db.query('select id from trip_bucket_list where trip_id=$1 and deleted_at is null order by id limit 1',[f.fixture.trip])).rows[0].id;
- const content={operation:'create_plan_draft',scope:{tripId:f.fixture.trip,requestId:'synthetic-lock-order',expectedVersion:await service.version(f.fixture.trip)},name:'合成鎖定草案',active:false,placements:[{candidateId:candidate,day:3,start:'10:00',end:'11:00'}]};
+ const {trip,candidate}=await freshDraftTrip();
+ const a=await authorize(['create_plan_draft'],trip),service=await internalSession(client,'offline-'+owner.user);
+ const content={operation:'create_plan_draft',scope:{tripId:trip,requestId:'synthetic-lock-order',expectedVersion:await service.version(trip)},name:'合成鎖定草案',active:false,placements:[{candidateId:candidate,day:3,start:'10:00',end:'11:00'}]};
  const preview=await service.prepare(content);
- assert.equal((await client.rpc('ai_connect_proposal',{p_action:'create',p_id:preview.authorizationId,p_grant:a.grant,p_trip:f.fixture.trip,p_operation:'create_plan_draft',p_content:content,p_preview:preview})).error,null);
- await service.confirm(f.fixture.trip,preview.authorizationId);
+ assert.equal((await client.rpc('ai_connect_proposal',{p_action:'create',p_id:preview.authorizationId,p_grant:a.grant,p_trip:trip,p_operation:'create_plan_draft',p_content:content,p_preview:preview})).error,null);
+ await service.confirm(trip,preview.authorizationId);
  const one=await db.openPeer(),two=await db.openPeer();
  const waitBlocked=async pid=>{
   const deadline=Date.now()+3000;
@@ -174,32 +221,32 @@ test('PG17 two backends serialize grant revocation and client disable against dr
  const begin=async()=>{await one.exec('begin');await one.query("select set_config('request.jwt.claims',$1,true)",[JSON.stringify({sub:owner.user,role:'authenticated'})]);await one.exec("set local role authenticated;set local statement_timeout='8s'");};
  try {
   await begin();
-  const applied=(await one.query("select public.ai_ops_p4b3_draft($1,'execute',$2,$3::jsonb) result",[f.fixture.trip,preview.authorizationId,JSON.stringify(content)])).rows[0].result;
+  const applied=(await one.query("select public.ai_ops_p4b3_draft($1,'execute',$2,$3::jsonb) result",[trip,preview.authorizationId,JSON.stringify(content)])).rows[0].result;
   assert.ok(applied.result.draftId);
   const pid=(await two.query('select pg_backend_pid() pid')).rows[0].pid;
   const revoking=two.query('update ai_connect.grants set revoked_at=now() where id=$1',[a.grant]);
   await waitBlocked(pid);await one.exec('commit');await revoking;
   await assert.rejects(service.execute({...content,authorizationId:preview.authorizationId}),/PROPOSAL_REFUSED/);
   await db.query('update ai_connect.grants set revoked_at=null where id=$1',[a.grant]);
-  await begin();await one.query("select public.ai_ops_p4b3_draft($1,'execute',$2,$3::jsonb)",[f.fixture.trip,preview.authorizationId,JSON.stringify(content)]);
+  await begin();await one.query("select public.ai_ops_p4b3_draft($1,'execute',$2,$3::jsonb)",[trip,preview.authorizationId,JSON.stringify(content)]);
   const disabling=two.query('update ai_connect.clients set enabled=false where id=$1',[registered.client_id]);
   await waitBlocked(pid);await one.exec('commit');await disabling;
   await assert.rejects(service.execute({...content,authorizationId:preview.authorizationId}),/PROPOSAL_REFUSED/);
   t.diagnostic('PG17_AI_GRANT_AND_CLIENT_LOCK_ORDER_PROVEN');
  } finally {await one.exec('rollback');await one.close();await two.close();await db.query('update ai_connect.clients set enabled=true where id=$1',[registered.client_id]);}
 });
-test('PG17 revoke or disable first blocks then refuses confirm and execute without changing rows',{skip:!process.env.DB_TEST_URL},async(t)=>{
+test('PG17 revoke or disable first blocks then refuses confirm and execute without changing rows',{skip:!process.env.DB_TEST_URL},async(t)=>checkedStep('revoke/disable first',async()=>{
  assert.equal(typeof db.openPeer,'function');
  const one=await db.openPeer(),two=await db.openPeer(),service=await internalSession(client,'offline-'+owner.user);
- const candidate=(await db.query('select id from trip_bucket_list where trip_id=$1 and deleted_at is null order by id limit 1',[f.fixture.trip])).rows[0].id;
+ const {trip,candidate}=await freshDraftTrip();
  const pid=(await two.query('select pg_backend_pid() pid')).rows[0].pid;
  try {
   for(const kind of ['revoke','disable']) for(const action of ['confirm','execute']) {
-   const a=await authorize(['create_plan_draft']);
-   const content={operation:'create_plan_draft',scope:{tripId:f.fixture.trip,requestId:`synthetic-first-${kind}-${action}`,expectedVersion:await service.version(f.fixture.trip)},name:'合成先撤權',active:false,placements:[{candidateId:candidate,day:3,start:'10:00',end:'11:00'}]};
+   const a=await authorize(['create_plan_draft'],trip);
+   const content={operation:'create_plan_draft',scope:{tripId:trip,requestId:`synthetic-first-${kind}-${action}`,expectedVersion:await service.version(trip)},name:'合成先撤權',active:false,placements:[{candidateId:candidate,day:3,start:'10:00',end:'11:00'}]};
    const preview=await service.prepare(content);
-   assert.equal((await client.rpc('ai_connect_proposal',{p_action:'create',p_id:preview.authorizationId,p_grant:a.grant,p_trip:f.fixture.trip,p_operation:'create_plan_draft',p_content:content,p_preview:preview})).error,null);
-   if(action==='execute') await service.confirm(f.fixture.trip,preview.authorizationId);
+   assert.equal((await client.rpc('ai_connect_proposal',{p_action:'create',p_id:preview.authorizationId,p_grant:a.grant,p_trip:trip,p_operation:'create_plan_draft',p_content:content,p_preview:preview})).error,null);
+   if(action==='execute') await service.confirm(trip,preview.authorizationId);
    const before=await businessSnapshot(),confirmations=(await db.query('select * from ai_ops_p4b3.confirmations order by id')).rows;
    await one.exec('begin');
    if(kind==='revoke') await one.query('update ai_connect.grants set revoked_at=now() where id=$1',[a.grant]);
@@ -207,7 +254,7 @@ test('PG17 revoke or disable first blocks then refuses confirm and execute witho
    await two.exec('begin');
    await two.query("select set_config('request.jwt.claims',$1,true)",[JSON.stringify({sub:owner.user,role:'authenticated'})]);
    await two.exec("set local role authenticated;set local statement_timeout='8s'");
-   const refused=assert.rejects(two.query('select public.ai_ops_p4b3_draft($1,$2,$3,$4::jsonb)',[f.fixture.trip,action,preview.authorizationId,JSON.stringify(content)]),/PROPOSAL_REFUSED/);
+   const refused=assert.rejects(two.query('select public.ai_ops_p4b3_draft($1,$2,$3,$4::jsonb)',[trip,action,preview.authorizationId,JSON.stringify(content)]),/PROPOSAL_REFUSED/);
    let blocked=false;
    for(let n=0;n<120;n++) {
     if((await db.query('select $1::int=any(pg_blocking_pids($2)) blocked',[(await one.query('select pg_backend_pid() pid')).rows[0].pid,pid])).rows[0].blocked) {blocked=true;break;}
@@ -221,39 +268,42 @@ test('PG17 revoke or disable first blocks then refuses confirm and execute witho
   }
   t.diagnostic('PG17_REVOKE_DISABLE_FIRST_REFUSE_CONFIRM_EXECUTE_NO_WRITES');
  } finally {
-  await one.exec('rollback');await two.exec('rollback');await one.close();await two.close();
+  await one.exec('rollback').catch(()=>{});await two.exec('rollback').catch(()=>{});await one.close();await two.close();
   await db.query('update ai_connect.clients set enabled=true where id=$1',[registered.client_id]);
  }
-});
-test('reverse rollback preserves business rows; repeated rollback; forward reapply',async()=>{
+}));
+test('reverse rollback preserves business rows; repeated rollback; forward reapply',async()=>checkedStep('reverse rollback/reapply',async()=>{
  const before=await businessSnapshot();
- for(const name of [...files].reverse()) {const sql=await source(name+'.rollback');await db.exec(sql);await db.exec(sql);}
+ assert.equal((await db.query("select has_schema_privilege('ai_ops_confirmation_writer','public','CREATE') allowed")).rows[0].allowed,false);
+ for(const name of [...files].reverse()) {await migration(name+'.rollback');await migration(name+'.rollback');}
  assert.deepEqual(await businessSnapshot(),before);
  assert.equal((await db.query("select count(*)::int n from pg_roles where rolname='ai_connect_proposal_reader'")).rows[0].n,0);
- for(const name of files) await db.exec(await source(name));
-});
+ for(const name of files) await migration(name);
+}));
 
-test('draft rollback restores delegated ACL grantors, owner and complete function definitions',async()=>{
- await db.exec(await source('03_ai_drafts.rollback'));
+test('draft rollback restores delegated ACL grantors, owner and complete function definitions',async()=>checkedStep('delegated ACL rollback',async()=>{
+ await migration('03_ai_drafts.rollback');
  await db.exec(`create role synthetic_acl_delegate nologin;create role synthetic_acl_leaf nologin;create role synthetic_acl_end nologin;
   grant synthetic_acl_delegate,synthetic_acl_leaf to current_user with inherit false,set true;
   grant usage on schema public to synthetic_acl_delegate,synthetic_acl_leaf;`);
  const signatures=(await db.query("select oid::regprocedure::text signature from pg_proc where proname in ('ai_ops_p4b2_confirmation','ai_ops_p4b2_execute','ai_ops_p4b2_undo_preview') order by proname")).rows.map(r=>r.signature);
  for(const signature of signatures) {
-  await db.exec(`grant execute on function ${signature} to synthetic_acl_delegate with grant option`);
+  await db.exec(`set role ai_ops_confirmation_writer;grant execute on function ${signature} to synthetic_acl_delegate with grant option;reset role`);
   await db.exec(`set role synthetic_acl_delegate;grant execute on function ${signature} to synthetic_acl_leaf with grant option;reset role`);
   await db.exec(`set role synthetic_acl_leaf;grant execute on function ${signature} to synthetic_acl_end;reset role`);
  }
  const baseline=await Promise.all(signatures.map(functionSnapshot)),before=await businessSnapshot();
- await db.exec(await source('03_ai_drafts'));
+ const schemaACL=(await db.query("select nspacl from pg_namespace where nspname='public'")).rows;
+ await migration('03_ai_drafts');
  // Saved ACL array order must not determine dependency restoration order.
  await db.exec('update ai_ops_p4b3.function_baseline set acl=array(select acl[i] from generate_subscripts(acl,1) i order by i desc)');
  // Add another dependent chain after installation to exercise cascading removal too.
  for(const signature of signatures) await db.exec(`set role synthetic_acl_delegate;grant execute on function ${signature} to anon;reset role`);
- await db.exec(await source('03_ai_drafts.rollback'));
+ await migration('03_ai_drafts.rollback');
  assert.deepEqual(await Promise.all(signatures.map(functionSnapshot)),baseline);
+ assert.deepEqual((await db.query("select nspacl from pg_namespace where nspname='public'")).rows,schemaACL);
  assert.deepEqual(await businessSnapshot(),before);
- await db.exec(await source('03_ai_drafts.rollback'));
+ await migration('03_ai_drafts.rollback');
  await db.exec('drop owned by synthetic_acl_delegate,synthetic_acl_leaf,synthetic_acl_end;drop role synthetic_acl_end;drop role synthetic_acl_leaf;drop role synthetic_acl_delegate');
- await db.exec(await source('03_ai_drafts'));
-});
+ await migration('03_ai_drafts');
+}));
