@@ -281,11 +281,14 @@ test('reverse rollback preserves business rows; repeated rollback; forward reapp
  for(const name of files) await migration(name);
 }));
 
-test('draft rollback restores delegated ACL grantors, owner and complete function definitions',async()=>checkedStep('delegated ACL rollback',async()=>{
+test('draft rollback restores delegated ACL grantors, owner and complete function definitions',async(t)=>checkedStep('delegated ACL rollback',async()=>{
  await migration('03_ai_drafts.rollback');
+ // Match PG17's non-superuser session for fixture role creation and cleanup too.
+ await db.exec(`set role ${quoteRole(migrationRole)}`);
  await db.exec(`create role synthetic_acl_delegate nologin;create role synthetic_acl_leaf nologin;create role synthetic_acl_end nologin;
   grant synthetic_acl_delegate,synthetic_acl_leaf to current_user with inherit false,set true;
   grant usage on schema public to synthetic_acl_delegate,synthetic_acl_leaf;`);
+ await db.exec('reset role');
  const signatures=(await db.query("select oid::regprocedure::text signature from pg_proc where proname in ('ai_ops_p4b2_confirmation','ai_ops_p4b2_execute','ai_ops_p4b2_undo_preview') order by proname")).rows.map(r=>r.signature);
  for(const signature of signatures) {
   await db.exec(`set role ai_ops_confirmation_writer;grant execute on function ${signature} to synthetic_acl_delegate with grant option;reset role`);
@@ -304,6 +307,17 @@ test('draft rollback restores delegated ACL grantors, owner and complete functio
  assert.deepEqual((await db.query("select nspacl from pg_namespace where nspname='public'")).rows,schemaACL);
  assert.deepEqual(await businessSnapshot(),before);
  await migration('03_ai_drafts.rollback');
- await db.exec('drop owned by synthetic_acl_delegate,synthetic_acl_leaf,synthetic_acl_end;drop role synthetic_acl_end;drop role synthetic_acl_leaf;drop role synthetic_acl_delegate');
+ assert.equal((await db.query("select count(*)::int n from pg_roles where rolname='ai_ops_p4b3_writer'")).rows[0].n,0);
+ t.diagnostic('NON_SUPERUSER_DELEGATED_ACL_ROLLBACK_AND_ASSERTIONS_COMPLETE');
+ await checkedStep('delegated ACL fixture cleanup',async()=>{
+  await db.exec(`set role ${quoteRole(migrationRole)}`);
+  assert.equal((await db.query('select rolsuper from pg_roles where rolname=current_user')).rows[0].rolsuper,false);
+  // DROP OWNED checks inherited privileges for every role, not SET ROLE or ADMIN.
+  // Grant these only after rollback assertions, including the terminal grantee.
+  await db.exec('grant synthetic_acl_delegate,synthetic_acl_leaf,synthetic_acl_end to current_user with inherit true,set false');
+  assert.equal((await db.query("select bool_and(pg_has_role(current_user,oid,'USAGE')) allowed from pg_roles where rolname in ('synthetic_acl_delegate','synthetic_acl_leaf','synthetic_acl_end')")).rows[0].allowed,true);
+  await db.exec('drop owned by synthetic_acl_delegate,synthetic_acl_leaf,synthetic_acl_end;drop role synthetic_acl_end;drop role synthetic_acl_leaf;drop role synthetic_acl_delegate');
+  await db.exec('reset role');
+ });
  await migration('03_ai_drafts');
 }));
