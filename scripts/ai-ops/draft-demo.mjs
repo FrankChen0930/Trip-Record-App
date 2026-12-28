@@ -8,6 +8,13 @@ import { startGateway } from '../ai-gateway/server.mjs';
 import { httpClient } from '../ai-gateway/client-http.mjs';
 import { mcpClient } from '../ai-gateway/client-mcp.mjs';
 import { readOperations } from '../../lib/ai-ops/contracts.ts';
+// Shared by both fresh trips: every internal operation resolves the current login.
+export function draftAuth(runner,login) {
+ return {
+  session:async(role='organizer')=>{const s=await runner.session(role);return internalSession(s.client,s.token);},
+  relogin:async()=>{const fresh=await login();await fresh.session('organizer');runner=fresh;return {read:input=>fresh.read('organizer',input)};},
+ };
+}
 export async function freshDraftTrip(r,label='四站示範') {
  const trip=randomUUID(),official=randomUUID(),lunch=randomUUID();
  const actor=r.fixture.actors[0];
@@ -90,7 +97,7 @@ export async function draftDemo(layer,{transport=true}={}) {
   const {draftSql}=await import('./draft-sql.mjs');draftSql({layer:'p',command:'status'});
   const {realRunner}=await import('./real.mjs');const {perfTarget}=await import('../local/perf-sql.mjs');const {default:pg}=await import('pg');
   const runner=await realRunner(),db=new pg.Client({connectionString:perfTarget().DB_URL});await db.connect();
-  r={...runner,db,mode:'p',close:()=>db.end(),session:async(role='organizer')=>{const s=await runner.session(role);return internalSession(s.client,s.token);},relogin:async()=>{const fresh=await realRunner();return {read:input=>fresh.read('organizer',input)};}};
+  r={...runner,db,mode:'p',close:()=>db.end(),...draftAuth(runner,realRunner)};
   const auth=await runner.session('organizer');
   try {
   for(let n=0;;n++) {const check=await auth.client.rpc('ai_ops_p4b3_draft',{p_trip:runner.fixture.trip,p_action:'read',p_id:randomUUID()});if(check.error?.message==='CONFIRMATION_REQUIRED')break;if(check.error?.code!=='PGRST202' || n>=120)throw new Error('P4B3_RPC_NOT_READY');await new Promise(resolve=>setTimeout(resolve,250));}

@@ -3,9 +3,16 @@ import assert from 'node:assert/strict';
 import { summarizeFileResult } from './test-db-real.mjs';
 test('real runner requires successful test exit, nonzero assertions and reviewed metadata evidence',()=>{
  const file='import-adapter.test.mjs',output='# REVIEWED_SQL_PROVEN\n# pass 18\n# fail 0\n';
- assert.deepEqual(summarizeFileResult(file,true,{output,code:0}),{pass:18,fail:0,proofs:1,coverage:'reviewed_group'});
+ assert.deepEqual(summarizeFileResult(file,true,{output,code:0}),{pass:18,fail:0,skip:0,markers:[],proofs:1,coverage:'reviewed_group'});
  for(const result of [{output,code:1},{output:'# pass 18\n# fail 0',code:0},{output:'# REVIEWED_SQL_PROVEN\n# pass 0\n# fail 0',code:0},{output:'',code:null}]) assert.ok(summarizeFileResult(file,true,result).fail>0);
  assert.equal(summarizeFileResult(file,true,{output:output.replace('# fail 0','# fail 2'),code:1}).fail,2);
+});
+test('real runner reports skipped tests and the exact PG17 contention diagnostic',()=>{
+ const marker='PG17_TWO_BACKENDS_BLOCKED_LAST_SLOT_AND_EXACT_REPLAY';
+ const result=summarizeFileResult('ai-ops-draft.test.mjs',true,{output:`# ${marker}\n# pass 10\n# fail 0\n# skipped 0\n`,code:0});
+ assert.equal(result.skip,0);assert.deepEqual(result.markers,[marker]);
+ const skipped=summarizeFileResult('ai-ops-draft.test.mjs',true,{output:'# pass 9\n# fail 0\n# skipped 1\n',code:0});
+ assert.equal(skipped.skip,1);assert.deepEqual(skipped.markers,[]);
 });
 test('real runner separates rollback/original and unrelated groups from reviewed assertions',()=>{
  const result={output:'# pass 1\n# fail 0',code:0};

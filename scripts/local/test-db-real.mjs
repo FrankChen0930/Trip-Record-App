@@ -12,9 +12,11 @@ export function summarizeFileResult(file, reviewed, { output, code }) {
   const proofs = (output.match(/REVIEWED_SQL_PROVEN/g) ?? []).length;
   const count = key => Number(output.match(new RegExp(`^# ${key} (\\d+)`, 'm'))?.[1] ?? 0);
   const pass = count('pass');
+  const skip = count('skipped');
+  const markers = [...output.matchAll(/^# (PG17_TWO_BACKENDS_BLOCKED_LAST_SLOT_AND_EXACT_REPLAY)\r?$/gm)].map(match => match[1]);
   const fail = count('fail') || (code !== 0 || pass === 0 || (mustProve && proofs === 0) ? 1 : 0);
   const coverage = mustProve ? (file === 'import-read-perf.test.mjs' ? 'original_apply_rollback_mixed' : 'reviewed_group') : 'not_applicable_or_original_by_design';
-  return { pass, fail, proofs, coverage };
+  return { pass, fail, skip, markers, proofs, coverage };
 }
 export async function main(only = process.argv.slice(2)) {
   const reviewed = only.includes('--with-reviewed-sql');
@@ -24,7 +26,7 @@ export async function main(only = process.argv.slice(2)) {
   let files = readdirSync(join(root, 'tests/db')).filter(f => f.endsWith('.test.mjs') && f !== 'local-upgrade.test.mjs');
   if (only.length) files = files.filter(f => only.some(o => f.includes(o)));
   if (!files.length) throw new Error('LOCAL_PGTEST_NO_FILES');
-  const queue = [...files], totals = { pass: 0, fail: 0 }, names = [], password = randomBytes(18).toString('hex');
+  const queue = [...files], totals = { pass: 0, fail: 0, skip: 0 }, names = [], password = randomBytes(18).toString('hex');
   // Roles are server-wide, so each worker gets its own server and runs its files one at a time.
   // Workers 1–3 use 55661–55663: within the disposable guard, clear of layer p (55620–55629).
   const worker = async n => {
@@ -49,16 +51,17 @@ export async function main(only = process.argv.slice(2)) {
         child.on('close', code => resolve({ output: text, code: overflow ? 1 : code }));
       });
       const { output } = result;
-      const { pass, fail, proofs, coverage } = summarizeFileResult(file, reviewed, result);
-      totals.pass += pass; totals.fail += fail;
-      console.log(`${fail ? 'FAIL' : 'PASS'} ${file} pass=${pass} fail=${fail} reviewed_proofs=${proofs} coverage=${coverage}`);
+      const { pass, fail, skip, markers, proofs, coverage } = summarizeFileResult(file, reviewed, result);
+      totals.pass += pass; totals.fail += fail; totals.skip += skip;
+      console.log(`${fail ? 'FAIL' : 'PASS'} ${file} pass=${pass} fail=${fail} skip=${skip} reviewed_proofs=${proofs} coverage=${coverage}`);
+      for (const marker of markers) console.log(marker);
       const lines = output.split('\n');
       lines.forEach((l, i) => { if (/^\s*not ok /.test(l)) console.log('  ' + l.trim().slice(0, 160) + ' | ' + (lines.slice(i, i + 25).find(x => /^\s*error: /.test(x)) ?? '').trim().slice(0, 200)); });
     }
   };
   try { await Promise.all([1, 2, 3].slice(0, Math.min(3, files.length)).map(worker)); }
   finally { for (const name of names) try { run('docker', ['stop', '-t', '1', name]); } catch { /* already gone */ } }
-  console.log(`${totals.fail ? 'FAIL' : 'PASS'} REAL_POSTGRES_17 pass=${totals.pass} fail=${totals.fail}`);
+  console.log(`${totals.fail ? 'FAIL' : 'PASS'} REAL_POSTGRES_17 pass=${totals.pass} fail=${totals.fail} skip=${totals.skip}`);
   if (totals.fail) process.exitCode = 1;
 }
 entry({ url: import.meta.url, run: () => main() });
