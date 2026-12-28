@@ -24,9 +24,15 @@ export function mcpHandler(resolver: ConnectionResolver) {
    const config=oauthConfig();checkRequest(request,config);
    const connection=await authorizedConnection(request,resolver);
    if(request.method!=='POST') return new Response(null,{status:405,headers:{Allow:'POST'}});
+   let operationHandled=false;
    server=new Server({name:'travel-record',version:'1.0.0'},{capabilities:{tools:{}}});
-   server.setRequestHandler(ListToolsRequestSchema,async()=>{await connection.recheck();return {tools:mcpTools.filter(t=>(connection.grant.operations??[]).includes(t.name))};});
+   server.setRequestHandler(ListToolsRequestSchema,async()=>{
+    operationHandled=true;
+    const result={tools:mcpTools.filter(t=>(connection.grant.operations??[]).includes(t.name))};
+    await connection.recheck();return result;
+   });
    server.setRequestHandler(CallToolRequestSchema,async r=>{
+    operationHandled=true;
     try {const result=await runOperation(connection,r.params.name,r.params.arguments??{},config.issuer);return {content:[{type:'text',text:JSON.stringify(result)}],isError:!result.ok};}
     catch(e) {return {content:[{type:'text',text:JSON.stringify({ok:false,error:operationError(e)})}],isError:true};}
    });
@@ -34,7 +40,11 @@ export function mcpHandler(resolver: ConnectionResolver) {
    await server.connect(transport);
    const response=await transport.handleRequest(request);
    // JSON responses are complete before close; no state or long-lived SSE survives a request.
-   await server.close();return response;
+   await server.close();
+   // Tool handlers recheck after their result, preserving their existing error envelopes.
+   // Protocol requests (e.g. initialize) also need one final fresh check.
+   if(!operationHandled) await connection.recheck();
+   return response;
   } catch(e) {
    await server?.close();const status=e instanceof OAuthError?e.status:503;
    const response=json({error:e instanceof OAuthError?e.code:'temporarily_unavailable'},status);

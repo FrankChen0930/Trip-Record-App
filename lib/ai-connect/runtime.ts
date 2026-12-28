@@ -3,6 +3,7 @@ import { createRequire } from 'node:module';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { SupabaseReadPort, type SummaryRow } from '../ai-ops/port.ts';
 import { SupabaseRepository } from '../server/repository.ts';
+import { memoRepository } from '../server/memoRepository.ts';
 import { authorizeTripAction } from '../server/authorization.ts';
 import type { ConnectionGrant, ConnectionResolver } from './handler.ts';
 import { brokerPoolConfig } from './broker-pool.ts';
@@ -39,11 +40,11 @@ export function connectionResolver(lookup: GrantLookup, issuer: UserTokenIssuer,
   const grant = await lookup.lookup(hash);
   if (!grant || !grant.trip_ids.length) throw new Error('CONNECTION_REQUIRED');
   const client = clientFor(await issuer.issue(grant.user_id));
-  const repository = new SupabaseRepository(client);
-  const checkMember = async () => {
+  const repository = memoRepository(new SupabaseRepository(client));
+  const checkMember = async (repository: ReturnType<typeof memoRepository>) => {
    if (!await repository.actor(grant.user_id, grant.member_id)) throw new Error('MEMBER_REQUIRED');
   };
-  await checkMember();
+  await checkMember(repository);
   const context = { userId: grant.user_id, memberId: grant.member_id, repository,
    channel: 'human' as const, now: () => new Date().toISOString() };
   return { grant, context,
@@ -53,22 +54,27 @@ export function connectionResolver(lookup: GrantLookup, issuer: UserTokenIssuer,
    async recheck() {
     const current = await lookup.lookup(hash);
     if (JSON.stringify(current) !== JSON.stringify(grant)) throw new Error('CONNECTION_CHANGED');
-    await checkMember();
-    for (const tripId of grant.trip_ids) await authorizeTripAction(context, tripId, 'read_summary');
+    const freshRepository = memoRepository(new SupabaseRepository(client));
+    await checkMember(freshRepository);
+    const freshContext = { ...context, repository: freshRepository };
+    await Promise.all(grant.trip_ids.map(tripId => authorizeTripAction(freshContext, tripId, 'read_summary')));
    },
   };
  } };
 }
 interface QueryResult { rows: Record<string, unknown>[] }
-interface SqlPool { query(sql: string, values?: unknown[]): Promise<QueryResult>; end(): Promise<void> }
+export interface SqlPool { query(sql: string, values?: unknown[]): Promise<QueryResult>; end(): Promise<void> }
 /** Dedicated DB login must have ONLY ai_connect_broker membership. No App data ACLs.
  * Runtime rejects superuser/BYPASSRLS/owner connections. */
 export function brokerLookup(databaseUrl: string, oauth = false, resource?: string, env: NodeJS.ProcessEnv = process.env): GrantLookup & { close(): Promise<void> } {
  const config = brokerPoolConfig(databaseUrl, env);
  const { Pool } = createRequire(import.meta.url)('pg') as { Pool: new (config: object) => SqlPool };
- const pool = new Pool(config);
+ return brokerLookupWithPool(new Pool(config), oauth, resource);
+}
+/** Pool injection keeps the combined role/grant boundary testable without a database. */
+export function brokerLookupWithPool(pool: SqlPool, oauth = false, resource?: string): GrantLookup & { close(): Promise<void> } {
  return { close: () => pool.end(), async lookup(hash) {
-  const check = await pool.query(`select current_user as name, r.rolsuper, r.rolbypassrls, r.rolcreaterole, r.rolcreatedb,
+  const check = await pool.query(`with role_check as (select current_user as name, r.rolsuper, r.rolbypassrls, r.rolcreaterole, r.rolcreatedb,
    pg_has_role(current_user,'ai_connect_broker','member') as broker,
    exists(select 1 from pg_class c join pg_namespace n on n.oid=c.relnamespace
     where n.nspname='public' and c.relkind in ('r','p','v','m')
@@ -77,15 +83,18 @@ export function brokerLookup(databaseUrl: string, oauth = false, resource?: stri
     where m.member=(select oid from pg_roles where rolname=current_user)
     and parent.rolname<>'ai_connect_broker') as other_roles,
    has_table_privilege(current_user,'ai_connect.grants','insert') as can_insert
-   from pg_roles r where r.rolname=current_user`);
-  const role = check.rows[0];
-  if (!role || role.rolsuper || role.rolbypassrls || role.rolcreaterole || role.rolcreatedb || !role.broker || role.app_read || role.other_roles || role.can_insert) throw new Error('BROKER_ROLE_REFUSED');
-  const { rows } = await pool.query(`select g.id,g.user_id,g.member_id,g.trip_ids,g.version,g.operations
+   from pg_roles r where r.rolname=current_user), grant_rows as (
+   select g.id,g.user_id,g.member_id,g.trip_ids,g.version,g.operations
    from ai_connect.tokens t join ai_connect.grants g on g.id=t.grant_id
    join ai_connect.clients c on c.id=g.client_id
    where t.hash=$1 and t.expires_at>now() and g.expires_at>now()
-   and g.revoked_at is null and c.enabled ${oauth ? "and t.kind='access' and not t.used and g.resource=$2" : "and g.operations=array['list_trips']::text[]"}`, oauth ? [hash,resource] : [hash]);
-  return rows.length === 1 ? rows[0] as unknown as ConnectionGrant : null;
+   and g.revoked_at is null and c.enabled ${oauth ? "and t.kind='access' and not t.used and g.resource=$2" : "and g.operations=array['list_trips']::text[]"}
+  ) select r.*, (select coalesce(json_agg(g), '[]'::json) from grant_rows g) as grants
+   from role_check r`, oauth ? [hash,resource] : [hash]);
+  const role = check.rows[0];
+  if (!role || role.rolsuper || role.rolbypassrls || role.rolcreaterole || role.rolcreatedb || !role.broker || role.app_read || role.other_roles || role.can_insert) throw new Error('BROKER_ROLE_REFUSED');
+  const rows = role.grants as ConnectionGrant[];
+  return rows.length === 1 ? rows[0] : null;
  } };
 }
 export function configuredResolver(env: NodeJS.ProcessEnv = process.env): ConnectionResolver {

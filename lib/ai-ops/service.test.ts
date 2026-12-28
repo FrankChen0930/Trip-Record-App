@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { memoRepository } from '../server/memoRepository.ts';
 import { executeRead, resolveDay } from './service.ts';
 import { executeAppRead } from './app.ts';
 import { mockFixture, id } from '../../scripts/ai-ops/mock.ts';
@@ -131,4 +132,27 @@ test('destination setting changed during read refuses a mixed day mapping', asyn
  const f = mockFixture(); let calls = 0;
  f.port.dayZero = async () => ++calls > 1;
  assert.deepEqual(await executeRead(f.context('member'), f.port, { operation: 'get_itinerary', tripId: f.tripId, day: 2 }), error('DATA_UNAVAILABLE', 503));
+});
+
+test('five-trip list shares one actor and one facts read per trip, preserving output and order', async () => {
+ const f = mockFixture(), base = f.repository.trips[0];
+ f.repository.trips = Array.from({ length: 5 }, (_, n) => ({
+  trip: { ...base.trip, id: id(200 + n) },
+  participants: base.participants.map(p => ({ ...p, tripId: id(200 + n) })),
+ }));
+ f.port.summaries = async () => f.repository.trips.map(({ trip }) => ({ id: trip.id, name: trip.name, start_date: trip.startLocalDate, end_date: trip.endLocalDate }));
+ const expected = await executeRead(f.context('organizer'), f.port, { operation: 'list_trips' });
+ let actors = 0;
+ const trips = new Map<string, number>();
+ const repository = memoRepository({
+  actor: async (u, m) => { actors++; return f.repository.actor(u, m); },
+  trip: async (a, id) => { trips.set(id, (trips.get(id) ?? 0) + 1); return f.repository.trip(a, id); },
+  resource: (...args) => f.repository.resource(...args),
+ });
+ const actual = await executeRead({ ...f.context('organizer'), repository }, f.port, { operation: 'list_trips' });
+ assert.equal(actual.ok, true);
+ assert.deepEqual(actual, expected);
+ assert.equal(actors, 1);
+ assert.equal(trips.size, 5);
+ assert.deepEqual([...trips.values()], [1, 1, 1, 1, 1]);
 });

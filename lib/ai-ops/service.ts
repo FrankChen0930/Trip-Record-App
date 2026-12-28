@@ -92,13 +92,12 @@ export async function executeRead<O extends ReadOperation>(ctx: RequestContext, 
   if (i.operation === 'list_trips') {
    const limit = i.limit ?? 20;
    const rows = await port.summaries(after(ctx, i), limit + 1);
-   const summaries: TripSummary[] = [];
-   for (const row of rows) {
+   const summaries: TripSummary[] = await Promise.all(rows.map(async row => {
     const { trip } = await authorizeTripAction(ctx, row.id, 'read_summary');
-    summaries.push({ id: row.id, name: row.name ?? '未命名旅程', startDate: row.start_date, endDate: row.end_date, timezone: trip.startLocalDate ? trip.startTimezone : null, availableOperations: await operations(ctx, row.id) });
-   }
+    return { id: row.id, name: row.name ?? '未命名旅程', startDate: row.start_date, endDate: row.end_date, timezone: trip.startLocalDate ? trip.startTimezone : null, availableOperations: await operations(ctx, row.id) };
+   }));
    data = page(ctx, i, summaries, limit);
-   for (const row of summaries) await authorizeTripAction(ctx, row.id, 'read_summary');
+   await Promise.all(summaries.map(row => authorizeTripAction(ctx, row.id, 'read_summary')));
   } else if (i.operation === 'list_drafts') {
    await field(ctx, i.tripId, 'drafts');
    if (!port.drafts) fail('DATA_UNAVAILABLE', 503);

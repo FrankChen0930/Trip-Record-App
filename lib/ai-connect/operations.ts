@@ -15,17 +15,16 @@ export function operationError(error: unknown) {
 export async function authorizedConnection(request: Request,resolver: ConnectionResolver) {
  const token = /^Bearer ([A-Za-z0-9_-]{43})$/.exec(request.headers.get('authorization') ?? '');
  if (!token) throw new OAuthError('invalid_token',401);
- try {const connection = await resolver.resolve(token[1]);await connection.recheck();return connection;}
+ try {return await resolver.resolve(token[1]);}
  catch {throw new OAuthError('invalid_token',401);}
 }
-export async function runOperation(connection: ReadConnection,operation: unknown,input: unknown,origin: string) {
+async function executeOperation(connection: ReadConnection,operation: unknown,input: unknown,origin: string) {
  if (typeof operation !== 'string' || !operations.includes(operation as typeof operations[number]) || !input || typeof input !== 'object' || Array.isArray(input)) throw new OAuthError('INVALID_INPUT');
  const i = input as Record<string,unknown>;
  if (Object.keys(i).some(k=>['operation','actor','userId','memberId','channel','grant','confirmed','authorizationId'].includes(k))) throw new OAuthError('INVALID_INPUT');
  if (!(connection.grant.operations ?? ['list_trips']).includes(operation)) throw new OAuthError('FORBIDDEN',403);
  const tripId = operation === 'list_trips' ? undefined : typeof i.scope === 'object' && i.scope ? (i.scope as Record<string,unknown>).tripId : i.tripId;
  if (operation !== 'list_trips' && (typeof tripId !== 'string' || !connection.grant.trip_ids.includes(tripId))) throw new OAuthError('NOT_FOUND',404);
- await connection.recheck();
  let result: unknown;
  if ((readOperations as readonly string[]).includes(operation)) {
   const r = await executeRead(connection.context,connection.port,{operation,...i});
@@ -50,7 +49,13 @@ export async function runOperation(connection: ReadConnection,operation: unknown
    result={...preview,status:'pending',confirmationUrl:`${origin}/trip/${tripId}/ai-confirm/${preview.authorizationId}`};
   }
  }
- await connection.recheck();return {ok:true as const,data:result};
+ return {ok:true as const,data:result};
+}
+/** Revalidate fresh facts after every result, including a refused read result. */
+export async function runOperation(connection: ReadConnection,operation: unknown,input: unknown,origin: string) {
+ const result = await executeOperation(connection,operation,input,origin);
+ await connection.recheck();
+ return result;
 }
 export function operationsHandler(resolver: ConnectionResolver) {
  return async (request: Request) => {
