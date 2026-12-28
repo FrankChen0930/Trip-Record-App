@@ -8,7 +8,7 @@ if (process.env.VERCEL_ENV || process.env.APP_ENV === 'production') assertDeploy
 const nextConfig: NextConfig = {
   devIndicators: false,
   async headers() {
-    return ['/oauth/authorize', '/settings/connections', '/trip/:id/ai-confirm/:proposalId'].map(source => ({
+    return ['/oauth/authorize', '/settings/connections', '/ai-confirm/:proposalId', '/trip/:id/ai-confirm/:proposalId'].map(source => ({
       source, headers: [
         { key: 'Content-Security-Policy', value: "frame-ancestors 'none'" },
         { key: 'X-Frame-Options', value: 'DENY' },

@@ -61,3 +61,19 @@ node scripts/local/perf-layer.mjs --layer p teardown
 ```
 
 中途失敗仍執行 teardown；不要對已使用的 p 重跑 demo。demo 自行 seed 合成資料及三份正式 AI SQL，使用真 local Auth、真 caller RLS、官方 SDK，HTTP 驗 authorize preview→consent→token→韓國行→四站雨天草案→App confirm→讀草案→撤銷。它是 loopback route harness，未渲染 Next 瀏覽器頁；Google 返回頁、正式 HTTPS、供應商、PG17 競爭鎖與 production build 仍待整合驗收。本次整合者沒有執行上述 coordinator 命令；先前版本通過紀錄見 logs，最終 SHA 仍須重跑。單一上線順序與 ChatGPT 當前入口以 `LAUNCH_CHECKLIST.md` 為準。
+
+## Stage 1：建立旅程與票夾提案
+
+在本人裝置完成的流程：重新開啟原平台的授權設定 → 明確選擇「僅指定旅程」或包含未來旅程的兩種範圍 → 勾選中文標示的提案操作 → 在 App 開啟確認連結、核對日期與時區、選擇自己的群組 → 按一次「確認並執行」。重新整理確認頁會顯示收據和旅程連結。取消授權頁會保留舊連線；同一使用者與 client 同意成功才取代舊 grant，另一平台不受影響。
+
+本機 Stage 1 新增 `create_trip`、`add_flight`、`add_lodging`；`add_expense` 只保留 operation 名稱，不能授權或執行。discovery 的 `trip_record_proposals_supported` 受 `AI_CONNECT_WRITES_ENABLED` 控制；MCP 同時按授權和旗標過濾。五個讀取 scope 保留。refresh 不接受擴權，回傳實際已同意的 scopes。
+
+部署前須由維護者使用原 migration owner，在 01–03 後套用 `supabase/production/ai/04_ai_create.sql`，再核對 manifest hash。04 新增 `ai_create` schema、低權限 `ai_create_writer`、提案與 baseline 表，以及授權模式欄位。`expected-columns.json` 是舊 production public baseline；04 未新增 public 欄位，因此不改該檔。沒有切換 AI Import 或任何旗標。
+
+確認 RPC 鎖定 grant/client/proposal，核對本人、期限、scopes、hash、版本，再在同一交易建立旅程和票夾資料。Trip INSERT 讓原本 `app_phase1.trip_guard()` 同樣檢查低權限 writer，沿用 App 的 active membership + `app_member_group_ids()` 建立資格，並由 organizer trigger 建立本人參與關係。航班與住宿呼叫既有 `app_save_travel_booking`，保留固定行程 refs 與本人票夾；tentative/confirmed 對應既有 draft/reserved。付款與票號不由提案提供。住宿 schema 只有日期，既有 timestamp 欄位以當地午夜保存日期邊界，不代表實際入住退房時間。travelers、note 只保存在提案，不邀請、不入帳。
+
+既有 grant 預設 `trips`；新模式 `created` / `accessible` 每個請求重新計算，另套用排除清單及逐旅程欄位權限。零旅程帳號可以授權並查回空清單。管理頁可調整指定清單、排除清單或撤銷；擴大操作範圍須重新同意。
+
+回退先關 AI writes 並備份 `ai_create`、`ai_connect` 和業務資料，以相同 migration owner 執行 `04_ai_create.rollback.sql`，再依需要回退 03→02→01。04 回退會刪除不相容的 Stage 1 grants/tokens/待確認提案並撤銷未來模式，保留已建立旅程、航班、住宿與票夾；收據須由回退前備份留存。可重複回退與重新安裝。
+
+本機 PGlite 的同時送出測試會經同一引擎序列化；它不能取代部署前 PostgreSQL 多 backend 鎖競爭、Google 登入返回頁及兩個真實 OAuth 平台的端到端驗收。未部署、未聲稱正式連通。

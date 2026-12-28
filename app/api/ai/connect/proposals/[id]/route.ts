@@ -4,7 +4,7 @@ import { authorizeTripAction } from '../../../../../../lib/server/authorization.
 import { InternalOperations } from '../../../../../../lib/ai-ops/internal.ts';
 import { importRpc } from '../../../../../../lib/import/supabase.ts';
 import type { Preparation } from '../../../../../../lib/ai-ops/internal.ts';
-import { checkRequest,json } from '../../../../../../lib/ai-connect/http.ts';
+import { checkRequest,json,boundedJson } from '../../../../../../lib/ai-connect/http.ts';
 import { oauthConfig } from '../../../../../../lib/ai-connect/oauth.ts';
 export const runtime='nodejs';
 export const dynamic='force-dynamic';
@@ -16,6 +16,15 @@ async function handle(request: Request,params: Promise<{id:string}>) {
   const {id}=await params;
   const auth=await requireMember(request),ctx=await createRequestContext(request,{authenticate:async()=>auth});
   failureCode='AI_CONNECT_PROPOSAL_READ_FAILED';
+  const stage1=await auth.client.rpc('ai_create_proposal',{p_action:'read',p_id:id});
+  if(!stage1.error && stage1.data) {
+   if(request.method==='GET') return json(stage1.data);
+   const body=await boundedJson(request);
+   if(Object.keys(body).some(k=>!['hash','version','groupId'].includes(k)) || typeof body.hash!=='string' || !Number.isInteger(body.version)) return json({error:'RECONFIRM_REQUIRED'},409);
+   const result=await importRpc(auth.client,'ai_create_proposal',{p_action:'confirm',p_id:id,p_hash:body.hash,p_version:body.version,p_group:body.groupId??null});
+   return json(result);
+  }
+
   const proposal=await importRpc<{trip_id:string;content:Preparation;preview:unknown}>(auth.client,'ai_connect_proposal',{p_action:'read',p_id:id});
   failureCode='AI_CONNECT_PROPOSAL_AUTHORIZATION_FAILED';
   await authorizeTripAction(ctx,proposal.trip_id,'ai_add');
