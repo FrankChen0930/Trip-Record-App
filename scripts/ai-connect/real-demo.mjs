@@ -24,9 +24,9 @@ async function start(config) {
  child.send(config);
  try {return {child,url:await readiness};} catch(error) {child.kill('SIGTERM');throw error;}
 }
-async function stop(process) {
- if(!process || process.child.exitCode!==null) return;
- const exit=once(process.child,'exit');process.child.send('stop');await exit;
+async function stop(handler) {
+ if(!handler || handler.child.exitCode!==null) return;
+ const exit=once(handler.child,'exit');handler.child.send('stop');await exit;
 }
 async function main() {
  guard();assert.deepEqual(process.argv.slice(2),['--layer','p'],'EXPLICIT_P_REQUIRED');
@@ -51,7 +51,7 @@ async function main() {
  }
  assert.ok(ready,'POSTGREST_SCHEMA_NOT_READY');
  const oldName=sql(s.DB_URL,`select name from trips where id=${q(f.trip)};`,{readonly:true}).trim();
- const password=randomBytes(32).toString('base64url');let process,roleCreated=false;
+ const password=randomBytes(32).toString('base64url');let handler,roleCreated=false;
  try {
   sql(s.DB_URL,`begin;
    create role ai_connect_probe login inherit nosuperuser nobypassrls nocreatedb nocreaterole password ${q(password)};
@@ -66,30 +66,30 @@ async function main() {
   const dbUrl=new URL(s.DB_URL);dbUrl.username='ai_connect_probe';dbUrl.password=password;
   assert.ok(s.JWT_SECRET,'P_JWT_SECRET_REQUIRED');
   const config={AI_CONNECT_BROKER_DATABASE_URL:dbUrl.toString(),AI_CONNECT_SUPABASE_URL:s.API_URL,AI_CONNECT_SUPABASE_ANON_KEY:s.ANON_KEY,AI_CONNECT_SUPABASE_JWT_SECRET:s.JWT_SECRET};
-  process=await start(config);
-  const first=await readHttp(process.url,a.token,{operation:'list_trips',input:{limit:1}});
+  handler=await start(config);
+  const first=await readHttp(handler.url,a.token,{operation:'list_trips',input:{limit:1}});
   assert.equal(first.status,200);assert.deepEqual(first.body.data.items.map(t=>t.id),[f.trip]);
   assert.equal(first.body.data.nextCursor,null);assert.ok(first.body.data.items[0].name.includes(code));
   assert.equal(first.body.data.items[0].timezone,null);assert.deepEqual(first.body.data.items[0].availableOperations,['list_trips']);pass('獨立 HTTP 讀到短碼，未同意旅程不出現');
-  const mcp=await sdkRead(process.url,b.token);assert.deepEqual(mcp.data,first.body.data);pass('本機 SDK 第二連線讀同一授權模型（測試 transport，非供應商登入）');
+  const mcp=await sdkRead(handler.url,b.token);assert.deepEqual(mcp.data,first.body.data);pass('本機 SDK 第二連線讀同一授權模型（測試 transport，非供應商登入）');
   sql(s.DB_URL,`update trips set name=${q(`合成唯讀 ${code} 已改名`)} where id=${q(f.trip)};`);
-  assert.equal((await readHttp(process.url,a.token)).body.data.items[0].name,`合成唯讀 ${code} 已改名`);pass('App fixture 改名後，同 ID 立即讀到新名稱');
-  await stop(process);process=await start(config);
-  assert.equal((await readHttp(process.url,a.token)).body.data.items[0].id,f.trip);pass('handler 子程序重啟後 grant 仍有效');
-  assert.equal((await readHttp(process.url,randomBytes(32).toString('base64url'))).status,403);
-  assert.equal((await readHttp(process.url,other.session.access_token)).status,401);pass('無 grant 或直接帶 App session 均無資料');
-  for(const operation of ['get_itinerary','list_candidates','list_drafts','add_candidates','create_plan_draft','undo_action','list_activity']) assert.equal((await readHttp(process.url,a.token,{operation,input:{}})).status,400);
+  assert.equal((await readHttp(handler.url,a.token)).body.data.items[0].name,`合成唯讀 ${code} 已改名`);pass('App fixture 改名後，同 ID 立即讀到新名稱');
+  await stop(handler);handler=await start(config);
+  assert.equal((await readHttp(handler.url,a.token)).body.data.items[0].id,f.trip);pass('handler 子程序重啟後 grant 仍有效');
+  assert.equal((await readHttp(handler.url,randomBytes(32).toString('base64url'))).status,403);
+  assert.equal((await readHttp(handler.url,other.session.access_token)).status,401);pass('無 grant 或直接帶 App session 均無資料');
+  for(const operation of ['get_itinerary','list_candidates','list_drafts','add_candidates','create_plan_draft','undo_action','list_activity']) assert.equal((await readHttp(handler.url,a.token,{operation,input:{}})).status,400);
   pass('其他操作全部關閉');
   await revokeConnection(request(owner),a.grantId,()=>ownerClient);
-  assert.equal((await readHttp(process.url,a.token)).status,403);assert.equal((await readHttp(process.url,b.token)).status,200);pass('App 單端撤銷立即拒絕，第二端保留');
+  assert.equal((await readHttp(handler.url,a.token)).status,403);assert.equal((await readHttp(handler.url,b.token)).status,200);pass('App 單端撤銷立即拒絕，第二端保留');
   sql(s.DB_URL,`update ai_connect.tokens set expires_at=now()-interval '1 second' where grant_id=${q(b.grantId)};`);
-  assert.equal((await readHttp(process.url,b.token)).status,403);pass('到期 token 拒絕');
+  assert.equal((await readHttp(handler.url,b.token)).status,403);pass('到期 token 拒絕');
   await revokeConnection(request(owner),b.grantId,()=>ownerClient);
   const c=await consent();
   sql(s.DB_URL,`update trip_members set status='suspended' where id=${q(owner.member)};`);
-  assert.equal((await readHttp(process.url,c.token)).status,403);pass('App 成員停權立即拒絕');
+  assert.equal((await readHttp(handler.url,c.token)).status,403);pass('App 成員停權立即拒絕');
  } finally {
-  await stop(process);
+  await stop(handler);
   if(roleCreated) sql(s.DB_URL,`begin;update trip_members set status='active' where id=${q(owner.member)};update trips set name=${q(oldName)} where id=${q(f.trip)};
    delete from ai_connect.tokens where grant_id in(select id from ai_connect.grants where client_id=${q(clientId)});
    delete from ai_connect.grants where client_id=${q(clientId)};delete from ai_connect.clients where id=${q(clientId)};
