@@ -1,7 +1,9 @@
 import { assertLocalEnv } from './lib/env/local.mjs';
+import { assertDeployEnv } from './lib/env/deploy.mjs';
 import type { NextConfig } from "next";
 
 assertLocalEnv(process.env);
+if (process.env.VERCEL_ENV || process.env.APP_ENV === 'production') assertDeployEnv(process.env);
 
 const nextConfig: NextConfig = {
   devIndicators: false,

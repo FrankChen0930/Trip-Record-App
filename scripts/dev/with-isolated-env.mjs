@@ -30,6 +30,7 @@ export function isolatedEnv(parent = {}, appEnv = 'development', template = '') 
   return env;
 }
 export async function runIsolated(args, { root = process.cwd(), appEnv = 'development', purpose = 'command', watch = false, prepare, onSpawn, localIntegration } = {}) {
+  if (process.env.VERCEL_ENV || process.env.APP_ENV === 'production' || process.env.TRIP_RECORD_EXPECTED_ENV === 'production') throw new Error('ISOLATED_TOOL_DEPLOYMENT_REFUSED');
   if (!args.length) throw new Error('Command required');
   // Turbopack cannot resolve dependencies symlinked outside its filesystem root.
   // Keep that root narrow: use webpack rather than granting access to the checkout.

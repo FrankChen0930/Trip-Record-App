@@ -15,3 +15,11 @@ test('S3 endpoint override cannot redirect a production R2 client or use another
   assertLocalEnv({...local,R2_ENDPOINT_OVERRIDE:'http://127.0.0.1:55421/storage/v1/s3'});
   for (const endpoint of ['https://demo.test/storage/v1/s3','http://127.0.0.1:55521/storage/v1/s3']) assert.throws(()=>assertLocalEnv({...local,R2_ENDPOINT_OVERRIDE:endpoint}),/R2_ENDPOINT_OVERRIDE/);
 });
+test('cloud deployment refuses mock services even with local auth disabled', () => {
+  for (const scope of [{ VERCEL_ENV:'production' },{ VERCEL_ENV:'preview' },{ APP_ENV:'production' },{ TRIP_RECORD_EXPECTED_ENV:'production' }]) {
+    for (const name of ['MOCK_EXTERNAL_SERVICES','NEXT_PUBLIC_MOCK_EXTERNAL_SERVICES']) {
+      assert.throws(()=>assertLocalEnv({ ...scope,[name]:'true' }),new RegExp(name));
+      assertLocalEnv({ ...scope,[name]:'false' });
+    }
+  }
+});
