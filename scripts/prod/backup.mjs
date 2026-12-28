@@ -1,9 +1,44 @@
 import { spawn } from 'node:child_process';
-import { open, unlink } from 'node:fs/promises';
+import { open, readFile, unlink } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { Client } from 'pg';
 import { inventoryQueries } from './upgrade.mjs';
+// Keep the complete archive; a restore list selects only objects owned by the app.
+export function restoreList(toc,{existingSchemas=['public'],managedProject=false}={}) {
+  const lines=toc.split('\n').filter(line=>{
+    if (!line || line.startsWith(';')) return true;
+    const schema=line.match(/^\d+; \d+ \d+ SCHEMA - (\S+) /)?.[1];
+    if (schema && existingSchemas.includes(schema)) return false;
+    if (!managedProject) return true;
+    // Supabase creates its own Auth/Storage definitions, ACLs and migration state.
+    if (/^\d+; \d+ \d+ [A-Z][A-Z ]* (?:auth|storage) /.test(line)) {
+      return /^\d+; \d+ \d+ TABLE DATA (?:auth (?:users|identities)|storage (?:buckets|objects)) /.test(line);
+    }
+    return !/^\d+; \d+ \d+ (?:SCHEMA - |(?:COMMENT|ACL|SECURITY LABEL) - SCHEMA )(?:auth|storage) /.test(line);
+  });
+  if (!managedProject) return lines.join('\n');
+  // Managed FKs already exist. A schema+data archive normally installs FKs after data,
+  // so its original data order need not be safe for a pre-created Supabase project.
+  const order=['auth users','auth identities','storage buckets','storage objects'];
+  const dataKey=line=>line.match(/^\d+; \d+ \d+ TABLE DATA ((?:auth|storage) \S+) /)?.[1];
+  const managedData=lines.filter(line=>order.includes(dataKey(line)))
+    .sort((a,b)=>order.indexOf(dataKey(a))-order.indexOf(dataKey(b)));
+  const rest=lines.filter(line=>!order.includes(dataKey(line)));
+  const firstData=rest.findIndex(line=>/^\d+; \d+ \d+ TABLE DATA /.test(line));
+  rest.splice(firstData<0?rest.length:firstData,0,...managedData);
+  return rest.join('\n');
+}
+
+// Only allow structural diagnostics into public test logs. COPY/SQL context can contain data.
+export function restoreDiagnostic(stderr,env={}) {
+  let safe=String(stderr).split('\n').filter(line=>
+    /^(?:pg_restore: (?:error:|warning:)|\s*(?:ERROR|DETAIL):)/.test(line) &&
+    !/\b(?:COPY|INSERT|UPDATE|DELETE|Key \(|Failing row)/i.test(line)
+  ).join('\n');
+  for (const value of [env.PGPASSWORD,env.PGUSER,env.PGDATABASE,env.PGHOST].filter(Boolean)) safe=safe.replaceAll(value,'[redacted]');
+  return safe.replace(/postgres(?:ql)?:\/\/\S+/gi,'[redacted-url]').replace(/"[^"]*"|'[^']*'/g,'[identifier]').replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g,'').slice(0,1200) || 'no safe diagnostic';
+}
 export function pgEnvironment(targetUrl) {
   const u = new URL(targetUrl);
   if (!['postgres:','postgresql:'].includes(u.protocol) || !u.hostname || !u.username || u.pathname.length < 2 || [...u.searchParams.keys()].some(k => !['sslmode'].includes(k))) throw new Error('INVALID_TARGET_URL');
@@ -41,6 +76,15 @@ export async function backup(db,targetUrl,output,{clientContainer}={}) {
   await dump('pg_dump',['--format=custom','--no-password',...schemas.flatMap(s=>['--schema',s])],output,env,clientContainer);
 }
 export async function main(args=process.argv.slice(2)) {
+  if (args[0]==='restore-list') {
+    const [mode,input,output,...extra]=args.slice(1);
+    if (!['pg17','supabase'].includes(mode)||!input||!output||extra.length) throw new Error('RESTORE_LIST_INPUT_REQUIRED');
+    const toc=await readFile(input,'utf8');
+    const fd=await open(output,'wx',0o600);
+    try { await fd.writeFile(restoreList(toc,{existingSchemas:mode==='supabase'?['public','auth','storage']:['public'],managedProject:mode==='supabase'})); }
+    finally { await fd.close(); }
+    return;
+  }
   const opts={};
   for(let i=0;i<args.length;i+=2) {
     if(!['--target-url','--output','--confirm'].includes(args[i])||!args[i+1]) throw new Error('INVALID_ARGUMENTS');

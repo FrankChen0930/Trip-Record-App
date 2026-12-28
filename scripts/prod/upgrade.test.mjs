@@ -2,8 +2,43 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { argumentsFor,loadSteps,applySteps,transactionSql } from './upgrade.mjs';
 import { readFile } from 'node:fs/promises';
-import { pgEnvironment } from './backup.mjs';
+import { pgEnvironment,restoreList,restoreDiagnostic } from './backup.mjs';
 const url='postgresql://synthetic:synthetic@127.0.0.1:55661/postgres';
+test('restore lists keep app definitions and data, skip existing schemas and Supabase-managed definitions',()=>{
+  const entries=[
+    '1; 2615 1 SCHEMA - public postgres',
+    '2; 2615 2 SCHEMA - auth postgres',
+    '3; 2615 3 SCHEMA - storage postgres',
+    '4; 2615 4 SCHEMA - app_private postgres',
+    '5; 1259 5 TABLE public trips postgres',
+    '6; 0 5 TABLE DATA public trips postgres',
+    '7; 1259 7 TABLE auth users postgres',
+    '8; 0 7 TABLE DATA auth users postgres',
+    '9; 0 9 TABLE DATA auth identities postgres',
+    '10; 0 10 TABLE DATA auth schema_migrations postgres',
+    '11; 0 11 TABLE DATA storage buckets postgres',
+    '12; 0 12 TABLE DATA storage objects postgres',
+    '13; 0 13 ACL auth TABLE users postgres',
+    '14; 0 14 COMMENT - SCHEMA auth postgres',
+    '15; 1255 15 FUNCTION auth uid() postgres',
+    '16; 0 16 POLICY storage objects private_media postgres',
+    '17; 0 17 TABLE DATA storage migrations postgres',
+  ];
+  assert.equal(restoreList(entries.join('\n')),entries.slice(1).join('\n'));
+  const managed={existingSchemas:['public','auth','storage'],managedProject:true};
+  assert.equal(restoreList(entries.join('\n'),managed),[3,4,7,8,10,11,5].map(i=>entries[i]).join('\n'));
+  const shuffled=[...entries.slice(0,7),...entries.slice(7).reverse()];
+  assert.equal(restoreList(shuffled.join('\n'),managed),restoreList(entries.join('\n'),managed));
+  const appNames='18; 1259 18 TABLE public storage postgres\n19; 0 18 TABLE DATA public storage postgres\n20; 1255 20 FUNCTION public auth() postgres';
+  assert.equal(restoreList(appNames,managed),appNames);
+});
+test('restore diagnostic exposes structural failure, bounds output and hides SQL context and credentials',()=>{
+  const error='pg_restore: error: could not execute query: ERROR: schema "public" already exists\nCommand was: CREATE SCHEMA public;\nCONTEXT: COPY users, line 1: private-data\nDETAIL: Key (email)=(private-data) already exists\npg_restore: error: synthetic-password';
+  const safe=restoreDiagnostic(error,{PGPASSWORD:'synthetic-password'});
+  assert.match(safe,/schema \[identifier\] already exists/);
+  assert.doesNotMatch(safe,/private-data|CREATE SCHEMA|synthetic-password/);
+  assert.ok(restoreDiagnostic('pg_restore: error: '+ 'x'.repeat(5000)).length<=1200);
+});
 test('production runner requires target, exact confirmation and explicit owner for writes',()=>{
   for(const args of [[],['plan'],['inventory','--target-url',url],['apply','--target-url',url,'--confirm','TRAVEL RECORD APPLY']]) assert.throws(()=>argumentsFor(args));
   assert.equal(argumentsFor(['plan','--target-url',url,'--confirm','TRAVEL RECORD PLAN','--app-only']).mode,'plan');

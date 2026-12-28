@@ -1,15 +1,25 @@
 // Coordinator only: the disposable PG17 runner supplies both the DB and its client container.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp,open,rm } from 'node:fs/promises';
+import { mkdtemp,writeFile,rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawn } from 'node:child_process';
 import pg from 'pg';
 import { realUrl } from './real-postgres.mjs';
 import { productionFixture,smoke,id } from './production-fixture.mjs';
-import { backup,pgEnvironment } from '../../scripts/prod/backup.mjs';
+import { backup,pgEnvironment,restoreList,restoreDiagnostic } from '../../scripts/prod/backup.mjs';
 import { applySteps,loadSteps,preconditions,verify,inventoryQueries } from '../../scripts/prod/upgrade.mjs';
+async function docker(args,env) {
+ return new Promise((accept,reject)=>{
+  let stdout='',stderr='';
+  const child=spawn('docker',args,{env,stdio:['ignore','pipe','pipe']});
+  child.stdout.on('data',chunk=>{stdout+=chunk;});
+  child.stderr.on('data',chunk=>{if(stderr.length<16000)stderr+=chunk.toString().slice(0,16000-stderr.length);});
+  child.once('error',()=>reject(new Error('RESTORE_CLIENT_FAILED')));
+  child.once('close',code=>code===0?accept(stdout):reject(new Error(`RESTORE_FAILED (${code}): ${restoreDiagnostic(stderr,env)}`)));
+ });
+}
 export async function snapshot(db) {
  const tables=(await db.query("select schemaname,tablename from pg_tables where schemaname in ('public','auth','storage') or (left(schemaname,4)='app_' or left(schemaname,3)='ai_') order by 1,2")).rows;
  const result={};
@@ -56,13 +66,16 @@ test('PG17 production-shaped inventory → backup → upgrade → member smoke �
   // Same role catalogue is already present in this disposable server. A fresh Supabase
   // project requires role/ownership mapping documented in scripts/prod/backup.md.
   const env=pgEnvironment(target.href);env.PGDATABASE=freshName;
-  const fd=await open(output,'r');
+  const remoteArchive=`/tmp/${freshName}.dump`,remoteList=`/tmp/${freshName}.list`;
+  const clientArgs=['exec',...['PGUSER','PGPASSWORD','PGDATABASE','PGSSLMODE'].flatMap(k=>['-e',k]),container];
   try {
-   await new Promise((accept,reject)=>{
-    const child=spawn('docker',['exec','-i',...['PGUSER','PGPASSWORD','PGDATABASE','PGSSLMODE'].flatMap(k=>['-e',k]),container,'pg_restore','--host=127.0.0.1','--port=5432','--exit-on-error','--single-transaction','--dbname',freshName],{env,stdio:[fd.fd,'ignore','ignore']});
-    child.once('error',()=>reject(new Error('RESTORE_CLIENT_FAILED')));child.once('close',code=>code===0?accept():reject(new Error('RESTORE_FAILED')));
-   });
-  }finally{await fd.close();}
+   await docker(['cp',output,`${container}:${remoteArchive}`],env);
+   const toc=await docker([...clientArgs,'pg_restore','--list',remoteArchive],env);
+   const list=join(directory,'restore.list');
+   await writeFile(list,restoreList(toc),{mode:0o600,flag:'wx'});
+   await docker(['cp',list,`${container}:${remoteList}`],env);
+   await docker([...clientArgs,'pg_restore','--host=127.0.0.1','--port=5432','--exit-on-error','--single-transaction','--use-list',remoteList,'--dbname',freshName,remoteArchive],env);
+  }finally{await docker(['exec',container,'rm','-f',remoteArchive,remoteList],env);}
   const freshUrl=new URL(base);freshUrl.pathname='/'+freshName;
   fresh=new pg.Client({connectionString:freshUrl.href});await fresh.connect();
   assert.deepEqual(await snapshot(fresh),before);
