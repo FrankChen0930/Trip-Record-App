@@ -34,12 +34,12 @@ function Phase1TripAccess({ children }: { children: React.ReactNode; }) {
   const membership = useMembership();
   const role = useQuery({
     queryKey: ['phase1', membership.data?.id, 'access', id],
-    queryFn: () => membershipsApi.tripRole(id), enabled: membership.data?.status === 'active', retry: false
+    queryFn: () => membershipsApi.tripAccess(id), enabled: membership.data?.status === 'active', retry: false
   });
   if (membership.isError || role.isError) return <AccessFailure retry={() => { void membership.refetch(); void role.refetch(); }} />;
   if (membership.isPending || (membership.data?.status === 'active' && role.isPending)) return <p role="status" className="p-8">確認旅程權限中…</p>;
-  if (role.data === 'organizer' || role.data === 'participant') return <>{children}</>;
-  if (role.data === 'spectator') return <SharedTrip tripId={id} />;
+  if (role.data?.role === 'organizer' || role.data?.role === 'participant' || role.data?.legacyEditor) return <>{children}</>;
+  if (role.data?.role === 'spectator') return <SharedTrip tripId={id} />;
   return <AccessFailure retry={() => { void role.refetch(); }} />;
 }
 function AccessFailure({ retry }: { retry: () => void; }) {

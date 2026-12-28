@@ -45,11 +45,14 @@ export class SupabaseRepository implements Repository {
   async trip(actor: Actor, tripId: string): Promise<TripFacts | null> {
     const t = checked(await this.client.rpc('app_trip_authorization_facts', { p_trip: tripId })) as {
       id: string; groupId: string; organizerMemberId: string | null; visibility: Trip['visibility']; participants: TripParticipant[];
+      legacyGroupEdit?: boolean; legacySnapshotMemberIds?: string[];
       lifecycle?: 'planning' | 'ongoing' | 'wrap_up' | 'completed' | 'archived'; manualLifecycle?: 'planning' | 'ongoing' | 'wrap_up' | 'completed' | 'archived' | null; version?: number; startLocalDate?: string; endLocalDate?: string; startTimezone?: string; endTimezone?: string;
     } | null;
     if (!t || !t.groupId) return null;
     return { trip: {
       id: t.id, name: '', groupId: t.groupId, organizerMemberId: t.organizerMemberId ?? '', visibility: t.visibility,
+      legacyGroupEdit: t.legacyGroupEdit === true,
+      legacySnapshotMemberIds: (t.legacySnapshotMemberIds ?? []).filter(id => id === actor.member.id),
       // Missing/unrecognized state stays locked; SQL and server share the persisted four-state model.
       lifecycle: persistedLifecycle(t.manualLifecycle ?? t.lifecycle),
       lifecyclePersisted: true,

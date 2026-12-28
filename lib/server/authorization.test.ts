@@ -110,3 +110,17 @@ test('request context normalizes authentication errors and input helpers reject 
   for (const value of [NaN, Infinity, '1', 1.5, 101]) assert.throws(() => boundedInteger(value, 0, 100));
   assert.equal(boundedInteger(100, 0, 100), 100);
 });
+test('Supabase repository carries only caller legacy compatibility; revocation removes editing immediately', async () => {
+  let eligible = true;
+  const memberId='demo-member';
+  const repo = new SupabaseRepository({ rpc: async (name: string) => ({ error: null, data: name === 'app_current_membership'
+    ? { id:memberId,nickname:'合成成員',status:'active',platformRole:'member',groups:[{groupId:'demo-group',role:'member'}] }
+    : { id:tripId,groupId:'demo-group',visibility:'group_shared',organizerMemberId:null,participants:[],lifecycle:'planning',
+      legacyGroupEdit:eligible,legacySnapshotMemberIds:eligible ? [memberId,'foreign-member'] : [] } }) } as never);
+  const ctx: RequestContext={ userId:'demo-account',memberId,repository:repo,now:()=>NOW,channel:'human' };
+  const allowed=await authorizeTripAction(ctx,tripId,'edit_itinerary');
+  assert.deepEqual(allowed.trip.legacySnapshotMemberIds,[memberId]);
+  await assert.rejects(authorizeTripAction(ctx,tripId,'manage_participants'),{status:403});
+  eligible=false;
+  await assert.rejects(authorizeTripAction(ctx,tripId,'edit_itinerary'),{status:403});
+});

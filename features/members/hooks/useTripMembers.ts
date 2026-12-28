@@ -35,7 +35,7 @@ function usePhase1TripMembers(tripId: string | undefined) {
   const query = useQuery({
     queryKey: ['phase1', membership.data?.id, 'companions', tripId],
     enabled: !!tripId && membership.data?.status === 'active', retry: false,
-    queryFn: async (): Promise<Member[]> => (await membershipsApi.participants(tripId!)).map(p => ({
+    queryFn: async (): Promise<Member[]> => (await membershipsApi.companions(tripId!)).map(p => ({
       id: p.member_id, nickname: p.nickname ?? '未命名成員', real_name: '', created_at: '',
     })),
   });

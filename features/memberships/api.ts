@@ -15,6 +15,19 @@ export function createMembershipsApi(client: MembershipRpcClient) {
     participants: (tripId: string) => membershipRpc<ParticipantProfile[]>(client, 'app_list_trip_participants', { p_trip: tripId }),
     audit: (limit = 50) => membershipRpc<AuditEntry[]>(client, 'app_list_audit_logs', { p_limit: limit }),
     tripRole: (tripId: string) => membershipRpc<TripRole>(client, 'app_trip_role', { p_trip: tripId }),
+    tripAccess: async (tripId: string) => {
+      const [role, facts] = await Promise.all([
+        membershipRpc<TripRole>(client, 'app_trip_role', { p_trip: tripId }),
+        membershipRpc<{ legacyGroupEdit?: boolean } | null>(client, 'app_trip_authorization_facts', { p_trip: tripId }),
+      ]);
+      return { role, legacyEditor: facts?.legacyGroupEdit === true };
+    },
+    companions: async (tripId: string) => {
+      const facts = await membershipRpc<{ legacyGroupEdit?: boolean } | null>(client, 'app_trip_authorization_facts', { p_trip: tripId });
+      return facts?.legacyGroupEdit === true
+        ? membershipRpc<Pick<ParticipantProfile, 'member_id' | 'nickname'>[]>(client, 'app_list_trip_companions', { p_trip: tripId })
+        : membershipRpc<ParticipantProfile[]>(client, 'app_list_trip_participants', { p_trip: tripId });
+    },
     summaries: () => membershipRpc<TripSummary[]>(client, 'app_trip_summaries'),
     sharedContent: (tripId: string) => membershipRpc<SharedContent | null>(client, 'app_trip_shared_content', { p_trip: tripId }),
     setLegacyGroupEdit: (tripId: string, enabled: boolean) => membershipRpc<null>(client, 'app_set_legacy_group_edit', { p_trip: tripId, p_enabled: enabled }),
