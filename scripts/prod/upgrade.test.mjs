@@ -2,8 +2,61 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { argumentsFor,loadSteps,applySteps,transactionSql } from './upgrade.mjs';
 import { readFile } from 'node:fs/promises';
-import { pgEnvironment,restoreList,restoreDiagnostic } from './backup.mjs';
+import { pgEnvironment,restoreList,restoreDiagnostic,publicationRestoreSql,main as backupMain } from './backup.mjs';
+import { snapshotDifference } from '../../tests/db/restore-snapshot.mjs';
+import { mkdtemp,rm,stat,writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
 const url='postgresql://synthetic:synthetic@127.0.0.1:55661/postgres';
+test('publication restore keeps columns, filters and quoted identifiers; creates only in rehearsal',()=>{
+ const rows=[{pubname:'supabase_realtime',schemaname:'public',tablename:'trip_itinerary',attnames:null,rowfilter:null},
+  {pubname:'synthetic"publication',schemaname:'public',tablename:'synthetic"table',attnames:['id','synthetic"column'],rowfilter:'(id > 0)'}];
+ const sql=publicationRestoreSql(rows);
+ assert.equal(sql,'BEGIN;\nALTER PUBLICATION "supabase_realtime" ADD TABLE ONLY "public"."trip_itinerary";\nALTER PUBLICATION "synthetic""publication" ADD TABLE ONLY "public"."synthetic""table" ("id", "synthetic""column") WHERE ((id > 0));\nCOMMIT;\n');
+ assert.doesNotMatch(sql,/CREATE PUBLICATION|DROP|SET TABLE/);
+ const rehearsal=publicationRestoreSql([...rows,rows[0]],{rehearsal:true});
+ assert.equal((rehearsal.match(/DO LANGUAGE plpgsql/g)??[]).length,2);
+ assert.match(rehearsal,/IF NOT EXISTS.*pg_publication/);
+ assert.match(rehearsal,/CREATE PUBLICATION "supabase_realtime"/);
+ for(const value of [undefined,{},[{...rows[0],attnames:[]}],[{...rows[0],rowfilter:undefined}],[{...rows[0],tablename:'bad\0name'}]])assert.throws(()=>publicationRestoreSql(value),/INVALID_PUBLICATION_CATALOG/);
+ const toc=['1; 6104 1 PUBLICATION - supabase_realtime postgres','2; 0 0 PUBLICATION TABLE public supabase_realtime trip_itinerary postgres','3; 0 0 COMMENT - PUBLICATION supabase_realtime postgres','4; 0 0 PUBLICATION TABLES IN SCHEMA public supabase_realtime postgres','5; 1259 5 TABLE public trip_itinerary postgres'].join('\n');
+ for(const managedProject of [false,true])assert.equal(restoreList(toc,{managedProject}),toc.split('\n').at(-1));
+});
+test('offline publication command writes private SQL and refuses overwrites',async()=>{
+ const directory=await mkdtemp(join(tmpdir(),'synthetic-publication-'));
+ try {
+  const input=join(directory,'catalog.json'),output=join(directory,'publication.sql');
+  await writeFile(input,JSON.stringify({publication:[{pubname:'supabase_realtime',schemaname:'public',tablename:'trip_itinerary',attnames:null,rowfilter:null}]}));
+  await backupMain(['restore-publications','supabase',input,output]);
+  assert.equal(await readFile(output,'utf8'),publicationRestoreSql(JSON.parse(await readFile(input,'utf8')).publication));
+  assert.equal((await stat(output)).mode&0o777,0o600);
+  await assert.rejects(backupMain(['restore-publications','pg17',input,output]),/EEXIST/);
+ } finally {await rm(directory,{recursive:true,force:true});}
+});
+test('publication SQL restores exact membership in memory and rolls back conflicts',async()=>{
+ const { PGlite }=await import('@electric-sql/pglite');
+ const db=new PGlite();
+ try {
+  await db.exec('create table public.synthetic_table(id int primary key, day int, note text); create publication supabase_realtime;');
+  const rows=[{pubname:'supabase_realtime',schemaname:'public',tablename:'synthetic_table',attnames:['id','day'],rowfilter:'(day > 0)'},
+   {pubname:'synthetic\'\\"publication',schemaname:'public',tablename:'synthetic_table',attnames:null,rowfilter:null}];
+  await assert.rejects(db.exec(publicationRestoreSql(rows)),/does not exist/);
+  await db.exec('rollback');
+  assert.equal((await db.query('select * from pg_publication_tables')).rows.length,0);
+  await db.exec(publicationRestoreSql(rows,{rehearsal:true}));
+  const actual=(await db.query('select * from pg_publication_tables order by pubname')).rows;
+  assert.deepEqual(actual,[rows[0],{...rows[1],attnames:['id','day','note']}]);
+  await assert.rejects(db.exec(publicationRestoreSql([rows[0]])),/already member/);
+  await db.exec('rollback');
+  assert.deepEqual((await db.query('select * from pg_publication_tables order by pubname')).rows,actual);
+ } finally {await db.close();}
+});
+test('snapshot difference exposes fixed keys and counts without private rows or identifiers',()=>{
+ const before={catalog:{publication:[{private:'synthetic row'}]},sequences:{'private sequence':[{last_value:2}]},'private table':[{private:'synthetic row'}]};
+ assert.equal(snapshotDifference(before,structuredClone(before)),'');
+ const after={catalog:{publication:[]},sequences:{},'private table':[]};
+ assert.equal(snapshotDifference(after,before),'RESTORE_SNAPSHOT_DIFFER keys=catalog.publication,table_rows:1,sequences:1');
+});
 test('restore lists keep app definitions and data, skip existing schemas and Supabase-managed definitions',()=>{
   const entries=[
     '1; 2615 1 SCHEMA - public postgres',

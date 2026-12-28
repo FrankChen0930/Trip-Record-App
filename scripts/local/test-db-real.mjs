@@ -13,7 +13,7 @@ export function summarizeFileResult(file, reviewed, { output, code }) {
   const count = key => Number(output.match(new RegExp(`^# ${key} (\\d+)`, 'm'))?.[1] ?? 0);
   const pass = count('pass');
   const skip = count('skipped');
-  const markers = [...output.matchAll(/^# (PG17_TWO_BACKENDS_BLOCKED_LAST_SLOT_AND_EXACT_REPLAY)\r?$/gm)].map(match => match[1]);
+  const markers = [...output.matchAll(/^# (PG17_TWO_BACKENDS_BLOCKED_LAST_SLOT_AND_EXACT_REPLAY|RESTORE_SNAPSHOT_DIFFER keys=(?:catalog\.(?:columns|constraints|policies|acl|routines|extensions|publication)|table_rows:\d+|sequences:\d+)(?:,(?:catalog\.(?:columns|constraints|policies|acl|routines|extensions|publication)|table_rows:\d+|sequences:\d+))*)\r?$/gm)].map(match => match[1]);
   const fail = count('fail') || (code !== 0 || pass === 0 || (mustProve && proofs === 0) ? 1 : 0);
   const coverage = mustProve ? (file === 'import-read-perf.test.mjs' ? 'original_apply_rollback_mixed' : 'reviewed_group') : 'not_applicable_or_original_by_design';
   return { pass, fail, skip, markers, proofs, coverage };

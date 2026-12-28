@@ -1,6 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { summarizeFileResult } from './test-db-real.mjs';
+test('real runner retains compact snapshot differences and rejects private or unknown keys',()=>{
+ const marker='RESTORE_SNAPSHOT_DIFFER keys=catalog.publication,table_rows:1,sequences:2';
+ const output=`# ${marker}\n# RESTORE_SNAPSHOT_DIFFER keys=private-table\n# RESTORE_SNAPSHOT_DIFFER keys=catalog.publication private-data\n# pass 0\n# fail 1\n`;
+ assert.deepEqual(summarizeFileResult('production-restore.test.mjs',false,{output,code:1}).markers,[marker]);
+});
 test('real runner requires successful test exit, nonzero assertions and reviewed metadata evidence',()=>{
  const file='import-adapter.test.mjs',output='# REVIEWED_SQL_PROVEN\n# pass 18\n# fail 0\n';
  assert.deepEqual(summarizeFileResult(file,true,{output,code:0}),{pass:18,fail:0,skip:0,markers:[],proofs:1,coverage:'reviewed_group'});

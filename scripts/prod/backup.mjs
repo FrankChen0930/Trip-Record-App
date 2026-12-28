@@ -8,6 +8,9 @@ import { inventoryQueries } from './upgrade.mjs';
 export function restoreList(toc,{existingSchemas=['public','extensions'],managedProject=false}={}) {
   const lines=toc.split('\n').filter(line=>{
     if (!line || line.startsWith(';')) return true;
+    // Membership is reapplied from the private catalog after all tables/data exist.
+    // Supabase owns its publication; a disposable PG17 target may need it created.
+    if (/^\d+; \d+ \d+ (?:PUBLICATION(?: TABLE| TABLES IN SCHEMA)? |(?:COMMENT|ACL|SECURITY LABEL) - PUBLICATION )/.test(line)) return false;
     const schema=line.match(/^\d+; \d+ \d+ SCHEMA - (\S+) /)?.[1];
     if (schema && existingSchemas.includes(schema)) return false;
     // Schema-scoped pg_dump may omit extension declarations while retaining defaults
@@ -33,6 +36,33 @@ export function restoreList(toc,{existingSchemas=['public','extensions'],managed
   const firstData=rest.findIndex(line=>/^\d+; \d+ \d+ TABLE DATA /.test(line));
   rest.splice(firstData<0?rest.length:firstData,0,...managedData);
   return rest.join('\n');
+}
+
+// Offline output only. Row filters are SQL from the owner's trusted backup catalog;
+// review this private script before executing it on a fresh, closed target.
+export function publicationRestoreSql(rows,{rehearsal=false}={}) {
+  const identifier=value=>{
+    if(typeof value!=='string'||!value||value.includes('\0')) throw new Error('INVALID_PUBLICATION_CATALOG');
+    return '"'+value.replaceAll('"','""')+'"';
+  };
+  if(!Array.isArray(rows)) throw new Error('INVALID_PUBLICATION_CATALOG');
+  const literal=value=>"E'"+value.replaceAll('\\','\\\\').replaceAll("'","''")+"'";
+  const statements=['BEGIN;'];
+  const publications=new Set();
+  for(const row of rows) {
+    const publication=identifier(row.pubname),table=identifier(row.schemaname)+'.'+identifier(row.tablename);
+    if(row.attnames!==null&&(!Array.isArray(row.attnames)||!row.attnames.length)) throw new Error('INVALID_PUBLICATION_CATALOG');
+    if(row.rowfilter!==null&&(typeof row.rowfilter!=='string'||!row.rowfilter.trim()||row.rowfilter.includes('\0'))) throw new Error('INVALID_PUBLICATION_CATALOG');
+    if(rehearsal&&!publications.has(row.pubname)) {
+      const block=`BEGIN IF NOT EXISTS (SELECT FROM pg_publication WHERE pubname = ${literal(row.pubname)}) THEN EXECUTE ${literal(`CREATE PUBLICATION ${publication}`)}; END IF; END;`;
+      statements.push(`DO LANGUAGE plpgsql ${literal(block)};`);
+      publications.add(row.pubname);
+    }
+    const columns=row.attnames===null?'':` (${row.attnames.map(identifier).join(', ')})`;
+    const filter=row.rowfilter===null?'':` WHERE (${row.rowfilter})`;
+    statements.push(`ALTER PUBLICATION ${publication} ADD TABLE ONLY ${table}${columns}${filter};`);
+  }
+  return statements.concat('COMMIT;','').join('\n');
 }
 
 // Only allow structural diagnostics into public test logs. COPY/SQL context can contain data.
@@ -81,6 +111,15 @@ export async function backup(db,targetUrl,output,{clientContainer}={}) {
   await dump('pg_dump',['--format=custom','--no-password',...schemas.flatMap(s=>['--schema',s])],output,env,clientContainer);
 }
 export async function main(args=process.argv.slice(2)) {
+  if(args[0]==='restore-publications') {
+    const [mode,input,output,...extra]=args.slice(1);
+    if(!['pg17','supabase'].includes(mode)||!input||!output||extra.length) throw new Error('RESTORE_PUBLICATIONS_INPUT_REQUIRED');
+    const catalog=JSON.parse(await readFile(input,'utf8'));
+    const sql=publicationRestoreSql(catalog.publication,{rehearsal:mode==='pg17'});
+    const fd=await open(output,'wx',0o600);
+    try { await fd.writeFile(sql); } finally { await fd.close(); }
+    return;
+  }
   if (args[0]==='restore-list') {
     const [mode,input,output,...extra]=args.slice(1);
     if (!['pg17','supabase'].includes(mode)||!input||!output||extra.length) throw new Error('RESTORE_LIST_INPUT_REQUIRED');

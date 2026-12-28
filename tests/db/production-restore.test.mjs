@@ -8,7 +8,8 @@ import { spawn } from 'node:child_process';
 import pg from 'pg';
 import { realUrl } from './real-postgres.mjs';
 import { productionFixture,smoke,id } from './production-fixture.mjs';
-import { backup,pgEnvironment,restoreList,restoreDiagnostic } from '../../scripts/prod/backup.mjs';
+import { backup,pgEnvironment,restoreList,restoreDiagnostic,publicationRestoreSql } from '../../scripts/prod/backup.mjs';
+import { snapshotDifference } from './restore-snapshot.mjs';
 import { applySteps,loadSteps,preconditions,verify,inventoryQueries } from '../../scripts/prod/upgrade.mjs';
 async function docker(args,env) {
  return new Promise((accept,reject)=>{
@@ -58,6 +59,9 @@ test('PG17 production-shaped inventory → backup → upgrade → member smoke �
   const prerequisites=await readFile(new URL('../../scripts/prod/restore-prerequisites.sql',import.meta.url),'utf8');
   // Model Supabase's providers on the synthetic source as well as the fresh target.
   await db.exec(prerequisites);
+  // Exercise both a pre-existing Supabase publication and a missing rehearsal one,
+  // including a column list and row filter from pg_publication_tables.
+  await db.exec('create publication restore_probe; alter publication restore_probe add table public.trip_photos (id, day) where (day > 0)');
   for(const query of Object.values(inventoryQueries))await db.query(query);
   await preconditions(db,id(1));
   const before=await snapshot(db);
@@ -71,6 +75,7 @@ test('PG17 production-shaped inventory → backup → upgrade → member smoke �
   const freshUrl=new URL(base);freshUrl.pathname='/'+freshName;
   fresh=new pg.Client({connectionString:freshUrl.href});await fresh.connect();
   await fresh.query(prerequisites);
+  await fresh.query('create publication supabase_realtime');
   const env=pgEnvironment(target.href);env.PGDATABASE=freshName;
   const remoteArchive=`/tmp/${freshName}.dump`,remoteList=`/tmp/${freshName}.list`;
   const clientArgs=['exec',...['PGUSER','PGPASSWORD','PGDATABASE','PGSSLMODE'].flatMap(k=>['-e',k]),container];
@@ -82,7 +87,11 @@ test('PG17 production-shaped inventory → backup → upgrade → member smoke �
    await docker(['cp',list,`${container}:${remoteList}`],env);
    await docker([...clientArgs,'pg_restore','--host=127.0.0.1','--port=5432','--exit-on-error','--single-transaction','--use-list',remoteList,'--dbname',freshName,remoteArchive],env);
   }finally{await docker(['exec',container,'rm','-f',remoteArchive,remoteList],env);}
-  assert.deepEqual(await snapshot(fresh),before);
+  const catalog=JSON.parse(await readFile(`${output}.catalog.json`,'utf8'));
+  await fresh.query(publicationRestoreSql(catalog.publication,{rehearsal:true}));
+  const restored=await snapshot(fresh),difference=snapshotDifference(restored,before);
+  if(difference)console.log(difference);
+  assert.deepEqual(restored,before,difference||undefined);
   console.log('PRODUCTION_RESTORE_EQUALITY_PROVEN');
  }finally{
   if(fresh)await fresh.end();
