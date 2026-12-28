@@ -200,6 +200,13 @@
       "rollback": "supabase/production/ai/03_ai_drafts.rollback.sql",
       "dependsOn": "wt/launch-ai",
       "sha256": "ca8810b38219bbf2846e1a2daa0984001ffc7997b9432104bf25264fb9bc333e"
+    },
+    {
+      "id": "04_ai_create",
+      "path": "supabase/production/ai/04_ai_create.sql",
+      "rollback": "supabase/production/ai/04_ai_create.rollback.sql",
+      "dependsOn": "wt/launch-ai",
+      "sha256": "4eb524ab1ca276e0326cb544520fc47aed982b517202f68a6e8e8acc93c5bf49"
     }
   ]
 }

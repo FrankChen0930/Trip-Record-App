@@ -14,7 +14,7 @@ import {oauthEndpoint,consentPreview} from '../../lib/ai-connect/http.ts';
 import {requireMember} from '../../lib/serverAuth.ts';
 import {runOperation} from '../../lib/ai-connect/operations.ts';
 let f,db,store,client,owner,config,registered,migrationRole;
-const files=['01_ai_connect','02_ai_confirmations','03_ai_drafts'];
+const files=['01_ai_connect','02_ai_confirmations','03_ai_drafts','04_ai_create'];
 const source=n=>readFile(new URL(`../../supabase/production/ai/${n}.sql`,import.meta.url),'utf8');
 const quoteRole=role=>'"'+role.replaceAll('"','""')+'"';
 // Preserve the first SQL error before a failed transaction can hide it behind 25P02.
