@@ -11,7 +11,7 @@ grant ai_create_writer to current_user with inherit true,set true;
 grant usage on schema public,ai_create,ai_connect,app_import to ai_create_writer;
 grant execute on function app_import.uid(),public.app_current_member_id(),public.app_is_active_member(),public.app_member_group_ids(),public.app_can_read_trip(uuid),public.travel_can_edit(uuid),public.app_trip_summaries(),public.app_save_travel_booking(text,uuid,integer,jsonb,uuid[]) to ai_create_writer;
 create table ai_create.function_baseline as select p.oid::regprocedure::text signature,pg_get_functiondef(p.oid) definition,pg_get_userbyid(p.proowner) owner,p.proacl acl
- from pg_proc p where p.oid in ('public.ai_connect_authorize(uuid,uuid[],text[],text,text,text,text)'::regprocedure,'public.ai_connect_connections()'::regprocedure,'public.ai_connect_proposal(text,uuid,uuid,uuid,text,jsonb,jsonb)'::regprocedure,'public.ai_connect_assert_proposal(uuid,uuid)'::regprocedure);
+ from pg_proc p where p.oid in ('public.ai_connect_authorize(uuid,uuid[],text[],text,text,text,text)'::regprocedure,'public.ai_connect_connections()'::regprocedure,'public.ai_connect_revoke(uuid)'::regprocedure,'public.ai_connect_proposal(text,uuid,uuid,uuid,text,jsonb,jsonb)'::regprocedure,'public.ai_connect_assert_proposal(uuid,uuid)'::regprocedure);
 -- Apply the App's existing trip guard to the narrow writer too. Preserve its exact definition.
 create table ai_create.trip_guard_baseline as select pg_get_functiondef('app_phase1.trip_guard()'::regprocedure) definition;
 revoke all on ai_create.trip_guard_baseline from public,anon,authenticated;
@@ -32,6 +32,10 @@ alter table ai_connect.grants add column grant_mode text not null default 'trips
  add constraint ai_create_trips check(cardinality(trip_ids) between 0 and 50),
  add constraint ai_create_operations check(cardinality(operations) between 1 and 12 and operations <@ array['list_trips','get_itinerary','list_candidates','get_vote_summary','list_drafts','list_activity','add_candidates','create_plan_draft','undo_action','create_trip','add_flight','add_lodging']::text[]),
  add constraint ai_create_version check(version>0);
+-- Pending is represented by a non-null infinity revocation, so all 01-03 guards
+-- refuse it too. Neither broker nor users may manufacture that marker via UPDATE.
+alter policy broker_grants on ai_connect.grants with check(revoked_at is not null and revoked_at<>'infinity'::timestamptz);
+alter policy grant_revoke on ai_connect.grants with check(user_id=auth.uid() and revoked_at is not null and revoked_at<>'infinity'::timestamptz);
 -- Consent is only minted by the validated RPC; broker still cannot insert grants.
 revoke insert on ai_connect.grants,ai_connect.codes from authenticated;
 grant select,insert,update on ai_connect.grants to ai_create_writer;
@@ -52,11 +56,11 @@ create policy ai_create_groups on public.groups for select to ai_create_writer u
 create policy ai_create_group_members on public.group_members for select to ai_create_writer using(group_id in(select public.app_member_group_ids()));
 create table ai_create.proposals (
  id uuid primary key default gen_random_uuid(),grant_id uuid not null references ai_connect.grants,
- actor uuid not null,member uuid not null,operation text not null check(operation in ('create_trip','add_flight','add_lodging')),
+ actor uuid not null,client_id uuid not null references ai_connect.clients,member uuid not null,operation text not null check(operation in ('create_trip','add_flight','add_lodging')),
  request_id text not null check(length(request_id) between 1 and 128),trip_id uuid,
  content jsonb not null,content_hash text not null,version integer not null default 1,
  trip_version integer,expires_at timestamptz not null default now()+interval '30 minutes',result jsonb,
- unique(grant_id,request_id)
+ unique(actor,client_id,operation,request_id)
 );
 alter table ai_create.proposals enable row level security;
 alter table ai_create.proposals force row level security;
@@ -76,11 +80,40 @@ language plpgsql security definer set search_path='' as $$ declare gid uuid; beg
  or not exists(select 1 from ai_connect.clients where id=p_client and enabled and p_redirect=any(redirect_uris)) then raise exception 'CONSENT_REFUSED';end if;
  -- Serializes reconsent for this user/client; cancel never reaches this transaction.
  perform pg_advisory_xact_lock(hashtextextended(app_import.uid()::text||p_client::text,0));
- insert into ai_connect.grants(client_id,user_id,member_id,trip_ids,operations,resource,grant_mode,excluded_trip_ids)
- values(p_client,app_import.uid(),public.app_current_member_id(),p_trips,p_operations,p_resource,p_mode,p_excluded) returning id into gid;
+ insert into ai_connect.grants(client_id,user_id,member_id,trip_ids,operations,resource,grant_mode,excluded_trip_ids,revoked_at)
+ values(p_client,app_import.uid(),public.app_current_member_id(),p_trips,p_operations,p_resource,p_mode,p_excluded,'infinity') returning id into gid;
  insert into ai_connect.codes(hash,grant_id,redirect_uri,challenge) values(p_hash,gid,p_redirect,p_challenge);
- update ai_connect.grants set revoked_at=coalesce(revoked_at,now()) where user_id=app_import.uid() and client_id=p_client and id<>gid and revoked_at is null;
+ -- Infinity is the pending marker: every existing authorization guard refuses it.
+ -- Only the broker activation RPC can clear it after a validated code exchange.
  return gid;
+end $$;
+-- Narrow activation capability: no direct broker privilege to clear revocations or edit grants.
+create function public.ai_connect_activate(p_hash text) returns void
+language plpgsql security definer set search_path='' as $$ declare g ai_connect.grants; begin
+ perform pg_advisory_xact_lock(hashtextextended(gr.user_id::text||gr.client_id::text,0)) from ai_connect.grants gr join ai_connect.codes c on c.grant_id=gr.id where c.hash=p_hash;
+ select gr.* into g from ai_connect.grants gr join ai_connect.codes c on c.grant_id=gr.id
+ where c.hash=p_hash and c.used and c.expires_at>now() and gr.expires_at>now() and gr.revoked_at='infinity'::timestamptz
+ and exists(select 1 from ai_connect.clients cl where cl.id=gr.client_id and cl.enabled) for update of gr;
+ if not found then raise exception 'ACTIVATION_REFUSED';end if;
+ update ai_connect.grants set revoked_at=now() where user_id=g.user_id and client_id=g.client_id and id<>g.id and revoked_at is null;
+ update ai_connect.grants set revoked_at=null where id=g.id;
+end $$;
+revoke all on function public.ai_connect_activate(text) from public,anon,authenticated;
+grant execute on function public.ai_connect_activate(text) to ai_connect_broker;
+-- No request JWT is present during exchange; the owner has only authorization-table ACLs.
+create role ai_connect_activator nologin nosuperuser nobypassrls noinherit;
+grant ai_connect_activator to current_user with inherit true,set true;
+grant usage on schema public,ai_connect to ai_connect_activator;
+grant select on ai_connect.grants,ai_connect.codes,ai_connect.clients to ai_connect_activator;
+grant update(revoked_at) on ai_connect.grants to ai_connect_activator;
+create policy activation_grants on ai_connect.grants to ai_connect_activator using(true) with check(true);
+create policy activation_codes on ai_connect.codes for select to ai_connect_activator using(true);
+create policy activation_clients on ai_connect.clients for select to ai_connect_activator using(true);
+grant create on schema public to ai_connect_activator;
+alter function public.ai_connect_activate(text) owner to ai_connect_activator;
+revoke create on schema public from ai_connect_activator;
+create or replace function public.ai_connect_revoke(p_grant uuid) returns boolean language plpgsql security invoker set search_path='' as $$ begin
+ update ai_connect.grants set revoked_at=now() where id=p_grant and user_id=auth.uid();return found;
 end $$;
 create or replace function public.ai_connect_authorize(p_client uuid,p_trips uuid[],p_operations text[],p_resource text,p_hash text,p_redirect text,p_challenge text) returns uuid
 language sql security invoker set search_path='' as $$ select public.ai_connect_authorize(p_client,p_trips,p_operations,p_resource,p_hash,p_redirect,p_challenge,'trips','{}') $$;
@@ -152,23 +185,27 @@ declare g ai_connect.grants; c ai_connect.clients; p ai_create.proposals; tid uu
  if p_action not in ('prepare','read','confirm') or p_action is null then raise exception 'INVALID_INPUT';end if;
  if p_action<>'prepare' then
   select * into p from ai_create.proposals where id=p_id and actor=app_import.uid() and member=public.app_current_member_id();
-  if not found then raise exception 'PROPOSAL_REFUSED';end if;p_grant:=p.grant_id;
+  if not found then raise exception 'PROPOSAL_REFUSED';end if;
+  -- Re-consent may replace the original grant. Revalidate the same principal's current authority.
+  if p_grant is null then
+   select id into p_grant from ai_connect.grants where user_id=app_import.uid() and client_id=p.client_id and member_id=public.app_current_member_id() and revoked_at is null and expires_at>now() order by created_at desc,id limit 1;
+  end if;
  end if;
  select * into g from ai_connect.grants where id=p_grant and user_id=app_import.uid() and member_id=public.app_current_member_id() for share;
  select * into c from ai_connect.clients where id=g.client_id for share;
- if g.id is null or g.revoked_at is not null or g.expires_at<=now() or c.id is null or not c.enabled then raise exception 'PROPOSAL_REFUSED';end if;
+ if g.id is null or g.revoked_at is not null or g.expires_at<=now() or c.id is null or not c.enabled or (p.id is not null and p.client_id<>g.client_id) then raise exception 'PROPOSAL_REFUSED';end if;
  if p_action='prepare' then
   perform ai_create.validate_input(p_operation,p_input);
   req:=case when p_operation='create_trip' then p_input->>'requestId' else p_input#>>'{scope,requestId}' end;
   tid:=case when p_operation<>'create_trip' then (p_input#>>'{scope,tripId}')::uuid end;
   digest:=encode(sha256(convert_to(jsonb_build_object('operation',p_operation,'input',p_input)::text,'UTF8')),'hex');
   -- grant lock is shared, so serialize the unique idempotency principal independently.
-  perform pg_advisory_xact_lock(hashtextextended(g.id::text||req,0));
-  select * into p from ai_create.proposals where grant_id=g.id and request_id=req for update;
+  perform pg_advisory_xact_lock(hashtextextended(g.user_id::text||g.client_id::text||p_operation||req,0));
+  select * into p from ai_create.proposals where actor=g.user_id and client_id=g.client_id and operation=p_operation and request_id=req for update;
   if found and (p.content<>p_input or p.operation<>p_operation) then raise exception 'IDEMPOTENCY_CONTENT_CONFLICT';end if;
   if p.id is null then
    if tid is not null then select version into snapshot from public.trips where id=tid;end if;
-   insert into ai_create.proposals(grant_id,actor,member,operation,request_id,trip_id,content,content_hash,trip_version) values(g.id,app_import.uid(),g.member_id,p_operation,req,tid,p_input,digest,snapshot) returning * into p;
+   insert into ai_create.proposals(grant_id,actor,client_id,member,operation,request_id,trip_id,content,content_hash,trip_version) values(g.id,app_import.uid(),g.client_id,g.member_id,p_operation,req,tid,p_input,digest,snapshot) returning * into p;
   end if;
  else
   select * into p from ai_create.proposals where id=p_id for update;

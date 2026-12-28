@@ -74,23 +74,27 @@ declare g ai_connect.grants; c ai_connect.clients; p ai_create.proposals; tid uu
  if p_action not in ('prepare','read','confirm') or p_action is null then raise exception 'INVALID_INPUT';end if;
  if p_action<>'prepare' then
   select * into p from ai_create.proposals where id=p_id and actor=app_import.uid() and member=public.app_current_member_id();
-  if not found then raise exception 'PROPOSAL_REFUSED';end if;p_grant:=p.grant_id;
+  if not found then raise exception 'PROPOSAL_REFUSED';end if;
+  -- Re-consent may replace the original grant. Revalidate the same principal's current authority.
+  if p_grant is null then
+   select id into p_grant from ai_connect.grants where user_id=app_import.uid() and client_id=p.client_id and member_id=public.app_current_member_id() and revoked_at is null and expires_at>now() order by created_at desc,id limit 1;
+  end if;
  end if;
  select * into g from ai_connect.grants where id=p_grant and user_id=app_import.uid() and member_id=public.app_current_member_id() for share;
  select * into c from ai_connect.clients where id=g.client_id for share;
- if g.id is null or g.revoked_at is not null or g.expires_at<=now() or c.id is null or not c.enabled then raise exception 'PROPOSAL_REFUSED';end if;
+ if g.id is null or g.revoked_at is not null or g.expires_at<=now() or c.id is null or not c.enabled or (p.id is not null and p.client_id<>g.client_id) then raise exception 'PROPOSAL_REFUSED';end if;
  if p_action='prepare' then
   perform ai_create.validate_input(p_operation,p_input);
   req:=case when p_operation='create_trip' then p_input->>'requestId' else p_input#>>'{scope,requestId}' end;
   tid:=case when p_operation<>'create_trip' then (p_input#>>'{scope,tripId}')::uuid end;
   digest:=encode(sha256(convert_to(jsonb_build_object('operation',p_operation,'input',p_input)::text,'UTF8')),'hex');
   -- grant lock is shared, so serialize the unique idempotency principal independently.
-  perform pg_advisory_xact_lock(hashtextextended(g.id::text||req,0));
-  select * into p from ai_create.proposals where grant_id=g.id and request_id=req for update;
+  perform pg_advisory_xact_lock(hashtextextended(g.user_id::text||g.client_id::text||p_operation||req,0));
+  select * into p from ai_create.proposals where actor=g.user_id and client_id=g.client_id and operation=p_operation and request_id=req for update;
   if found and (p.content<>p_input or p.operation<>p_operation) then raise exception 'IDEMPOTENCY_CONTENT_CONFLICT';end if;
   if p.id is null then
    if tid is not null then select version into snapshot from public.trips where id=tid;end if;
-   insert into ai_create.proposals(grant_id,actor,member,operation,request_id,trip_id,content,content_hash,trip_version) values(g.id,app_import.uid(),g.member_id,p_operation,req,tid,p_input,digest,snapshot) returning * into p;
+   insert into ai_create.proposals(grant_id,actor,client_id,member,operation,request_id,trip_id,content,content_hash,trip_version) values(g.id,app_import.uid(),g.client_id,g.member_id,p_operation,req,tid,p_input,digest,snapshot) returning * into p;
   end if;
  else
   select * into p from ai_create.proposals where id=p_id for update;
@@ -179,7 +183,6 @@ declare g ai_connect.grants;p ai_connect.proposals;receipt jsonb;begin
  select * into g from ai_connect.grants where id=p_grant and user_id=app_import.uid() and member_id=public.app_current_member_id() for share;
  if g.id is null or g.revoked_at is not null or g.expires_at<=now() or not p_operation=any(g.operations)
  or not p_trip=any(public.ai_connect_effective_trips(g.id)) or not exists(select 1 from ai_connect.clients where id=g.client_id and enabled) then raise exception 'PROPOSAL_REFUSED';end if;
- if exists(select 1 from ai_create.proposals where grant_id=g.id and request_id=p_input#>>'{scope,requestId}') then raise exception 'IDEMPOTENCY_CONTENT_CONFLICT';end if;
  select * into p from ai_connect.proposals where grant_id=g.id and trip_id=p_trip and content#>>'{scope,requestId}'=p_input#>>'{scope,requestId}' order by created_at limit 1;
  if p.id is null then return null;end if;
  if p.operation<>p_operation or (p.content - 'operation' #- '{scope,expectedVersion}')<>p_input then raise exception 'IDEMPOTENCY_CONTENT_CONFLICT';end if;
@@ -191,26 +194,20 @@ alter function public.ai_connect_find_proposal(uuid,uuid,text,jsonb) owner to ai
 revoke create on schema public from ai_create_writer;
 revoke all on function public.ai_connect_find_proposal(uuid,uuid,text,jsonb) from public,anon;
 grant execute on function public.ai_connect_find_proposal(uuid,uuid,text,jsonb) to authenticated;
--- One idempotency principal across both the Stage 1/expense store and the
--- existing candidate/draft store. All paths acquire the same transaction lock.
+-- Candidate/draft requests retain their existing store's guard. Create/booking/expense
+-- operation families have their own stable (actor,client,operation,request_id) key.
 create function ai_create.request_guard() returns trigger language plpgsql security definer set search_path='' as $$
 declare req text;other ai_connect.proposals;begin
- req:=case when tg_table_schema='ai_create' then to_jsonb(new)->>'request_id' else new.content#>>'{scope,requestId}' end;
+ req:=new.content#>>'{scope,requestId}';
  perform pg_advisory_xact_lock(hashtextextended(new.grant_id::text||req,0));
- if tg_table_schema='ai_create' then
-  if exists(select 1 from ai_connect.proposals where grant_id=new.grant_id and content#>>'{scope,requestId}'=req) then raise exception 'IDEMPOTENCY_CONTENT_CONFLICT';end if;
- else
-  if exists(select 1 from ai_create.proposals where grant_id=new.grant_id and request_id=req) then raise exception 'IDEMPOTENCY_CONTENT_CONFLICT';end if;
-  select * into other from ai_connect.proposals where grant_id=new.grant_id and content#>>'{scope,requestId}'=req limit 1;
-  if other.id is not null and (other.operation<>new.operation or (other.content #- '{scope,expectedVersion}')<>(new.content #- '{scope,expectedVersion}')) then raise exception 'IDEMPOTENCY_CONTENT_CONFLICT';end if;
- end if;
+ select * into other from ai_connect.proposals where grant_id=new.grant_id and content#>>'{scope,requestId}'=req limit 1;
+ if other.id is not null and (other.operation<>new.operation or (other.content #- '{scope,expectedVersion}')<>(new.content #- '{scope,expectedVersion}')) then raise exception 'IDEMPOTENCY_CONTENT_CONFLICT';end if;
  return new;
 end $$;
 grant create on schema ai_create to ai_create_writer;
 alter function ai_create.request_guard() owner to ai_create_writer;
 revoke create on schema ai_create from ai_create_writer;
 revoke all on function ai_create.request_guard() from public,anon,authenticated;
-create trigger ai_create_request_guard before insert on ai_create.proposals for each row execute function ai_create.request_guard();
 create trigger ai_create_request_guard before insert on ai_connect.proposals for each row execute function ai_create.request_guard();
 notify pgrst,'reload schema';
 $install$;

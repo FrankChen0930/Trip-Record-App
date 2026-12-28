@@ -1,6 +1,7 @@
 import {test,before,after} from 'node:test';
 import assert from 'node:assert/strict';
-import {randomUUID} from 'node:crypto';
+import {randomUUID,createHash} from 'node:crypto';
+import {OAuthStore,opaqueToken,hashToken} from '../../lib/ai-connect/oauth.ts';
 import {productionFixture,id} from './production-fixture.mjs';
 import {applySteps,loadSteps} from '../../scripts/prod/upgrade.mjs';
 import {pgliteClient} from '../../scripts/ai-ops/pglite.mjs';
@@ -73,7 +74,13 @@ test('legacy confirmed undo deletes only an unchanged candidate from its own rec
 test('legacy external grant binds App confirmation and refuses replay after revocation',async()=>{
  const clientId=randomUUID();
  await db.query("insert into ai_connect.clients(id,name,redirect_uris) values($1,'合成連線',array['https://callback.example.test/oauth'])",[clientId]);
- const grant=(await caller(()=>db.query("select public.ai_connect_authorize($1,array[$2]::uuid[],array['add_candidates'],'https://app.example.test/api/mcp',$3,'https://callback.example.test/oauth',$4) id",[clientId,trip,'a'.repeat(64),'b'.repeat(43)]))).rows[0].id;
+ const code=opaqueToken(),verifier=opaqueToken(),challenge=createHash('sha256').update(verifier).digest('base64url');
+ const grant=(await caller(()=>db.query("select public.ai_connect_authorize($1,array[$2]::uuid[],array['add_candidates'],'https://app.example.test/api/mcp',$3,'https://callback.example.test/oauth',$4) id",[clientId,trip,hashToken(code),challenge]))).rows[0].id;
+ const store=new OAuthStore({async transaction(run){
+  await db.exec('begin;set local role ai_connect_broker');
+  try {const result=await run(db);await db.exec('commit');return result;}catch(e){await db.exec('rollback');throw e;}
+ }});
+ await store.exchange(new URLSearchParams({grant_type:'authorization_code',client_id:clientId,resource:'https://app.example.test/api/mcp',redirect_uri:'https://callback.example.test/oauth',code,code_verifier:verifier}),{issuer:'https://app.example.test',resource:'https://app.example.test/api/mcp',redirects:['https://callback.example.test/oauth']});
  const content={operation:'add_candidates',scope:{tripId:trip,requestId:'synthetic-legacy-granted',expectedVersion:await service.version(trip)},candidates:[{clientRef:'granted-stop',name:'合成連線候選',category:'attraction'}],selectedRefs:['granted-stop']};
  const preview=await service.prepare(content);
  await caller(()=>db.query("select public.ai_connect_proposal('create',$1,$2,$3,'add_candidates',$4::jsonb,$5::jsonb)",[preview.authorizationId,grant,trip,JSON.stringify(content),JSON.stringify(preview)]));

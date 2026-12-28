@@ -1,9 +1,14 @@
+import { validateResolverConfig } from './runtime.ts';
 import { createHash, randomBytes } from 'node:crypto';
 export const operations = ['list_trips','get_itinerary','list_candidates','get_vote_summary','list_drafts','list_activity','add_candidates','create_plan_draft','undo_action','create_trip','add_flight','add_lodging','add_expense'] as const;
 export const supportedScopes = operations;
 export const supportedProposals = ['create_trip','add_flight','add_lodging','add_expense','add_candidates','create_plan_draft'] as const;
 export const writeOperations = ['undo_action',...supportedProposals] as const;
-export function proposalsSupported(env: NodeJS.ProcessEnv = process.env) { return env.AI_CONNECT_WRITES_ENABLED==='true' ? [...supportedProposals] : []; }
+export function proposalsSupported(env: NodeJS.ProcessEnv = process.env) {
+ if (env.AI_CONNECT_ENABLED!=='true' || env.AI_CONNECT_WRITES_ENABLED!=='true') return [];
+ // Import-backed proposals also require database feature state; omit them from offline discovery.
+ try {oauthConfig(env);validateResolverConfig(env);return supportedProposals.filter(op=>op!=='add_candidates' && op!=='create_plan_draft');} catch {return [];}
+}
 export const hashToken = (value: string) => createHash('sha256').update(value).digest('hex');
 export const opaqueToken = () => randomBytes(32).toString('base64url');
 export interface Sql { query(sql: string, values?: unknown[]): Promise<{rows: Record<string, unknown>[]}> }
@@ -63,15 +68,22 @@ export class OAuthStore {
   const access = opaqueToken(),refresh = opaqueToken();
   const result = await this.db.transaction(async sql => {
    const table = kind === 'authorization_code' ? 'codes' : 'tokens';
-   const row = (await sql.query(`select t.*,g.client_id,g.resource,g.operations,g.expires_at as grant_expiry,g.revoked_at,c.enabled from ai_connect.${table} t join ai_connect.grants g on g.id=t.grant_id join ai_connect.clients c on c.id=g.client_id where t.hash=$1 for update of t,g`,[hashToken(value)])).rows[0];
-   if (!row || row.client_id !== get('client_id') || row.resource !== config.resource || !row.enabled || row.revoked_at || Date.parse(String(row.expires_at)) <= Date.now() || Date.parse(String(row.grant_expiry)) <= Date.now() || (kind === 'refresh_token' && row.kind !== 'refresh')) return null;
-   if (params.has('scope') && get('scope').split(' ').filter(Boolean).some(s=>!(row.operations as string[]).includes(s))) throw new OAuthError('invalid_scope');
+   // Serialize replacement exchanges before locking individual grants (also avoids lock-order cycles).
+   if (kind === 'authorization_code') await sql.query(`select pg_advisory_xact_lock(hashtextextended(g.user_id::text||g.client_id::text,0)) from ai_connect.codes c join ai_connect.grants g on g.id=c.grant_id where c.hash=$1`,[hashToken(value)]);
+   const row = (await sql.query(`select t.*,g.client_id,g.resource,g.operations,g.expires_at as grant_expiry,g.revoked_at,(g.revoked_at='infinity'::timestamptz) as pending,c.enabled from ai_connect.${table} t join ai_connect.grants g on g.id=t.grant_id join ai_connect.clients c on c.id=g.client_id where t.hash=$1 for update of t,g`,[hashToken(value)])).rows[0];
+   if (!row || row.client_id !== get('client_id') || row.resource !== config.resource || !row.enabled || (row.revoked_at && !(kind === 'authorization_code' && row.pending === true)) || Date.parse(String(row.expires_at)) <= Date.now() || Date.parse(String(row.grant_expiry)) <= Date.now() || (kind === 'refresh_token' && row.kind !== 'refresh')) return null;
+   if (params.has('scope')) {
+    const requested = new Set(get('scope').split(' ').filter(Boolean));
+    const granted = new Set(row.operations as string[]);
+    if ([...requested].some(s=>!granted.has(s)) || (kind === 'refresh_token' && [...granted].some(s=>!requested.has(s)))) throw new OAuthError('invalid_scope');
+   }
    if (row.used) {
     // Commit family revocation even though the exchange fails. Concurrent refreshes fail closed.
     await sql.query('update ai_connect.grants set revoked_at=now() where id=$1',[row.grant_id]);return null;
    }
    if (kind === 'authorization_code' && (row.redirect_uri !== get('redirect_uri') || row.challenge !== createHash('sha256').update(get('code_verifier')).digest('base64url'))) return null;
    await sql.query(`update ai_connect.${table} set used=true where hash=$1`,[hashToken(value)]);
+   if (kind === 'authorization_code' && row.pending === true) await sql.query('select public.ai_connect_activate($1)',[hashToken(value)]);
    await sql.query("insert into ai_connect.tokens(hash,grant_id,kind,expires_at) values($1,$2,'access',least(now()+interval '5 minutes',$4::timestamptz)),($3,$2,'refresh',least(now()+interval '30 days',$4::timestamptz))",[hashToken(access),row.grant_id,hashToken(refresh),row.grant_expiry]);
    return {access_token:access,refresh_token:refresh,token_type:'Bearer',expires_in:300,scope:(row.operations as string[]).join(' ')};
   });

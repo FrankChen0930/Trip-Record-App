@@ -18,7 +18,7 @@ drop function public.ai_create_proposal(text,uuid,uuid,text,jsonb,text,integer,u
 drop table ai_create.proposals;
 delete from ai_connect.proposals where grant_id in(select id from ai_connect.grants where cardinality(trip_ids)=0 or not operations <@ array['list_trips','get_itinerary','list_candidates','get_vote_summary','list_drafts','list_activity','add_candidates','create_plan_draft','undo_action']::text[]);
 delete from ai_connect.grants where cardinality(trip_ids)=0 or not operations <@ array['list_trips','get_itinerary','list_candidates','get_vote_summary','list_drafts','list_activity','add_candidates','create_plan_draft','undo_action']::text[];
-update ai_connect.grants set version=1;
+update ai_connect.grants set version=1,revoked_at=case when revoked_at='infinity'::timestamptz then now() else revoked_at end;
 alter table ai_connect.grants force row level security;
 alter table ai_connect.codes force row level security;
 alter table ai_connect.tokens force row level security;
@@ -63,8 +63,13 @@ do $$ declare c record;begin
  for c in select * from ai_create.constraint_baseline where not exists(select 1 from pg_constraint where conrelid='ai_connect.grants'::regclass and conname=ai_create.constraint_baseline.conname) loop
  execute format('alter table ai_connect.grants add constraint %I %s',c.conname,c.definition);end loop;
 end $$;
+alter policy broker_grants on ai_connect.grants with check(revoked_at is not null);
+alter policy grant_revoke on ai_connect.grants with check(user_id=auth.uid() and revoked_at is not null);
 grant insert on ai_connect.grants,ai_connect.codes to authenticated;
 do $$ declare def text;begin select definition into def from ai_create.trip_guard_baseline;execute def;end $$;
+drop function public.ai_connect_activate(text);
+drop owned by ai_connect_activator;
+drop role ai_connect_activator;
 drop schema ai_create cascade;
 drop owned by ai_create_writer;
 drop role ai_create_writer;

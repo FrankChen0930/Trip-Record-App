@@ -206,7 +206,14 @@
       "path": "supabase/production/ai/04_ai_create.sql",
       "rollback": "supabase/production/ai/04_ai_create.rollback.sql",
       "dependsOn": "wt/launch-ai",
-      "sha256": "4eb524ab1ca276e0326cb544520fc47aed982b517202f68a6e8e8acc93c5bf49"
+      "sha256": "57917261f9b1134952329e04ab1bc0252e80320510e091102496c12238dae2dc"
+    },
+    {
+      "id": "05_ai_expense",
+      "path": "supabase/production/ai/05_ai_expense.sql",
+      "rollback": "supabase/production/ai/05_ai_expense.rollback.sql",
+      "dependsOn": "wt/launch-ai",
+      "sha256": "b4a3c1cdd526980e1bdf4add22694898d64500206a62715a01a7d375ec385d91"
     }
   ]
 }

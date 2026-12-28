@@ -4,11 +4,12 @@ import {readFile} from 'node:fs/promises';
 import {executeRead} from '../../lib/ai-ops/service.ts';
 import {SupabaseReadPort} from '../../lib/ai-ops/port.ts';
 import {SupabaseRepository} from '../../lib/server/repository.ts';
-import {randomUUID} from 'node:crypto';
+import {randomUUID,createHash} from 'node:crypto';
+import {OAuthStore,hashToken,opaqueToken} from '../../lib/ai-connect/oauth.ts';
 import {pgliteFixture} from '../../scripts/ai-ops/pglite.mjs';
-let f,db,owner,clientId;
+let f,db,owner,clientId,migrationRole;
 async function migrate(name) {
- await db.exec('set role synthetic_create_migration_owner');
+ await db.exec(`set role "${migrationRole}"`);
  try {await db.exec(await sql(name));} catch(e){await db.exec('rollback');throw e;}finally {await db.exec('reset role');}
 }
 const sql=n=>readFile(new URL(`../../supabase/production/ai/${n}.sql`,import.meta.url),'utf8');
@@ -23,17 +24,35 @@ async function rpc(name,args,actor=owner) {
 const flight=()=>({flightNumber:'ZZ123',departure:{airport:'TPE',date:'2035-01-16',time:'09:00',timezone:'Asia/Taipei'},arrival:{airport:'CJU',date:'2035-01-16',time:'12:00',timezone:'Asia/Seoul'},status:'tentative'});
 const lodging=()=>({name:'合成住宿',checkIn:'2035-01-16',checkOut:'2035-01-20',timezone:'Asia/Seoul',status:'confirmed'});
 const input=()=>({requestId:randomUUID(),name:'合成五日旅行',startDate:'2035-01-16',endDate:'2035-01-20',timezone:'Asia/Seoul',currency:'KRW',travelers:4,flights:[flight(),{...flight(),flightNumber:'ZZ456',departure:{airport:'CJU',date:'2035-01-20',time:'19:00',timezone:'Asia/Seoul'},arrival:{airport:'TPE',date:'2035-01-20',time:'21:00',timezone:'Asia/Taipei'},status:'confirmed'}],lodgings:[lodging()],note:'合成備註，不入帳'});
-async function grant({ops=['list_trips','get_itinerary','create_trip','add_flight','add_lodging'],mode='accessible',trips=[],excluded=[],actor=owner,client=clientId}={}) {
- return rpc('ai_connect_authorize',{p_client:client,p_trips:trips,p_operations:ops,p_resource:'https://synthetic.invalid/api/mcp',p_hash:randomUUID().replaceAll('-','')+randomUUID().replaceAll('-',''),p_redirect:'https://callback.example.test/oauth',p_challenge:'a'.repeat(43),p_mode:mode,p_excluded:excluded},actor);
+const oauthConfig={issuer:'https://synthetic.invalid',resource:'https://synthetic.invalid/api/mcp',redirects:['https://callback.example.test/oauth']};
+const verifier='v'.repeat(43);
+const challenge=createHash('sha256').update(verifier).digest('base64url');
+function exchange(code,client,more={}) {
+ const store=new OAuthStore({async transaction(run){
+  await db.exec('begin;set local role ai_connect_broker');
+  try {const r=await run(db);await db.exec('commit');return r;}catch(e){await db.exec('rollback');throw e;}
+ }});
+ return store.exchange(new URLSearchParams({grant_type:'authorization_code',client_id:client,resource:oauthConfig.resource,redirect_uri:oauthConfig.redirects[0],code_verifier:verifier,code,...more}),oauthConfig);
+}
+async function grant({ops=['list_trips','get_itinerary','create_trip','add_flight','add_lodging'],mode='accessible',trips=[],excluded=[],actor=owner,client=clientId,pending=false}={}) {
+ const code=opaqueToken();
+ const id=await rpc('ai_connect_authorize',{p_client:client,p_trips:trips,p_operations:ops,p_resource:oauthConfig.resource,p_hash:hashToken(code),p_redirect:oauthConfig.redirects[0],p_challenge:challenge,p_mode:mode,p_excluded:excluded},actor);
+ if(pending) return {id,code};
+ await exchange(code,client);return id;
 }
 const prepare=(g,i=input(),op='create_trip')=>rpc('ai_create_proposal',{p_action:'prepare',p_grant:g,p_operation:op,p_input:i});
 const confirm=(p,group=f.fixture.group,more={})=>rpc('ai_create_proposal',{p_action:'confirm',p_id:p.id,p_hash:p.hash,p_version:p.version,p_group:group,...more});
 before(async()=>{
  f=await pgliteFixture({disposableReal:true});db=f.db;owner=f.fixture.actors[0];
- await db.exec('create role synthetic_create_migration_owner nosuperuser nobypassrls createrole inherit;grant postgres to synthetic_create_migration_owner with inherit true,set false;grant app_import_adapter to synthetic_create_migration_owner with admin true,inherit false,set false');
+ migrationRole=(await db.query('select current_user name')).rows[0].name;
+ if(!process.env.DB_TEST_URL) {
+  await db.exec(`create role synthetic_create_migration_owner nosuperuser nobypassrls createrole inherit;grant "${migrationRole}" to synthetic_create_migration_owner with inherit true,set false;grant app_import_adapter to synthetic_create_migration_owner with admin true,inherit false,set false`);
+  migrationRole='synthetic_create_migration_owner';
+ }
  for(const name of ['01_ai_connect','02_ai_confirmations','03_ai_drafts','04_ai_create','05_ai_expense']) {
   try {await migrate(name);} catch(e){await db.exec('rollback');throw new Error(name+': '+e.message,{cause:e});}
  }
+ await db.exec('grant ai_connect_broker to current_user with inherit false,set true');
  await db.query("update trip_members set nickname='合成付款人' where id=$1",[owner.member]);
  await db.query("update trip_members set nickname='合成分帳人' where id=$1",[f.fixture.actors[1].member]);
  clientId=(await db.query("insert into ai_connect.clients(name,redirect_uris) values('合成連線',array['https://callback.example.test/oauth']) returning id")).rows[0].id;
@@ -86,14 +105,35 @@ test('an actual zero-trip account can consent, prepare, then choose a newly elig
  const r=await rpc('ai_create_proposal',{...args,p_group:group},actor);
  assert.deepEqual(await rpc('ai_connect_effective_trips',{p_grant:g},actor),[r.result.tripId]);
 });
-test('same user/client reconsent replaces after success; another client unaffected; failed consent retains old grant',async()=>{
+test('pending replacement preserves old authority through failed/expired/PKCE exchanges; success affects only same user/client',async()=>{
  const other=(await db.query("insert into ai_connect.clients(name,redirect_uris) values('合成另一平台',array['https://callback.example.test/oauth']) returning id")).rows[0].id;
  const a=await grant(),b=await grant({client:other});
- await assert.rejects(grant({mode:'bad'}));
+ const otherUser=await grant({actor:f.fixture.actors[3]});
+ const p=await grant({pending:true});
  assert.equal((await db.query('select revoked_at from ai_connect.grants where id=$1',[a])).rows[0].revoked_at,null);
- const c=await grant();assert.ok(c);
+ await assert.rejects(prepare(p.id),/PROPOSAL_REFUSED/);
+ await assert.rejects(exchange(p.code,clientId,{code_verifier:'z'.repeat(43)}),/invalid_grant/);
+ const expired=await grant({pending:true});await db.query("update ai_connect.codes set expires_at=now()-interval '1 second' where hash=$1",[hashToken(expired.code)]);
+ await assert.rejects(exchange(expired.code,clientId),/invalid_grant/);
+ assert.equal((await db.query('select revoked_at from ai_connect.grants where id=$1',[a])).rows[0].revoked_at,null);
+ await prepare(a);
+ // A failure after activation must roll back code use and the old-grant revocation too.
+ await db.exec("create function public.synthetic_fail_tokens() returns trigger language plpgsql as $$begin raise exception 'SYNTHETIC_TOKEN_FAILURE';end $$;create trigger synthetic_fail before insert on ai_connect.tokens for each row execute function public.synthetic_fail_tokens()");
+ try {await assert.rejects(exchange(p.code,clientId),/SYNTHETIC_TOKEN_FAILURE/);}finally {await db.exec('drop trigger synthetic_fail on ai_connect.tokens;drop function public.synthetic_fail_tokens()');}
+ assert.equal((await db.query('select revoked_at from ai_connect.grants where id=$1',[a])).rows[0].revoked_at,null);
+ assert.equal((await db.query('select used from ai_connect.codes where hash=$1',[hashToken(p.code)])).rows[0].used,false);
+ await prepare(a);
+ await exchange(p.code,clientId);
  assert.ok((await db.query('select revoked_at from ai_connect.grants where id=$1',[a])).rows[0].revoked_at);
- assert.equal((await db.query('select revoked_at from ai_connect.grants where id=$1',[b])).rows[0].revoked_at,null);
+ for(const id of [b,otherUser,p.id]) assert.equal((await db.query('select revoked_at from ai_connect.grants where id=$1',[id])).rows[0].revoked_at,null);
+ const cancelled=await grant({pending:true});await rpc('ai_connect_revoke',{p_grant:cancelled.id});await assert.rejects(exchange(cancelled.code,clientId),/invalid_grant/);
+ await db.exec('set role ai_connect_broker');
+ try {
+  await assert.rejects(db.query('update ai_connect.grants set revoked_at=null where id=$1',[a]));
+  await assert.rejects(db.query("update ai_connect.grants set revoked_at='infinity' where id=$1",[a]));
+  await assert.rejects(db.query('update ai_connect.grants set operations=$1 where id=$2',[['create_trip'],a]));
+  await assert.rejects(db.query('select public.ai_connect_activate($1)',[hashToken(expired.code)]),/ACTIVATION_REFUSED/);
+ }finally {await db.exec('reset role');}
 });
 test('revoke and cross-account refuse prepare, preview, confirm and replay',async()=>{
  const g=await grant(),p=await prepare(g);
@@ -172,7 +212,16 @@ test('rollback, repeated rollback and reapply preserve business rows',async()=>{
  const before=(await db.query('select count(*)::int n from trips')).rows[0].n;
  for(let n=0;n<2;n++) {try {await migrate('05_ai_expense.rollback');await migrate('04_ai_create.rollback');}catch(e){await db.exec('rollback');throw e;}}
  assert.equal((await db.query('select count(*)::int n from trips')).rows[0].n,before);
- await migrate('04_ai_create');await migrate('05_ai_expense');
+ await migrate('04_ai_create');
+ // Stage 04 must work independently before the expense migration is installed.
+ for(const op of ['create_trip','add_flight','add_lodging']) {
+  const i=op==='create_trip'?input():{scope:{tripId:f.fixture.trip,requestId:randomUUID()},...(op==='add_flight'?{flight:flight()}:{lodging:lodging()})};
+  const a=await grant(),p=await prepare(a,i,op),b=await grant();
+  assert.equal((await prepare(b,i,op)).id,p.id);
+  await assert.rejects(prepare(b,{...i,unknown:'synthetic'},op),/INVALID_INPUT/);
+  const receipt=await confirm(p);const c=await grant();assert.deepEqual((await prepare(c,i,op)).result,receipt.result);
+ }
+ await migrate('05_ai_expense');
 });
 
 test('expense proposal validates date, minor units and explicit custom split; one atomic receipt',async()=>{
@@ -231,4 +280,38 @@ test('discovery capability RPC works for broker with Import disabled; no App dat
   await assert.rejects(db.query('select * from trip_expenses'));
  }finally {await db.exec('reset role');}
  assert.equal((await db.query('select enabled from app_import.state')).rows[0].enabled,false);
+});
+
+test('stable principal idempotency survives re-consent for every create/expense operation and receipt',async()=>{
+ const ops=['create_trip','add_flight','add_lodging','add_expense'];
+ for(const op of ops) {
+  const i=op==='create_trip'?input():{scope:{tripId:f.fixture.trip,requestId:randomUUID()},...(op==='add_flight'?{flight:flight()}:op==='add_lodging'?{lodging:lodging()}:{expense:{name:'合成重試支出',amount:100,currency:'JPY',date:'2035-01-17'}})};
+  const a=await grant({ops}),p=await prepare(a,i,op),b=await grant({ops});
+  const retry=await prepare(b,i,op);assert.equal(retry.id,p.id);
+  await assert.rejects(prepare(b,{...i,...(op==='create_trip'?{name:'合成不同內容'}:{[op==='add_flight'?'flight':op==='add_lodging'?'lodging':'expense']:{...i[op==='add_flight'?'flight':op==='add_lodging'?'lodging':'expense'],...(op==='add_flight'?{flightNumber:'ZZ999'}:{name:'合成不同內容'})}})},op),/IDEMPOTENCY_CONTENT_CONFLICT/);
+  const choice=op==='add_expense'?{p_expense_confirmation:{payer:retry.members[0].name,splits:{[retry.members[0].name]:100}}}:{};
+  const receipt=await confirm(retry,f.fixture.group,choice);
+  const c=await grant({ops});assert.deepEqual((await prepare(c,i,op)).result,receipt.result);assert.deepEqual((await confirm(p)).result,receipt.result);
+  const limited=await grant({ops:['list_trips']});await assert.rejects(prepare(limited,i,op),/FORBIDDEN/);await assert.rejects(confirm(p),/FORBIDDEN/);
+ }
+});
+
+test('refresh scope narrowing/widening leaves the existing token usable; exact reordered set succeeds',async()=>{
+ const p=await grant({pending:true,ops:['list_trips','create_trip']}),tokens=await exchange(p.code,clientId);
+ const params={grant_type:'refresh_token',refresh_token:tokens.refresh_token};
+ const before=(await db.query('select count(*)::int n from ai_connect.tokens')).rows[0].n;
+ for(const scope of ['list_trips','list_trips create_trip add_expense','']) await assert.rejects(exchange(p.code,clientId,{...params,scope}),/invalid_scope/);
+ assert.equal((await db.query('select used from ai_connect.tokens where hash=$1',[hashToken(tokens.refresh_token)])).rows[0].used,false);
+ assert.equal((await db.query('select count(*)::int n from ai_connect.tokens')).rows[0].n,before);
+ assert.equal((await exchange(p.code,clientId,{...params,scope:'create_trip list_trips'})).scope,'list_trips create_trip');
+});
+test('request IDs are independent across operation families, clients and users',async()=>{
+ const req=randomUUID(),g=await grant(),i={scope:{tripId:f.fixture.trip,requestId:req},flight:flight()};
+ const a=await prepare(g,i,'add_flight');
+ const b=await prepare(g,{scope:i.scope,lodging:lodging()},'add_lodging');assert.notEqual(a.id,b.id);
+ const other=(await db.query("insert into ai_connect.clients(name,redirect_uris) values('合成獨立主體',array['https://callback.example.test/oauth']) returning id")).rows[0].id;
+ assert.notEqual((await prepare(await grant({client:other}),i,'add_flight')).id,a.id);
+ const tripInput={requestId:req,name:'合成不同使用者',startDate:'2035-01-16',endDate:'2035-01-20',timezone:'Asia/Seoul'};
+ const own=await prepare(g,tripInput),actor=f.fixture.actors[3],otherGrant=await grant({actor});
+ const foreign=await rpc('ai_create_proposal',{p_action:'prepare',p_grant:otherGrant,p_operation:'create_trip',p_input:tripInput},actor);assert.notEqual(foreign.id,own.id);
 });

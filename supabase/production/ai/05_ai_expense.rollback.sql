@@ -4,7 +4,7 @@ do $rollback$ begin
  if to_regclass('ai_create.stage2_baseline') is null then return;end if;
  execute $remove$
 alter table ai_connect.grants no force row level security;
-update ai_connect.grants set revoked_at=coalesce(revoked_at,now()),operations=array_remove(operations,'add_expense')||case when cardinality(array_remove(operations,'add_expense'))=0 then array['list_trips']::text[] else '{}'::text[] end where 'add_expense'=any(operations);
+update ai_connect.grants set revoked_at=now(),operations=array_remove(operations,'add_expense')||case when cardinality(array_remove(operations,'add_expense'))=0 then array['list_trips']::text[] else '{}'::text[] end where 'add_expense'=any(operations);
 alter table ai_connect.grants force row level security;
 alter table ai_create.proposals no force row level security;
 delete from ai_create.proposals where operation='add_expense';
@@ -29,7 +29,6 @@ drop policy ai_create_expense_read on public.trip_expenses;
 revoke insert,select on public.trip_expenses from ai_create_writer;
 revoke insert(trip_id,item_name,amount,currency,amount_minor,payer,participants,split_type,split_details,is_transfer,kind,category,created_by,expense_date),select(id) on public.trip_expenses from ai_create_writer;
 revoke execute on function public.app_trip_writable(uuid),public.app_list_trip_participants(uuid) from ai_create_writer;
-drop trigger ai_create_request_guard on ai_create.proposals;
 drop trigger ai_create_request_guard on ai_connect.proposals;
 drop function ai_create.request_guard();
 drop function public.ai_connect_find_proposal(uuid,uuid,text,jsonb);

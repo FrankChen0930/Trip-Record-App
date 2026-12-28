@@ -117,7 +117,7 @@ export function brokerLookupWithPool(pool: SqlPool, oauth = false, resource?: st
   return rows.length === 1 ? rows[0] : null;
  } };
 }
-export function configuredResolver(env: NodeJS.ProcessEnv = process.env): ConnectionResolver {
+export function validateResolverConfig(env: NodeJS.ProcessEnv = process.env) {
  const names = ['AI_CONNECT_BROKER_DATABASE_URL', 'AI_CONNECT_SUPABASE_URL', 'AI_CONNECT_SUPABASE_ANON_KEY', 'AI_CONNECT_SUPABASE_JWT_SECRET'] as const;
  for (const name of names) if (!env[name]) throw new Error('CONNECTION_CONFIGURATION_REQUIRED');
  const url = new URL(env.AI_CONNECT_SUPABASE_URL!);
@@ -129,6 +129,12 @@ export function configuredResolver(env: NodeJS.ProcessEnv = process.env): Connec
   if (role !== 'anon') throw new Error('PUBLIC_API_KEY_REQUIRED');
  }
  const issuer = supabaseUserIssuer(env.AI_CONNECT_SUPABASE_JWT_SECRET!);
+ brokerPoolConfig(env.AI_CONNECT_BROKER_DATABASE_URL!,env);
+ if (env.AI_CONNECT_ENABLED === 'true') new URL(env.AI_CONNECT_ORIGIN!);
+ return {url,issuer};
+}
+export function configuredResolver(env: NodeJS.ProcessEnv = process.env): ConnectionResolver {
+ const {url,issuer}=validateResolverConfig(env);
  const lookup = brokerLookup(env.AI_CONNECT_BROKER_DATABASE_URL!, env.AI_CONNECT_ENABLED === 'true', env.AI_CONNECT_ENABLED === 'true' ? `${new URL(env.AI_CONNECT_ORIGIN!).origin}/api/mcp` : undefined, env);
  const resolver = connectionResolver(lookup, issuer, jwt =>
   createClient(url.origin, env.AI_CONNECT_SUPABASE_ANON_KEY!, {

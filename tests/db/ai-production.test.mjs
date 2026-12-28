@@ -196,7 +196,7 @@ test('fresh draft trip can prepare after the shared trip reaches its plan cap',a
  const original={operation:'create_plan_draft',scope:{tripId:f.fixture.trip,requestId:'synthetic-capped-trip',expectedVersion:await service.version(f.fixture.trip)},name:'合成上限',active:false,placements:[{candidateId:f.fixture.candidates[0],day:3,start:'10:00',end:'11:00'}]};
  await assert.rejects(service.prepare(original),/PLAN_LIMIT/);
  const {trip,candidate}=await freshDraftTrip();
- const a=await authorize(['create_plan_draft'],trip);
+ const a=await authorize(['create_plan_draft'],trip);await exchange(a);
  const content={...original,scope:{tripId:trip,requestId:'synthetic-fresh-trip',expectedVersion:await service.version(trip)},placements:[{candidateId:candidate,day:3,start:'10:00',end:'11:00'}]};
  const preview=await service.prepare(content);
  assert.equal((await client.rpc('ai_connect_proposal',{p_action:'create',p_id:preview.authorizationId,p_grant:a.grant,p_trip:trip,p_operation:'create_plan_draft',p_content:content,p_preview:preview})).error,null);
@@ -207,7 +207,7 @@ test('PG17 two backends serialize grant revocation and client disable against dr
  // Only the disposable PG17 runner supplies openPeer and passes the loopback guard.
  assert.equal(typeof db.openPeer,'function');
  const {trip,candidate}=await freshDraftTrip();
- const a=await authorize(['create_plan_draft'],trip),service=await internalSession(client,'offline-'+owner.user);
+ const a=await authorize(['create_plan_draft'],trip),service=await internalSession(client,'offline-'+owner.user);await exchange(a);
  const content={operation:'create_plan_draft',scope:{tripId:trip,requestId:'synthetic-lock-order',expectedVersion:await service.version(trip)},name:'合成鎖定草案',active:false,placements:[{candidateId:candidate,day:3,start:'10:00',end:'11:00'}]};
  const preview=await service.prepare(content);
  assert.equal((await client.rpc('ai_connect_proposal',{p_action:'create',p_id:preview.authorizationId,p_grant:a.grant,p_trip:trip,p_operation:'create_plan_draft',p_content:content,p_preview:preview})).error,null);
@@ -242,7 +242,7 @@ test('PG17 revoke or disable first blocks then refuses confirm and execute witho
  const pid=(await two.query('select pg_backend_pid() pid')).rows[0].pid;
  try {
   for(const kind of ['revoke','disable']) for(const action of ['confirm','execute']) {
-   const a=await authorize(['create_plan_draft'],trip);
+   const a=await authorize(['create_plan_draft'],trip);await exchange(a);
    const content={operation:'create_plan_draft',scope:{tripId:trip,requestId:`synthetic-first-${kind}-${action}`,expectedVersion:await service.version(trip)},name:'合成先撤權',active:false,placements:[{candidateId:candidate,day:3,start:'10:00',end:'11:00'}]};
    const preview=await service.prepare(content);
    assert.equal((await client.rpc('ai_connect_proposal',{p_action:'create',p_id:preview.authorizationId,p_grant:a.grant,p_trip:trip,p_operation:'create_plan_draft',p_content:content,p_preview:preview})).error,null);
@@ -295,7 +295,8 @@ test('Sites candidate/draft input binds server snapshot; pending and committed r
    await service.confirm(trip,p.data.authorizationId);const result=await service.execute({...saved.data.content,authorizationId:p.data.authorizationId});
    const replay=await invoke(op,input);assert.equal(replay.data.authorizationId,p.data.authorizationId);assert.deepEqual(replay.data.receipt.createdIds,result.data.receipt.createdIds);assert.ok(!('actorId' in replay.data.receipt));
    if(op==='add_candidates') {
-    await asRole('authenticated',async()=>assert.rejects(db.query("select public.ai_create_proposal('prepare',p_grant=>$1,p_operation=>'add_expense',p_input=>$2) value",[a.grant,JSON.stringify({scope:input.scope,expense:{name:'合成衝突費用',amount:100,currency:'JPY',date:'2035-01-17'}})]),/IDEMPOTENCY_CONTENT_CONFLICT/));
+    const independent=await asRole('authenticated',()=>db.query("select public.ai_create_proposal('prepare',p_grant=>$1,p_operation=>'add_expense',p_input=>$2) value",[a.grant,JSON.stringify({scope:input.scope,expense:{name:'合成獨立費用',amount:100,currency:'JPY',date:'2035-01-17'}})]));
+    assert.notEqual(independent.rows[0].value.id,p.data.authorizationId);
    }
    const changed=op==='add_candidates'?{...input,selectedRefs:['other']}:{...input,name:'合成不同草案'};
    await assert.rejects(invoke(op,changed),/IDEMPOTENCY_CONTENT_CONFLICT|INVALID_INPUT/);

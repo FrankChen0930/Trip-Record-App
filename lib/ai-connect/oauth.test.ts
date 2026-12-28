@@ -1,6 +1,7 @@
+import { createHash } from 'node:crypto';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { oauthConfig, authorizationInput, validateRedirect, OAuthStore } from './oauth.ts';
+import { oauthConfig, authorizationInput, validateRedirect, OAuthStore, proposalsSupported } from './oauth.ts';
 import { oauthEndpoint, boundedJson } from './http.ts';
 import { localImportEnabled } from '../import/supabase.ts';
 const config=oauthConfig({AI_CONNECT_ENABLED:'true',AI_CONNECT_ORIGIN:'https://app.example.test',AI_CONNECT_ALLOWED_REDIRECT_URIS:'https://callback.example.test/oauth'});
@@ -38,23 +39,26 @@ test('production import requires explicit server enablement and never chooses a 
  assert.equal(localImportEnabled({NODE_ENV:'production',NEXT_PUBLIC_FEATURE_AI_IMPORT:'1',AI_IMPORT_ENABLED:'true'}),true);
  assert.equal(localImportEnabled({NODE_ENV:'production',AI_IMPORT_ENABLED:'true'}),false);
 });
-test('discovery advertises only usable installed proposals and keeps five read scopes',async()=>{
- const old={AI_CONNECT_ENABLED:process.env.AI_CONNECT_ENABLED,AI_CONNECT_ORIGIN:process.env.AI_CONNECT_ORIGIN,AI_CONNECT_WRITES_ENABLED:process.env.AI_CONNECT_WRITES_ENABLED};
- Object.assign(process.env,{AI_CONNECT_ENABLED:'true',AI_CONNECT_ORIGIN:config.issuer});
+const backendConfig={AI_CONNECT_ENABLED:'true',AI_CONNECT_ORIGIN:config.issuer,AI_CONNECT_WRITES_ENABLED:'true',AI_CONNECT_BROKER_DATABASE_URL:'postgresql://synthetic@127.0.0.1/synthetic',AI_CONNECT_SUPABASE_URL:'https://synthetic.example.test',AI_CONNECT_SUPABASE_ANON_KEY:'sb_publishable_synthetic',AI_CONNECT_SUPABASE_JWT_SECRET:'s'.repeat(32)};
+test('discovery validates backend configuration without opening DB connections and keeps read scopes',async()=>{
+ const old=Object.fromEntries(Object.keys(backendConfig).map(k=>[k,process.env[k]]));
+ Object.assign(process.env,backendConfig);
  try {for(const enabled of [false,true]) {
   process.env.AI_CONNECT_WRITES_ENABLED=String(enabled);
-  const r=await oauthEndpoint(new Request(config.issuer+'/.well-known/oauth-authorization-server'),'metadata',{store:new OAuthStore({async transaction(run){return run({async query(){return {rows:[{operations:['create_trip','add_flight','add_lodging','add_expense','add_candidates','create_plan_draft']}]};}});}})});const b=await r.json();
-  assert.deepEqual(b.trip_record_proposals_supported,enabled?['create_trip','add_flight','add_lodging','add_expense','add_candidates','create_plan_draft']:[]);
+  const r=await oauthEndpoint(new Request(config.issuer+'/.well-known/oauth-authorization-server'),'metadata',{store:new OAuthStore({async transaction(){throw new Error('DISCOVERY_MUST_NOT_CONNECT');}})});const b=await r.json();
+  assert.deepEqual(b.trip_record_proposals_supported,enabled?['create_trip','add_flight','add_lodging','add_expense']:[]);
   for(const op of ['list_trips','get_itinerary','list_candidates','get_vote_summary','list_drafts']) assert.ok(b.scopes_supported.includes(op));assert.equal(b.scopes_supported.includes('add_expense'),enabled);
  }} finally {for(const [k,v] of Object.entries(old)) if(v===undefined) delete process.env[k];else process.env[k]=v;}
 });
-test('refresh refuses widening and returns exactly consented scopes, space separated',async()=>{
+test('refresh refuses narrowing and widening, accepts equal scope sets or omitted scope',async()=>{
  let writes=0;
- const row={client_id:query().get('client_id'),resource:config.resource,enabled:true,revoked_at:null,expires_at:new Date(Date.now()+60000).toISOString(),grant_expiry:new Date(Date.now()+60000).toISOString(),operations:['list_trips'],kind:'refresh',used:false,grant_id:'synthetic'};
+ const row={client_id:query().get('client_id'),resource:config.resource,enabled:true,revoked_at:null,expires_at:new Date(Date.now()+60000).toISOString(),grant_expiry:new Date(Date.now()+60000).toISOString(),operations:['list_trips','create_trip'],kind:'refresh',used:false,grant_id:'synthetic'};
  const store=new OAuthStore({async transaction(run){return run({async query(sql){if(sql.startsWith('select')) return {rows:[row]};writes++;return {rows:[]};}});}});
- const params=new URLSearchParams({grant_type:'refresh_token',client_id:row.client_id!,resource:config.resource,refresh_token:'a'.repeat(43),scope:'list_trips create_trip'});
+ const params=new URLSearchParams({grant_type:'refresh_token',client_id:row.client_id!,resource:config.resource,refresh_token:'a'.repeat(43),scope:'list_trips add_expense'});
  await assert.rejects(store.exchange(params,config),/invalid_scope/);assert.equal(writes,0);
- params.delete('scope');assert.equal((await store.exchange(params,config)).scope,'list_trips');assert.equal(writes,2);
+ params.set('scope','list_trips');await assert.rejects(store.exchange(params,config),/invalid_scope/);assert.equal(writes,0);
+ params.set('scope','create_trip list_trips');assert.equal((await store.exchange(params,config)).scope,'list_trips create_trip');
+ params.delete('scope');assert.equal((await store.exchange(params,config)).scope,'list_trips create_trip');assert.equal(writes,4);
 });
 test('consent forwards explicit future mode and the narrowed operations for a zero-trip account',async()=>{
  const {default:assert}=await import('node:assert/strict');
@@ -81,4 +85,25 @@ test('unconfigured write backend advertises no proposals or write scopes and pre
    assert.ok(b.scopes_supported.includes('list_trips'));assert.ok(!b.scopes_supported.includes('add_expense'));assert.ok(!b.scopes_supported.includes('add_candidates'));assert.ok(!b.scopes_supported.includes('undo_action'));
   }
  }finally {for(const [k,v] of Object.entries(old)) if(v===undefined) delete process.env[k];else process.env[k]=v;}
+});
+
+test('proposal discovery fails closed for each missing/invalid resolver prerequisite',()=>{
+ assert.ok(proposalsSupported(backendConfig).length);
+ for(const key of Object.keys(backendConfig)) assert.deepEqual(proposalsSupported({...backendConfig,[key]:''}),[],key);
+ for(const invalid of [{AI_CONNECT_SUPABASE_URL:'https://synthetic.example.test/path'},{AI_CONNECT_SUPABASE_ANON_KEY:'invalid'},{AI_CONNECT_SUPABASE_JWT_SECRET:'short'},{AI_CONNECT_BROKER_DATABASE_URL:'postgresql://synthetic@remote.example.test/synthetic'},{AI_CONNECT_ORIGIN:'https://synthetic.example.test/path'}]) assert.deepEqual(proposalsSupported({...backendConfig,...invalid}),[]);
+});
+
+test('pending authorization code activates only after expiry, client, redirect and PKCE checks',async()=>{
+ const verifier='v'.repeat(43),code='a'.repeat(43),calls:string[]=[];
+ const row={client_id:query().get('client_id'),resource:config.resource,enabled:true,revoked_at:Infinity,pending:true,expires_at:new Date(Date.now()+60000).toISOString(),grant_expiry:new Date(Date.now()+60000).toISOString(),operations:['list_trips'],used:false,grant_id:'synthetic',redirect_uri:config.redirects[0],challenge:createHash('sha256').update(verifier).digest('base64url')};
+ const store=new OAuthStore({async transaction(run){return run({async query(sql){calls.push(sql);return {rows:sql.startsWith('select t.*')?[row]:[]};}});}});
+ const params=new URLSearchParams({grant_type:'authorization_code',client_id:row.client_id!,resource:config.resource,redirect_uri:row.redirect_uri,code,code_verifier:verifier});
+ for(const invalid of [{code_verifier:'z'.repeat(43)},{redirect_uri:'https://foreign.example.test/oauth'},{client_id:'44000000-0000-4000-8000-000000000002'}]) {
+  calls.length=0;await assert.rejects(store.exchange(new URLSearchParams({...Object.fromEntries(params),...invalid}),config),/invalid_grant/);
+  assert.ok(calls.every(sql=>sql.startsWith('select') && !sql.includes('ai_connect_activate')));
+ }
+ const expiry=row.expires_at;row.expires_at=new Date(Date.now()-1000).toISOString();calls.length=0;
+ await assert.rejects(store.exchange(params,config),/invalid_grant/);assert.ok(!calls.some(sql=>sql.includes('ai_connect_activate')));row.expires_at=expiry;
+ calls.length=0;await store.exchange(params,config);
+ assert.ok(calls[2].startsWith('update ai_connect.codes set used=true'));assert.equal(calls[3],'select public.ai_connect_activate($1)');assert.ok(calls[4].startsWith('insert into ai_connect.tokens'));
 });
