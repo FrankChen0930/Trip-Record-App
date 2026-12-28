@@ -95,3 +95,62 @@ language plpgsql stable security definer set search_path='' as $$ begin
 end $$;
 revoke all on function public.app_list_trip_companions(uuid) from public,anon,authenticated;
 grant execute on function public.app_list_trip_companions(uuid) to authenticated;
+
+-- Legacy AI supports shared candidates only. Keep App's frozen qualification, lifecycle,
+-- kill switches and lock order; never infer participants or open the new pretrip model.
+create or replace function app_import.guard(p_trip uuid) returns void language plpgsql security definer set search_path='' as $$ begin
+ -- Lock the same parent as all pretrip/lifecycle writers before any child/ledger.
+ perform 1 from public.trips where id=p_trip for update;
+ if not found then raise exception 'IMPORT_FORBIDDEN' using errcode='42501'; end if;
+ -- Serialize status/membership and kill-switch changes for the duration of this call.
+ perform 1 from public.trip_members where id=public.app_current_member_id() for share;
+ perform 1 from public.trip_participants where trip_id=p_trip and member_id=public.app_current_member_id() for share;
+ -- Legacy revocations serialize with the same trip/member locks and these frozen rows.
+ perform 1 from public.legacy_trip_access where trip_id=p_trip and member_id=public.app_current_member_id() for share;
+ perform 1 from public.group_members where member_id=public.app_current_member_id()
+  and group_id=(select group_id from public.trips where id=p_trip) for share;
+ perform 1 from app_import.state for share;
+ perform 1 from app_phase1.state for share;
+ if app_import.uid() is null or public.app_current_member_id() is null or not public.app_is_active_member()
+ or not app_import.allowed(p_trip)
+ or not exists(select 1 from app_import.state where enabled)
+ or not exists(select 1 from app_phase1.state where active)
+ or exists(select 1 from pg_policies where schemaname='public' and policyname='phase1_maintenance_lock')
+ then raise exception 'IMPORT_FORBIDDEN' using errcode='42501'; end if;
+end $$;
+create or replace function app_import.allowed(p_trip uuid) returns boolean language sql stable security definer set search_path='' as $$
+ select app_import.uid() is not null and public.app_is_active_member() and (
+ (public.app_trip_role(p_trip) in ('organizer','participant') and public.app_trip_writable(p_trip)
+  and exists(select 1 from public.trips where id=p_trip and not legacy_eligible))
+ or (public.app_legacy_editor(p_trip) and public.app_trip_content_writable(p_trip,'trip_bucket_list','UPDATE')))
+ and exists(select 1 from app_import.state where enabled) and exists(select 1 from app_phase1.state where active)
+ and not exists(select 1 from pg_policies where schemaname='public' and policyname='phase1_maintenance_lock')
+$$;
+
+-- These restricted writers may inspect references for snapshot/undo protection, but
+-- legacy imports cannot write notes, plans or itinerary through any raw import RPC.
+do $$ declare tab text; cmd text; begin
+ foreach tab in array array['trip_memos','trip_plans','trip_itinerary'] loop
+  foreach cmd in array array['insert','update','delete'] loop
+   execute format('create policy legacy_import_%s on public.%I as restrictive for %s to app_import_adapter %s',cmd,tab,cmd,
+    case when cmd='insert' then 'with check (not public.app_legacy_editor(trip_id))'
+    when cmd='update' then 'using (not public.app_legacy_editor(trip_id)) with check (not public.app_legacy_editor(trip_id))'
+    else 'using (not public.app_legacy_editor(trip_id))' end);
+  end loop;
+ end loop;
+end $$;
+-- Same candidate row/category fence as the old App, including pre-existing free-text categories.
+create policy legacy_import_category_read on public.trip_bucket_list as restrictive for select to app_import_adapter
+ using (not public.app_legacy_editor(trip_id) or category in ('attraction','accommodation','note'));
+create policy legacy_import_category on public.trip_bucket_list as restrictive for insert to app_import_adapter
+ with check (not public.app_legacy_editor(trip_id) or category in ('attraction','accommodation','note'));
+create policy legacy_import_category_update on public.trip_bucket_list as restrictive for update to app_import_adapter
+ using (not public.app_legacy_editor(trip_id) or category in ('attraction','accommodation','note'))
+ with check (not public.app_legacy_editor(trip_id) or category in ('attraction','accommodation','note'));
+grant execute on function public.app_legacy_editor(uuid) to app_import_adapter;
+create or replace function public.app_import_access(p_trip uuid) returns jsonb language plpgsql security definer set search_path='' as $$ begin
+ perform app_import.guard(p_trip);
+ return jsonb_build_object('actorMemberId',public.app_current_member_id(),'canWrite',true,'allowedTargets',jsonb_build_array(jsonb_build_object('type','trip','id',p_trip)),
+ 'scopes',jsonb_build_array(jsonb_build_object('target',jsonb_build_object('type','trip','id',p_trip),'listIds','[]'::jsonb,'memberIds','[]'::jsonb,'planIds',case when public.app_legacy_editor(p_trip) then '[]'::jsonb else coalesce((select jsonb_agg(id order by id) from public.trip_plans where trip_id=p_trip and id is distinct from (select active_plan_id from public.trips where id=p_trip)),'[]') end)),
+ 'canFillSharedPlaces',true,'allowPersonalPreferences',false,'candidateTarget',true,'supportedKinds',case when public.app_legacy_editor(p_trip) then jsonb_build_array('candidate','place') else jsonb_build_array('candidate','place','note','guide','checklist','plan_draft','itinerary') end);
+end $$;

@@ -48,6 +48,7 @@ declare c ai_ops_p4b3.confirmations; t public.trips; candidate public.trip_bucke
  r jsonb; batch_id uuid; item_id uuid; first_day integer; day_number integer; local_date date; hash text; n integer:=0;
 begin
  perform app_import.guard(p_trip);
+ if exists(select 1 from public.trips where id=p_trip and legacy_eligible) then raise exception 'LEGACY_DRAFT_UNAVAILABLE' using errcode='42501'; end if;
  if p_id is not null then perform public.ai_connect_assert_proposal(p_id,p_trip);end if;
  select * into t from public.trips where id=p_trip;
  settings:=public.app_destinations_read(p_trip);

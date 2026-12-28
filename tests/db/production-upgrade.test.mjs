@@ -5,7 +5,7 @@ import { applySteps,loadSteps,preconditions,verify,inventoryQueries } from '../.
 test('production chain preserves old shapes, legacy editors and private media without participant inference',async()=>{
  const db=await productionFixture();
  try {
-  const steps=await loadSteps({appOnly:true});
+  const steps=await loadSteps({appOnly:process.env.DB_TEST_LAUNCH_AI!=='1'});
   for(const query of Object.values(inventoryQueries))await db.query(query);
   await preconditions(db,id(1));
   const expenses=(await db.query('select id,amount,payer,participants from trip_expenses order by id')).rows;

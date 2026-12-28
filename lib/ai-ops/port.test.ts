@@ -58,9 +58,27 @@ test('fixed timeline intersects caller-visible refs and bookings and selects no 
 
 test('destination setting uses the caller RPC and fails closed on missing or invalid data', async () => {
  for (const value of [{ day_zero: true }, { day_zero: false }, null, {}, { day_zero: 'true' }]) {
-  const client = { async rpc(fn: string, args: object) { assert.equal(fn, 'app_destinations_read'); assert.deepEqual(args, { p_trip: 'trip' }); return { data: value, error: null }; } } as unknown as SupabaseClient;
+  const calls: string[] = [];
+  const client = { async rpc(fn: string, args: object) {
+   assert.deepEqual(args, { p_trip: 'trip' }); calls.push(fn);
+   if (fn === 'app_trip_authorization_facts') return { data: { legacyGroupEdit: false }, error: null };
+   assert.equal(fn, 'app_destinations_read'); return { data: value, error: null };
+  } } as unknown as SupabaseClient;
   const port = new SupabaseReadPort(client);
   if (value && typeof value.day_zero === 'boolean') assert.equal(await port.dayZero('trip'), value.day_zero);
   else await assert.rejects(port.dayZero('trip'), /DATA_UNAVAILABLE/);
+  assert.deepEqual(calls, ['app_trip_authorization_facts', 'app_destinations_read']);
  }
+});
+
+test('legacy Day 1 requires current caller qualification and never opens destination settings', async () => {
+ let qualified = true;
+ const client = { async rpc(fn: string, args: object) {
+  assert.equal(fn, 'app_trip_authorization_facts'); assert.deepEqual(args, { p_trip: 'trip' });
+  return { data: qualified ? { legacyGroupEdit: true } : null, error: qualified ? null : new Error('revoked') };
+ } } as unknown as SupabaseClient;
+ const port = new SupabaseReadPort(client);
+ assert.equal(await port.dayZero('trip'), false);
+ qualified = false;
+ await assert.rejects(port.dayZero('trip'), /DATA_UNAVAILABLE/);
 });

@@ -11,6 +11,7 @@
 - Phase 4 storage_sizes 副本改用 `trip-photos`，移除 `app_local.photo_uploads` 查詢；R2 容量仍未知，不偽造 byte／uploader。
 - `legacy_bridge.sql`：僅凍結名單、仍在原組、active、非 private、仍開 legacy edit 的舊旅程，恢復原共享住宿／日誌／票券與舊候選分類。不是 participants／organizer／私人訂位資訊授權；所有 lifecycle、CAS、undo、作者 trigger 保留。未知舊帳作者保持 NULL、不可冒認編輯；舊帳可讀，新帳只有本人可寫。舊照片未知作者也不能冒認刪除。住宿保留原表、不合成付款／帳目，無重複計帳。
 - `media_switch.sql`：重用原 reference URL 解碼，改用目前 `app_can_edit_trip`，不保留 Owner 全域讀取捷徑。私有 bucket、Storage RLS 與四個 restrictive hotfix guard 就緒才移除兩個維護 fence；anon fence／reference trigger／其他 policy 保留。Supabase 舊照片只讀；新照片沿原 R2 API。R2 objects 不被 SQL 變更。緊急復鎖用 `media_relock.sql`。
-- AI 最後三檔由 `wt/launch-ai` 負責，未整合／未封存 hash 時全包 plan/apply/verify 拒絕；`--app-only` 只供 App 分段演練，不能當 AI 上線證明。
+- AI 三檔已整合並封存 hash；`--app-only` 只供 App 分段演練，不能當 AI 上線證明。
+- Legacy AI：`app_import.guard/allowed` 重用 frozen legacy editor＋原生命週期與 kill switches，加鎖凍結資格／目前組籍。只開舊 App 三類候選的確認寫入／本人撤銷；restrictive RLS 阻止 raw import 寫 notes／plans／itinerary，access 不回新版 plan IDs。reference SELECT 僅供 hash／undo 保護，不回私人 payload。原 App 的候選分類 SELECT fence 同樣套在 adapter。舊旅程 Day 1 沿用 App 語意，不開 destinations 或私人訂位。DB／授權獨立審查指出的 plan ID／分類範圍已修正；PGlite／PG17 共用 `ai-production-legacy.test.mjs`。舊旅程新版草案明確拒絕，votes／新版私人資料維持關閉；非 frozen 的後補 participant 仍無 AI 寫入權，不自動轉換舊旅程。
 
 回復以停寫後的完整備份還原到全新資料庫為主；不自動執行會丟棄新資料的 phase rollback。執行前需獨立審查 DB／授權／資料保存變更並完成 PG17 backup/restore 演練。

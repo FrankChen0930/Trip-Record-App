@@ -30,6 +30,10 @@ export class SupabaseReadPort implements ReadPort {
  constructor(client: SupabaseClient) { this.client = client; }
  async drafts(tripId: string, after: string | null, count: number) { return readDraftRows(this.client, tripId, after, count); }
  async dayZero(tripId: string): Promise<boolean> {
+  // Frozen legacy editors use the old App's Day 1 model; destination settings
+  // belong to the new participant model and must remain closed. Recheck caller facts.
+  const facts = checked(await this.client.rpc('app_trip_authorization_facts', { p_trip: tripId }));
+  if (facts?.legacyGroupEdit === true) return false;
   const data = checked(await this.client.rpc('app_destinations_read', { p_trip: tripId }));
   if (!data || typeof data.day_zero !== 'boolean') throw new ServerDataError('DATA_UNAVAILABLE', 503);
   return data.day_zero;

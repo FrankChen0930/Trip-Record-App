@@ -28,10 +28,15 @@ export function driverArgs(args) {
   return { mode, round: { ...getRound(values['--round'], mode), mode }, output: resolve(values['--out']) };
 }
 export async function productionCapability() {
-  // Execute the existing predicate with the production inputs; don't rewrite it
-  // or replace it with a test-only path. This currently fails closed by design.
+  // This older local perf harness supplies no production server flag. The App
+  // now rejects that configuration explicitly; keep reporting it as unavailable.
   const { localImportEnabled } = await import('../../lib/import/supabase.ts');
-  return localImportEnabled({ NODE_ENV: 'production', NEXT_PUBLIC_FEATURE_AI_IMPORT: '1', NEXT_PUBLIC_SUPABASE_URL: 'http://127.0.0.1:55621', NEXT_PUBLIC_LOCAL_AUTH: '' });
+  try {
+    return localImportEnabled({ NODE_ENV: 'production', NEXT_PUBLIC_FEATURE_AI_IMPORT: '1', NEXT_PUBLIC_SUPABASE_URL: 'http://127.0.0.1:55621', NEXT_PUBLIC_LOCAL_AUTH: '' });
+  } catch (error) {
+    if (error instanceof Error && error.message === 'AI_IMPORT_CONFIGURATION_REQUIRED') return false;
+    throw error;
+  }
 }
 export function child(command, args, env, directory) {
   return new Promise((resolveCode, reject) => {
