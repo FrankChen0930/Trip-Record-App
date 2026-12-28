@@ -39,6 +39,14 @@ test('deployment import graph excludes local login, fixture/admin paths, test is
  const runtime=await readFile(resolve(root,'lib/ai-connect/runtime.ts'),'utf8');
  assert.match(runtime,/role: 'authenticated'/);assert.match(runtime,/exp: now \+ 60/);
  const route=await readFile(resolve(root,'app/api/ai/v1/operations/route.ts'),'utf8');
- assert.match(route,/AI_CONNECT_READ_ENABLED === 'true'/);
+ assert.match(route,/operationsHandler\(productionResolver\(\)\)/);
+ const configured=await readFile(resolve(root,'lib/ai-connect/configured.ts'),'utf8');
+ assert.match(configured,/process\.env\.AI_CONNECT_ENABLED!=='true'/);
+ const oauth=await readFile(resolve(root,'lib/ai-connect/oauth.ts'),'utf8');
+ assert.match(oauth,/env\.AI_CONNECT_ENABLED !== 'true'/);
+ const operations=await readFile(resolve(root,'lib/ai-connect/operations.ts'),'utf8');
+ assert.match(operations,/authorizedConnection\(request,resolver\)/);
+ assert.doesNotMatch(operations,/service\.(confirm|execute)\(/);
+ assert.match(operations,/AI_CONNECT_WRITES_ENABLED !== 'true'/);
  assert.doesNotMatch(route,/NODE_ENV.*test|APP_ENV.*test/);
 });
