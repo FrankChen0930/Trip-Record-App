@@ -73,9 +73,9 @@ node --experimental-strip-types scripts/ai-connect/create-demo.mjs --layer p
 node scripts/local/perf-layer.mjs --layer p teardown
 ```
 
-只能對全新 disposable p 跑一次 demo；若中途失敗，teardown 後重建，不能對既有 p、B/C 或正式環境重跑。create demo 自行套用 01–05、seed 合成資料與真 local Auth users；實際部署的 handlers 在 loopback HTTP 下驗證 DCR → authorize preview → 本人 consent → PKCE/token → create_trip（Day 1 台北出發、Day 5 返回、兩班機、一間暫定四晚住宿）→ 本人 App confirm API 選群組 → 自動納入 client 查得到、指定旅程 client 查不到 → 兩天的時間與 IANA 時區 → travelers 沒有新增成員 → 同內容重送有同一提案／收據、不同內容拒絕 → refresh 不擴權 → 單 client 撤銷不影響另一 client → 零旅程第二帳號可同意 create_trip，list_trips=[]。每步只有固定 PASS/FAIL 標籤，沒有 token、code 或含參數的 URL；AI Import 全程保持 disabled。
+只能對全新 disposable p 跑一次 demo；若中途失敗，teardown 後重建，不能對既有 p、B/C 或正式環境重跑。create demo 自行套用 01–05、seed 合成資料與真 local Auth users；實際部署的 handlers 在 loopback HTTP 下驗證 DCR → authorize preview → 本人 consent → PKCE/token → create_trip（Day 1 台北出發、Day 5 返回、兩班機、一間暫定四晚住宿）→ 本人 App confirm API 選群組 → 自動納入 client 查得到、指定旅程 client 查不到 → 兩天的時間與 IANA 時區 → travelers 沒有新增成員 → 同內容重送有同一提案／收據、不同內容拒絕 → refresh 不擴權 → 單 client 撤銷不影響另一 client → 零旅程第二帳號可同意 create_trip，list_trips=[]。另驗證部分授權、跨帳號拒絕、改選群組與同時確認只建立一次、獨立 add_flight／add_lodging／add_expense（本人在 App 選付款人和自訂分帳），以及撤權後 pending 提案拒絕。demo 在安裝 01–05 前明確停用 AI Import 並斷言，且結尾再次確認 disabled。失敗輸出包含步驟標籤和去敏錯誤訊息，移除 PostgreSQL URL、token、code 與 URL 參數；不輸出 stack。真 PostgreSQL runner 一次僅啟動一個 disposable server。
 
-這是 coordinator 尚須執行的 Docker 驗收，不代表已通過真 PostgreSQL、Google 登入返回、Next 瀏覽器渲染、正式 HTTPS 或兩個真實平台連線。舊 `launch-demo.mjs` 是既有 import-backed 草案的歷史測試，Stage 2 請使用 `create-demo.mjs`。單一上線順序以 `LAUNCH_CHECKLIST.md` 為準。
+2026-12-29 已執行這份本機 Docker 驗收與真 PostgreSQL 測試，詳見 [完整結果](AI_CREATE_DEMO_RESULT.md)。這不代表已驗證 Google 登入返回、Next 瀏覽器渲染、正式 HTTPS 或兩個真實平台連線。舊 `launch-demo.mjs` 是既有 import-backed 草案的歷史測試，Stage 2 請使用 `create-demo.mjs`。單一上線順序以 `LAUNCH_CHECKLIST.md` 為準。
 
 ## Stage 1：建立旅程與票夾提案
 

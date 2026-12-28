@@ -60,7 +60,8 @@ export async function main(only = process.argv.slice(2)) {
       lines.forEach((l, i) => { if (/^\s*not ok /.test(l)) console.log('  ' + l.trim().slice(0, 160) + ' | ' + (lines.slice(i, i + 25).find(x => /^\s*error: /.test(x)) ?? '').trim().slice(0, 200)); });
     }
   };
-  try { await Promise.all([1, 2, 3].slice(0, Math.min(3, files.length)).map(worker)); }
+  // Keep a single disposable server alive at a time on memory-limited local hosts.
+  try { await worker(1); }
   finally { for (const name of names) try { run('docker', ['stop', '-t', '1', name]); } catch { /* already gone */ } }
   console.log(`${totals.fail ? 'FAIL' : 'PASS'} REAL_POSTGRES_17 pass=${totals.pass} fail=${totals.fail} skip=${totals.skip}`);
   if (totals.fail) process.exitCode = 1;
