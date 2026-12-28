@@ -73,7 +73,9 @@ export function AuthBridge({ children }: { children: React.ReactNode }) {
     return () => { cancelled = true; };
   }, [userId, retry, queryClient]);
 
-  if (pathname === '/login') return children;
+  // The OAuth consent page performs its own login and server-verified membership checks.
+  // Preserve its PKCE/state query through the existing Supabase Google flow.
+  if (pathname === '/login' || pathname === '/oauth/authorize') return children;
   if (loading) return <p role="status" className="p-8">確認登入狀態中…</p>;
   const invitation = membershipEnabled && pathname.startsWith('/invite/');
   if (invitation && !session) return children;

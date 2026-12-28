@@ -1,9 +1,10 @@
-/** Local synthetic layer C only. The client MUST carry the verified user's JWT. */
+/** Caller-scoped database adapter. The client MUST carry the verified user's JWT. */
 import type { ImportPermission, ImportRequest, ImportTarget, UndoPlan } from '../domain/import-contract.ts';
 import type { ApplyInput, ImportAuthorizer, ImportRepository, Receipt, Snapshot, VerifiedActor } from './service.ts';
 import { localAuthEnabled } from '../env/local.mjs';
 export function localImportEnabled(env: NodeJS.ProcessEnv = process.env) {
-  return env.NEXT_PUBLIC_FEATURE_AI_IMPORT === '1' && localAuthEnabled(env);
+  if (env.NODE_ENV === 'production' && env.NEXT_PUBLIC_FEATURE_AI_IMPORT === '1' && env.AI_IMPORT_ENABLED !== 'true') throw new Error('AI_IMPORT_CONFIGURATION_REQUIRED');
+  return env.NEXT_PUBLIC_FEATURE_AI_IMPORT === '1' && (localAuthEnabled(env) || env.AI_IMPORT_ENABLED === 'true');
 }
 export interface ImportClient {
   rpc(name: string, args: Record<string, unknown>): PromiseLike<{ data: unknown; error: { message: string } | null }>;
@@ -14,7 +15,7 @@ export async function importRpc<T>(client: ImportClient, name: string, args: Rec
   return data as T;
 }
 const trip = (target: ImportTarget) => {
-  if (target.type !== 'trip' || !/^[0-9a-f-]{36}$/i.test(target.id)) throw new Error('僅支援目前本機旅程');
+  if (target.type !== 'trip' || !/^[0-9a-f-]{36}$/i.test(target.id)) throw new Error('僅支援目前旅程');
   return target.id;
 };
 export class SupabaseImportAuthorizer implements ImportAuthorizer {

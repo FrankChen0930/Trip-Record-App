@@ -12,10 +12,12 @@ function fake() {
  const client:ImportClient={rpc:async(name,args)=>{calls.push({name,args});return {data:name==='app_import_access'?permission:name==='app_import_read'?{version:'1',places:[],records:[]}:name==='app_import_history'?[]:null,error:failure?{message:'IMPORT_FORBIDDEN'}:null};}};
  return {client,calls,deny:()=>{failure=true;},permission};
 }
-test('real adapter requires both feature flag and existing local auth guard',()=>{
+test('real adapter requires local auth or explicit production enablement; misconfigured production refuses',()=>{
  const env={NEXT_PUBLIC_FEATURE_AI_IMPORT:'1',NEXT_PUBLIC_LOCAL_AUTH:'1',NEXT_PUBLIC_SUPABASE_URL:'http://127.0.0.1:55521',NODE_ENV:'development'};
  assert.equal(localImportEnabled(env),true);
- for(const patch of [{NEXT_PUBLIC_FEATURE_AI_IMPORT:'0'},{NEXT_PUBLIC_LOCAL_AUTH:'0'},{NODE_ENV:'production'},{VERCEL_ENV:'preview'},{NEXT_PUBLIC_SUPABASE_URL:'https://example.test'}])assert.equal(localImportEnabled({...env,...patch}),false);
+ assert.throws(()=>localImportEnabled({...env,NODE_ENV:'production'}),/AI_IMPORT_CONFIGURATION_REQUIRED/);
+ assert.equal(localImportEnabled({NODE_ENV:'production',NEXT_PUBLIC_FEATURE_AI_IMPORT:'1',AI_IMPORT_ENABLED:'true'}),true);
+ for(const patch of [{NEXT_PUBLIC_FEATURE_AI_IMPORT:'0'},{NEXT_PUBLIC_LOCAL_AUTH:'0'},{VERCEL_ENV:'preview'},{NEXT_PUBLIC_SUPABASE_URL:'https://example.test'}])assert.equal(localImportEnabled({...env,...patch}),false);
 });
 test('repository delegates read/apply/history/undo and never supplies an RPC actor',async()=>{
  const f=fake(),r=new SupabaseImportRepository(f.client,target);

@@ -1,0 +1,72 @@
+import { randomUUID } from 'node:crypto';
+import { executeRead } from '../ai-ops/service.ts';
+import { readOperations } from '../ai-ops/contracts.ts';
+import { InternalOperations, parsePreparation } from '../ai-ops/internal.ts';
+import type { ConnectionResolver, ReadConnection } from './handler.ts';
+import { boundedJson, checkRequest, json } from './http-common.ts';
+import { OAuthError, oauthConfig, operations } from './oauth.ts';
+import { importRpc } from '../import/supabase.ts';
+const safeCodes=new Set(['RECONFIRM_REQUIRED','CONFIRMATION_REQUIRED','CONFIRMATION_SCOPE_CHANGED','IDEMPOTENCY_CONTENT_CONFLICT','PROPOSAL_REFUSED','PROPOSAL_CONFLICT','PLAN_LIMIT','DATE_OUT_OF_RANGE','DRAFT_INVALID_STOP','DRAFT_TIME_CONFLICT','DRAFT_CANDIDATE_FORBIDDEN','DRAFT_SETTINGS_UNAVAILABLE','CANDIDATE_INVALID','CANDIDATE_UPDATE_UNSUPPORTED','DRAFT_IMPORT_UNSUPPORTED','INVALID_INPUT','INVALID_ID','INVALID_RECEIPT','BATCH_FORBIDDEN','RECEIPT_CHANGED','FORBIDDEN','NOT_FOUND','MEMBER_REQUIRED','AUTHORIZATION_UNAVAILABLE']);
+export function operationError(error: unknown) {
+ if(error instanceof OAuthError) return {code:error.code,status:error.status};
+ const code=error instanceof Error?error.message:'';
+ return safeCodes.has(code)?{code,status:403}:{code:'OPERATION_REFUSED',status:503};
+}
+export async function authorizedConnection(request: Request,resolver: ConnectionResolver) {
+ const token = /^Bearer ([A-Za-z0-9_-]{43})$/.exec(request.headers.get('authorization') ?? '');
+ if (!token) throw new OAuthError('invalid_token',401);
+ try {const connection = await resolver.resolve(token[1]);await connection.recheck();return connection;}
+ catch {throw new OAuthError('invalid_token',401);}
+}
+export async function runOperation(connection: ReadConnection,operation: unknown,input: unknown,origin: string) {
+ if (typeof operation !== 'string' || !operations.includes(operation as typeof operations[number]) || !input || typeof input !== 'object' || Array.isArray(input)) throw new OAuthError('INVALID_INPUT');
+ const i = input as Record<string,unknown>;
+ if (Object.keys(i).some(k=>['operation','actor','userId','memberId','channel','grant','confirmed','authorizationId'].includes(k))) throw new OAuthError('INVALID_INPUT');
+ if (!(connection.grant.operations ?? ['list_trips']).includes(operation)) throw new OAuthError('FORBIDDEN',403);
+ const tripId = operation === 'list_trips' ? undefined : typeof i.scope === 'object' && i.scope ? (i.scope as Record<string,unknown>).tripId : i.tripId;
+ if (operation !== 'list_trips' && (typeof tripId !== 'string' || !connection.grant.trip_ids.includes(tripId))) throw new OAuthError('NOT_FOUND',404);
+ await connection.recheck();
+ let result: unknown;
+ if ((readOperations as readonly string[]).includes(operation)) {
+  const r = await executeRead(connection.context,connection.port,{operation,...i});
+  if (!r.ok) return r;
+  if (operation === 'list_trips') {
+   const data = r.data as {items:{id:string;availableOperations:unknown}[]};
+   if (data.items.some(t=>!connection.grant.trip_ids.includes(t.id))) throw new OAuthError('FORBIDDEN',403);
+   data.items.forEach(t=>{t.availableOperations=(t.availableOperations as string[]).filter(o=>(connection.grant.operations??['list_trips']).includes(o));});
+  }
+  result=r.data;
+ } else {
+  if (!connection.client || (operation !== 'list_activity' && process.env.AI_CONNECT_WRITES_ENABLED !== 'true')) throw new OAuthError('WRITE_TOOLS_DISABLED',403);
+  const service = new InternalOperations(connection.context,connection.client);
+  if (operation === 'list_activity') result=await service.listActivity({operation,...i});
+  else {
+   // Only prepare is reachable from a tool. No confirm/execute method is exposed here.
+   const scope = i.scope as Record<string,unknown> | undefined;
+   if (!scope || typeof tripId !== 'string') throw new OAuthError('INVALID_INPUT');
+   const preparation = parsePreparation({operation,...i,scope:{...scope,expectedVersion:scope.expectedVersion ?? await service.version(tripId)}});
+   const preview = await service.prepare(preparation);
+   await importRpc(connection.client,'ai_connect_proposal',{p_action:'create',p_id:preview.authorizationId,p_grant:connection.grant.id,p_trip:tripId,p_operation:operation,p_content:preparation,p_preview:preview});
+   result={...preview,status:'pending',confirmationUrl:`${origin}/trip/${tripId}/ai-confirm/${preview.authorizationId}`};
+  }
+ }
+ await connection.recheck();return {ok:true as const,data:result};
+}
+export function operationsHandler(resolver: ConnectionResolver) {
+ return async (request: Request) => {
+  const requestId = randomUUID();
+  try {
+   const config=oauthConfig();checkRequest(request,config);
+   const c=await authorizedConnection(request,resolver);
+   const body=await boundedJson(request);
+   if(Object.keys(body).some(k=>!['operation','input'].includes(k))) throw new OAuthError('INVALID_INPUT');
+   const result=await runOperation(c,body.operation,body.input,config.issuer);
+   const response=json({...result,requestId},result.ok?200:result.error.status);response.headers.set('X-Request-ID',requestId);return response;
+  } catch(e) {
+   const error=operationError(e),status=error.status;
+   const response=json({ok:false,error,requestId},status);
+   if(status===401) response.headers.set('WWW-Authenticate',`Bearer resource_metadata="${process.env.AI_CONNECT_ORIGIN}/.well-known/oauth-protected-resource"`);
+   response.headers.set('X-Request-ID',requestId);return response;
+  }
+ };
+}
