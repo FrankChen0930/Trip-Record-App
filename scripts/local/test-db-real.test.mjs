@@ -26,3 +26,9 @@ test('real runner separates rollback/original and unrelated groups from reviewed
  assert.equal(summarizeFileResult('import-adapter.test.mjs',false,result).fail,0);
  assert.equal(summarizeFileResult('import-read-perf.test.mjs',true,{...result,output:'# REVIEWED_SQL_PROVEN\n'+result.output}).coverage,'original_apply_rollback_mixed');
 });
+test('ai-create suite requires real multi-backend execution evidence and zero skips',()=>{
+ const file='ai-create.test.mjs',proof='# PG17_AI_CREATE_TWO_BACKENDS_ONE_EXECUTION\n',counts='# pass 16\n# fail 0\n# skipped 0\n';
+ assert.equal(summarizeFileResult(file,false,{output:proof+counts,code:0}).fail,0);
+ assert.equal(summarizeFileResult(file,false,{output:counts,code:0}).fail,1);
+ assert.equal(summarizeFileResult(file,false,{output:proof+counts.replace('# skipped 0','# skipped 1'),code:0}).fail,1);
+});

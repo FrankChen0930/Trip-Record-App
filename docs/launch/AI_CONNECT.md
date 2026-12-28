@@ -50,23 +50,38 @@ HTTP 保留 `{operation,input}` → `{ok,data/error}` 與 `x-request-id`。五�
 
 ## 協調者命令（只限全新 disposable p）
 
+須有 Docker daemon、Node 24、專案相依套件及 local stack 使用的 Supabase PostgreSQL 17 image。先啟動一次全新的 p，local CLI 會使用既有固定版本設定取得所需 images。保留目前 3000 與其他 layer；只使用 3200、55620–55629，DB suite 另使用 55661–55663。
+
 ```bash
-cd /home/frank/projects/travel-record-project/my-trip-app-wt-fin
-DB_TEST_LAUNCH_AI=1 node scripts/local/test-db-real.mjs production-upgrade production-restore
-node scripts/local/test-db-real.mjs ai-production
+cd /home/frank/projects/travel-record-project/my-trip-app-wt-create
+docker info
 node scripts/local/local-preflight.mjs --layer p --port 3200
 node scripts/local/perf-layer.mjs --layer p up
-node --experimental-strip-types scripts/ai-connect/launch-demo.mjs --layer p
+```
+
+接著執行測試；`ai-create` 精確選取 `tests/db/ai-create*.test.mjs`。runner 自建並移除 memory-backed Docker PostgreSQL 17，沒有使用正式 DB 或讀取 dotenv。`ai-create` 若有 skip 或缺少雙 backend 證據標記，runner 會回傳失敗；不能將 PGlite 序列化當成競爭驗證。
+
+```bash
+node scripts/local/test-db-real.mjs ai-create
+node scripts/local/test-db-real.mjs ai-production ai-ops-draft
+node --experimental-strip-types scripts/ai-connect/create-demo.mjs --layer p
+```
+
+無論成功或失敗，都執行：
+
+```bash
 node scripts/local/perf-layer.mjs --layer p teardown
 ```
 
-中途失敗仍執行 teardown；不要對已使用的 p 重跑 demo。demo 自行 seed 合成資料及三份正式 AI SQL，使用真 local Auth、真 caller RLS、官方 SDK，HTTP 驗 authorize preview→consent→token→韓國行→四站雨天草案→App confirm→讀草案→撤銷。它是 loopback route harness，未渲染 Next 瀏覽器頁；Google 返回頁、正式 HTTPS、供應商、PG17 競爭鎖與 production build 仍待整合驗收。本次整合者沒有執行上述 coordinator 命令；先前版本通過紀錄見 logs，最終 SHA 仍須重跑。單一上線順序與 ChatGPT 當前入口以 `LAUNCH_CHECKLIST.md` 為準。
+只能對全新 disposable p 跑一次 demo；若中途失敗，teardown 後重建，不能對既有 p、B/C 或正式環境重跑。create demo 自行套用 01–05、seed 合成資料與真 local Auth users；實際部署的 handlers 在 loopback HTTP 下驗證 DCR → authorize preview → 本人 consent → PKCE/token → create_trip（Day 1 台北出發、Day 5 返回、兩班機、一間暫定四晚住宿）→ 本人 App confirm API 選群組 → 自動納入 client 查得到、指定旅程 client 查不到 → 兩天的時間與 IANA 時區 → travelers 沒有新增成員 → 同內容重送有同一提案／收據、不同內容拒絕 → refresh 不擴權 → 單 client 撤銷不影響另一 client → 零旅程第二帳號可同意 create_trip，list_trips=[]。每步只有固定 PASS/FAIL 標籤，沒有 token、code 或含參數的 URL；AI Import 全程保持 disabled。
+
+這是 coordinator 尚須執行的 Docker 驗收，不代表已通過真 PostgreSQL、Google 登入返回、Next 瀏覽器渲染、正式 HTTPS 或兩個真實平台連線。舊 `launch-demo.mjs` 是既有 import-backed 草案的歷史測試，Stage 2 請使用 `create-demo.mjs`。單一上線順序以 `LAUNCH_CHECKLIST.md` 為準。
 
 ## Stage 1：建立旅程與票夾提案
 
 在本人裝置完成的流程：重新開啟原平台的授權設定 → 明確選擇「僅指定旅程」或包含未來旅程的兩種範圍 → 勾選中文標示的提案操作 → 在 App 開啟確認連結、核對日期與時區、選擇自己的群組 → 按一次「確認並執行」。重新整理確認頁會顯示收據和旅程連結。取消授權頁會保留舊連線；同一使用者與 client 同意成功才取代舊 grant，另一平台不受影響。
 
-本機 Stage 1 新增 `create_trip`、`add_flight`、`add_lodging`；`add_expense` 只保留 operation 名稱，不能授權或執行。discovery 的 `trip_record_proposals_supported` 受 `AI_CONNECT_WRITES_ENABLED` 控制；MCP 同時按授權和旗標過濾。五個讀取 scope 保留。refresh 不接受擴權，回傳實際已同意的 scopes。
+Stage 1 新增 `create_trip`、`add_flight`、`add_lodging`；Stage 2 另由 05 migration 提供 `add_expense`。discovery 的 `trip_record_proposals_supported` 受 `AI_CONNECT_WRITES_ENABLED` 控制；MCP 同時按授權和旗標過濾。五個讀取 scope 保留。refresh 不接受擴權，回傳實際已同意的 scopes。
 
 部署前須由維護者使用原 migration owner，在 01–03 後套用 `supabase/production/ai/04_ai_create.sql`，再核對 manifest hash。04 新增 `ai_create` schema、低權限 `ai_create_writer`、提案與 baseline 表，以及授權模式欄位。`expected-columns.json` 是舊 production public baseline；04 未新增 public 欄位，因此不改該檔。沒有切換 AI Import 或任何旗標。
 
@@ -77,3 +92,15 @@ node scripts/local/perf-layer.mjs --layer p teardown
 回退先關 AI writes 並備份 `ai_create`、`ai_connect` 和業務資料，以相同 migration owner 執行 `04_ai_create.rollback.sql`，再依需要回退 03→02→01。04 回退會刪除不相容的 Stage 1 grants/tokens/待確認提案並撤銷未來模式，保留已建立旅程、航班、住宿與票夾；收據須由回退前備份留存。可重複回退與重新安裝。
 
 本機 PGlite 的同時送出測試會經同一引擎序列化；它不能取代部署前 PostgreSQL 多 backend 鎖競爭、Google 登入返回頁及兩個真實 OAuth 平台的端到端驗收。未部署、未聲稱正式連通。
+
+## Stage 2：費用、Sites 合約與能力檢查
+
+01–04 完全不變；另套用 `supabase/production/ai/05_ai_expense.sql`。05 升級 `ai_create_proposal`（新增 App-only `p_expense_confirmation`），沿用 grant/client/proposal 鎖與 hash/version/idempotency，及原本 App `trip_expenses` 的 writable lifecycle + 自己的 created_by 規則。一次確認以同一交易建立一筆 expense 與 receipt；重送不再入帳。付款人與分帳對象只由本人在 App 選擇，初始皆空白；本人逐一填寫自訂分攤，必須精確合計總金額。沿用現有姓名欄位模型，所選姓名須唯一對應旅程參與者，重名須先在 App 處理。
+
+支出日期必須落在旅程起訖日內（含首尾），prepare 與 confirm 都檢查；旅程沒有完整起訖日會拒絕。既有支出只有建立時間，05 新增 nullable `trip_expenses.expense_date` 保存提案的日曆日期，`created_at` 仍保留實際寫入時間，舊資料不回填。沿用五個已支援幣別：KRW／JPY 不得有小數；TWD／USD／EUR 最多兩位，正數且 minor units 不超過 JS safe integer，不猜匯率、不自動換匯；其他三碼幣別仍因模型尚未支援而拒絕。
+
+Sites 和 MCP 的候選／草案輸入與附錄一致：`scope` 只有 tripId、requestId，server 讀取並綁定 snapshot；陣列上限 50，不接受外部 expectedVersion。重送先查原提案，保留原確認連結與 snapshot，已完成則回安全收據。原有確認、inactive draft、legacy refusals、receipt 與 undo 保護照舊。
+
+Discovery 與 MCP 從 `ai_connect_proposals_supported()` 讀目前可用能力。writes 關閉不宣告寫入；缺少 05／DB 設定則 fail closed。四項新提案不依賴 AI Import。原有 add_candidates／create_plan_draft 使用既有 import-backed RPC；只有其獨立開關本來已啟用時才加入 supported 陣列，屆時共六項。05、Stage 2 demo 與本次交付都不會啟用 AI Import；Import disabled 的環境只宣告前四項，候選／草案繼續拒絕。五個唯讀 scopes 保留，MCP 還會依本人已授權 scopes 過濾。
+
+回退先關 AI writes 並備份提案、收據與業務資料，再以相同 migration owner 執行 `05_ai_expense.rollback.sql`，需要時才接 04→03→02→01。05 回退撤銷含 expense 的 grant、移除其 pending／收據資料並還原 Stage 1 RPC；已入帳 expense 與 expense_date 保留，舊資料不受影響，可重複 rollback 與 reapply。新 public 欄位屬 05 的獨立 migration，不改舊 production baseline manifest。
