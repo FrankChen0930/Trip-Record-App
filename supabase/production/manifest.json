@@ -1,0 +1,202 @@
+{
+  "version": 1,
+  "baseline": "main c3c6686 (catalog must match; never apply inferred baseline to production)",
+  "steps": [
+    {
+      "id": "01_realtime_drop_trip_itinerary_only",
+      "path": "supabase/production/steps/01_realtime_drop_trip_itinerary_only.sql",
+      "source": "supabase/hotfix/realtime_drop_trip_itinerary_only.sql",
+      "sha256": "ef7ae7e4d585c6c18d52b658828e20b9283d557000af6dba5726f47ffccf03b1"
+    },
+    {
+      "id": "02_20261225000100_hotfix_rls",
+      "path": "supabase/production/steps/02_20261225000100_hotfix_rls.sql",
+      "source": "supabase/hotfix/20261225000100_hotfix_rls.sql",
+      "sha256": "6bf417c5a6209c0437a8aa454c307b3b7082b3fa6d4cd058607bdede35b9cc61"
+    },
+    {
+      "id": "03_20261225000500_legacy_anon_policy_cleanup",
+      "path": "supabase/production/steps/03_20261225000500_legacy_anon_policy_cleanup.sql",
+      "source": "supabase/hotfix/20261225000500_legacy_anon_policy_cleanup.sql",
+      "sha256": "375405d00227bd47632df49d8bdb579ff5cf2158d14442dc020932f7141ee7ee"
+    },
+    {
+      "id": "04_20261225000600_ticket_status_unique",
+      "path": "supabase/production/steps/04_20261225000600_ticket_status_unique.sql",
+      "source": "supabase/hotfix/20261225000600_ticket_status_unique.sql",
+      "sha256": "1e6ab88f25bbc4af91b029a0ce8229e47fe2d0a5b175befb56955f267c0abeae"
+    },
+    {
+      "id": "05_20261225000200_storage_media_policies",
+      "path": "supabase/production/steps/05_20261225000200_storage_media_policies.sql",
+      "source": "supabase/hotfix/20261225000200_storage_media_policies.sql",
+      "sha256": "32e46252df05577d7f3b41e0d57b554dc30b28bfb7fd33b08c7712c0713a0d4a"
+    },
+    {
+      "id": "06_20261226000100_phase1_membership",
+      "path": "supabase/production/steps/06_20261226000100_phase1_membership.sql",
+      "source": "supabase/phase1/20261226000100_phase1_membership.sql",
+      "sha256": "04653ccb2f197372c2a2b0e42519674fc3bc1013f5072a55bf81245b884b80d4"
+    },
+    {
+      "id": "07_20261226000500_add_existing_member",
+      "path": "supabase/production/steps/07_20261226000500_add_existing_member.sql",
+      "source": "supabase/phase1/20261226000500_add_existing_member.sql",
+      "sha256": "fec42d0b2e110cf8200fb8981463186c0c50e58560bd85f70c7a4aaa2de5c169"
+    },
+    {
+      "id": "08_20261226000600_legacy_triage",
+      "path": "supabase/production/steps/08_20261226000600_legacy_triage.sql",
+      "source": "supabase/phase1/20261226000600_legacy_triage.sql",
+      "sha256": "988e6d60e5c7dd4f626506a8709b70aad6de65da5f55e2b84fc79d0b6e66076d"
+    },
+    {
+      "id": "09_20261226000700_owner_maintenance",
+      "path": "supabase/production/steps/09_20261226000700_owner_maintenance.sql",
+      "source": "supabase/phase1/20261226000700_owner_maintenance.sql",
+      "sha256": "36bf709d6b7bd56348515d9669ed4b99f1b3955dfdd0e1840a765c71fe0e82b6"
+    },
+    {
+      "id": "10_20261226000800_storage_usage",
+      "path": "supabase/production/steps/10_20261226000800_storage_usage.sql",
+      "source": "supabase/phase1/20261226000800_storage_usage.sql",
+      "sha256": "9987dd6c2557d0ebd06c3ce3db5f88ed810dbcc731c4ad1b86d5aa76cc496a5f"
+    },
+    {
+      "id": "11_20261226000900_authorization_facts",
+      "path": "supabase/production/steps/11_20261226000900_authorization_facts.sql",
+      "source": "supabase/phase1/20261226000900_authorization_facts.sql",
+      "sha256": "423423e7062e08b1b81969c18e75a4b99953358a8d468a01ebb8169392eebcf0"
+    },
+    {
+      "id": "12_20261226001000_trip_lifecycle",
+      "path": "supabase/production/steps/12_20261226001000_trip_lifecycle.sql",
+      "source": "supabase/phase1/20261226001000_trip_lifecycle.sql",
+      "sha256": "9d7a15be0167f8363353b8920ded67ac25e055961309cdd41ed82196362089b9"
+    },
+    {
+      "id": "13_20261226000200_multi_currency",
+      "path": "supabase/production/steps/13_20261226000200_multi_currency.sql",
+      "source": "supabase/phase2/20261226000200_multi_currency.sql",
+      "sha256": "cd6d3b8cbfda49345836c210066fa25300578cc36e8583467b47620ba75c1d87"
+    },
+    {
+      "id": "14_20261226000300_travel_bookings",
+      "path": "supabase/production/steps/14_20261226000300_travel_bookings.sql",
+      "source": "supabase/phase2/20261226000300_travel_bookings.sql",
+      "sha256": "3d1b7171a0780c7bc6a2a2170f298728d193c2a96122360fc51c827579185697"
+    },
+    {
+      "id": "15_20261226000400_pretrip",
+      "path": "supabase/production/steps/15_20261226000400_pretrip.sql",
+      "source": "supabase/phase2/20261226000400_pretrip.sql",
+      "sha256": "4d6c9c01ae8ddd97931286bd1032eaa1b67b7233a0d9d5f0018f77a6a37fb9e1"
+    },
+    {
+      "id": "16_20261226000500_travel_money",
+      "path": "supabase/production/steps/16_20261226000500_travel_money.sql",
+      "source": "supabase/phase2/20261226000500_travel_money.sql",
+      "sha256": "99b890b3c6319e300a7a409252811a6be19d4dd3f4791e91f78439644b550a8d"
+    },
+    {
+      "id": "17_20261226000600_records_archive",
+      "path": "supabase/production/steps/17_20261226000600_records_archive.sql",
+      "source": "supabase/phase2/20261226000600_records_archive.sql",
+      "sha256": "467fc6d34ac712646d90476b4172327dc9d78f0f14f41bd6f5d1bd7b199614e5"
+    },
+    {
+      "id": "18_20261226000400_import_batches",
+      "path": "supabase/production/steps/18_20261226000400_import_batches.sql",
+      "source": "supabase/phase3/20261226000400_import_batches.sql",
+      "sha256": "c4fb0f00318cfc36e27e0051761026c4d7f3dbeafd7cc97c2a39d55a290bc9db"
+    },
+    {
+      "id": "19_20261226000500_import_adapter",
+      "path": "supabase/production/steps/19_20261226000500_import_adapter.sql",
+      "source": "supabase/phase3/20261226000500_import_adapter.sql",
+      "sha256": "5eaf58475500dbeb75254e15836eb7b193958401611b775e42edb5da2640c18c"
+    },
+    {
+      "id": "20_20261226000010_shared_memos",
+      "path": "supabase/production/steps/20_20261226000010_shared_memos.sql",
+      "source": "supabase/phase4/20261226000010_shared_memos.sql",
+      "sha256": "b2db77f04889aa6bd3c793debacb84b7f937bf019069096c23053b2b114da585"
+    },
+    {
+      "id": "21_20261226000100_recycle_bin",
+      "path": "supabase/production/steps/21_20261226000100_recycle_bin.sql",
+      "source": "supabase/phase4/20261226000100_recycle_bin.sql",
+      "sha256": "71a5165b6bfa6eb6783b64a879f1c9795e5e46b3a5ce20b12642cd890e7fda88"
+    },
+    {
+      "id": "22_20261226000200_destinations",
+      "path": "supabase/production/steps/22_20261226000200_destinations.sql",
+      "source": "supabase/phase4/20261226000200_destinations.sql",
+      "sha256": "397ca53c9a40a2904b4acef6818c2a9adec065d2c60328a743b55cc83b340429"
+    },
+    {
+      "id": "23_20261226000300_preferences",
+      "path": "supabase/production/steps/23_20261226000300_preferences.sql",
+      "source": "supabase/phase4/20261226000300_preferences.sql",
+      "sha256": "626bdea6a5a01f32a17aad7150e8e98412397779950b3c292a89a3c63d577d87"
+    },
+    {
+      "id": "24_20261226000400_detailed_transport",
+      "path": "supabase/production/steps/24_20261226000400_detailed_transport.sql",
+      "source": "supabase/phase4/20261226000400_detailed_transport.sql",
+      "sha256": "a63bac04460da50490c97fdadbc0635919bcd0e53dc039f1a16e94497dc82d56"
+    },
+    {
+      "id": "25_20261226000500_lodging_allocation",
+      "path": "supabase/production/steps/25_20261226000500_lodging_allocation.sql",
+      "source": "supabase/phase4/20261226000500_lodging_allocation.sql",
+      "sha256": "da7315e75c7357531c4c6844e688c78e1f0fe8cb638460390b5397ea11e9b174"
+    },
+    {
+      "id": "26_20261226000600_storage_sizes",
+      "path": "supabase/production/steps/26_20261226000600_storage_sizes.sql",
+      "source": "supabase/phase4/20261226000600_storage_sizes.sql",
+      "sha256": "fa90400956470ec81075a0e5af47d8e11d6f59cf7b371aefb9262bfc7fa1ed06"
+    },
+    {
+      "id": "27_20261226000700_import_source_claims",
+      "path": "supabase/production/steps/27_20261226000700_import_source_claims.sql",
+      "source": "supabase/phase4/20261226000700_import_source_claims.sql",
+      "sha256": "b3f2482d15ce6c082c8eba07afd9d94ed9e8ca82a3e99d930a2906ea412627df"
+    },
+    {
+      "id": "28_20261226000800_review_fixes",
+      "path": "supabase/production/steps/28_20261226000800_review_fixes.sql",
+      "source": "supabase/phase4/20261226000800_review_fixes.sql",
+      "sha256": "30295674dba99a9e2b976118dfba1bcee5fd572c09290de995bbed058dfb2cf0"
+    },
+    {
+      "id": "32_legacy_bridge",
+      "path": "supabase/production/legacy_bridge.sql",
+      "sha256": "0b12f1bbd7b2565c3f455eac929a9794fe5b865393b88ee8e7e6279e7fa6e678"
+    },
+    {
+      "id": "33_media_switch",
+      "path": "supabase/production/media_switch.sql",
+      "sha256": "055590ef0df8afdbc85a46a05ec12cd61d8f1d3c8531512bbdfa320fa03901b9"
+    },
+    {
+      "id": "01_ai_connect",
+      "path": "supabase/production/ai/01_ai_connect.sql",
+      "rollback": "supabase/production/ai/01_ai_connect.rollback.sql",
+      "dependsOn": "wt/launch-ai"
+    },
+    {
+      "id": "02_ai_confirmations",
+      "path": "supabase/production/ai/02_ai_confirmations.sql",
+      "rollback": "supabase/production/ai/02_ai_confirmations.rollback.sql",
+      "dependsOn": "wt/launch-ai"
+    },
+    {
+      "id": "03_ai_drafts",
+      "path": "supabase/production/ai/03_ai_drafts.sql",
+      "rollback": "supabase/production/ai/03_ai_drafts.rollback.sql",
+      "dependsOn": "wt/launch-ai"
+    }
+  ]
+}

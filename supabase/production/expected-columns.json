@@ -1,0 +1,716 @@
+[
+  {
+    "table_name": "group_members",
+    "column_name": "group_id",
+    "data_type": "uuid",
+    "is_nullable": "YES"
+  },
+  {
+    "table_name": "group_members",
+    "column_name": "id",
+    "data_type": "uuid",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "group_members",
+    "column_name": "member_id",
+    "data_type": "uuid",
+    "is_nullable": "YES"
+  },
+  {
+    "table_name": "groups",
+    "column_name": "color",
+    "data_type": "text",
+    "is_nullable": "YES"
+  },
+  {
+    "table_name": "groups",
+    "column_name": "created_at",
+    "data_type": "timestamp with time zone",
+    "is_nullable": "YES"
+  },
+  {
+    "table_name": "groups",
+    "column_name": "icon",
+    "data_type": "text",
+    "is_nullable": "YES"
+  },
+  {
+    "table_name": "groups",
+    "column_name": "id",
+    "data_type": "uuid",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "groups",
+    "column_name": "name",
+    "data_type": "text",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "trip_accommodations",
+    "column_name": "booking_url",
+    "data_type": "text",
+    "is_nullable": "YES"
+  },
+  {
+    "table_name": "trip_accommodations",
+    "column_name": "check_in",
+    "data_type": "time without time zone",
+    "is_nullable": "YES"
+  },
+  {
+    "table_name": "trip_accommodations",
+    "column_name": "check_out",
+    "data_type": "time without time zone",
+    "is_nullable": "YES"
+  },
+  {
+    "table_name": "trip_accommodations",
+    "column_name": "created_at",
+    "data_type": "timestamp with time zone",
+    "is_nullable": "YES"
+  },
+  {
+    "table_name": "trip_accommodations",
+    "column_name": "day",
+    "data_type": "integer",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "trip_accommodations",
+    "column_name": "id",
+    "data_type": "uuid",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "trip_accommodations",
+    "column_name": "map_url",
+    "data_type": "text",
+    "is_nullable": "YES"
+  },
+  {
+    "table_name": "trip_accommodations",
+    "column_name": "name",
+    "data_type": "text",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "trip_accommodations",
+    "column_name": "note",
+    "data_type": "text",
+    "is_nullable": "YES"
+  },
+  {
+    "table_name": "trip_accommodations",
+    "column_name": "trip_id",
+    "data_type": "uuid",
+    "is_nullable": "YES"
+  },
+  {
+    "table_name": "trip_bucket_list",
+    "column_name": "address",
+    "data_type": "text",
+    "is_nullable": "YES"
+  },
+  {
+    "table_name": "trip_bucket_list",
+    "column_name": "category",
+    "data_type": "text",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "trip_bucket_list",
+    "column_name": "created_at",
+    "data_type": "timestamp with time zone",
+    "is_nullable": "YES"
+  },
+  {
+    "table_name": "trip_bucket_list",
+    "column_name": "id",
+    "data_type": "uuid",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "trip_bucket_list",
+    "column_name": "lat",
+    "data_type": "double precision",
+    "is_nullable": "YES"
+  },
+  {
+    "table_name": "trip_bucket_list",
+    "column_name": "link",
+    "data_type": "text",
+    "is_nullable": "YES"
+  },
+  {
+    "table_name": "trip_bucket_list",
+    "column_name": "lng",
+    "data_type": "double precision",
+    "is_nullable": "YES"
+  },
+  {
+    "table_name": "trip_bucket_list",
+    "column_name": "note",
+    "data_type": "text",
+    "is_nullable": "YES"
+  },
+  {
+    "table_name": "trip_bucket_list",
+    "column_name": "place_id",
+    "data_type": "text",
+    "is_nullable": "YES"
+  },
+  {
+    "table_name": "trip_bucket_list",
+    "column_name": "price",
+    "data_type": "numeric",
+    "is_nullable": "YES"
+  },
+  {
+    "table_name": "trip_bucket_list",
+    "column_name": "rating",
+    "data_type": "numeric",
+    "is_nullable": "YES"
+  },
+  {
+    "table_name": "trip_bucket_list",
+    "column_name": "title",
+    "data_type": "text",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "trip_bucket_list",
+    "column_name": "trip_id",
+    "data_type": "uuid",
+    "is_nullable": "YES"
+  },
+  {
+    "table_name": "trip_expenses",
+    "column_name": "amount",
+    "data_type": "numeric",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "trip_expenses",
+    "column_name": "created_at",
+    "data_type": "timestamp with time zone",
+    "is_nullable": "YES"
+  },
+  {
+    "table_name": "trip_expenses",
+    "column_name": "id",
+    "data_type": "uuid",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "trip_expenses",
+    "column_name": "is_transfer",
+    "data_type": "boolean",
+    "is_nullable": "YES"
+  },
+  {
+    "table_name": "trip_expenses",
+    "column_name": "item_name",
+    "data_type": "text",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "trip_expenses",
+    "column_name": "participants",
+    "data_type": "ARRAY",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "trip_expenses",
+    "column_name": "payer",
+    "data_type": "text",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "trip_expenses",
+    "column_name": "split_details",
+    "data_type": "jsonb",
+    "is_nullable": "YES"
+  },
+  {
+    "table_name": "trip_expenses",
+    "column_name": "split_type",
+    "data_type": "text",
+    "is_nullable": "YES"
+  },
+  {
+    "table_name": "trip_expenses",
+    "column_name": "trip_id",
+    "data_type": "uuid",
+    "is_nullable": "YES"
+  },
+  {
+    "table_name": "trip_itinerary",
+    "column_name": "created_at",
+    "data_type": "timestamp with time zone",
+    "is_nullable": "YES"
+  },
+  {
+    "table_name": "trip_itinerary",
+    "column_name": "day",
+    "data_type": "integer",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "trip_itinerary",
+    "column_name": "end_time",
+    "data_type": "time without time zone",
+    "is_nullable": "YES"
+  },
+  {
+    "table_name": "trip_itinerary",
+    "column_name": "id",
+    "data_type": "uuid",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "trip_itinerary",
+    "column_name": "item_type",
+    "data_type": "text",
+    "is_nullable": "YES"
+  },
+  {
+    "table_name": "trip_itinerary",
+    "column_name": "lat",
+    "data_type": "double precision",
+    "is_nullable": "YES"
+  },
+  {
+    "table_name": "trip_itinerary",
+    "column_name": "link",
+    "data_type": "text",
+    "is_nullable": "YES"
+  },
+  {
+    "table_name": "trip_itinerary",
+    "column_name": "lng",
+    "data_type": "double precision",
+    "is_nullable": "YES"
+  },
+  {
+    "table_name": "trip_itinerary",
+    "column_name": "location",
+    "data_type": "text",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "trip_itinerary",
+    "column_name": "map_url",
+    "data_type": "text",
+    "is_nullable": "YES"
+  },
+  {
+    "table_name": "trip_itinerary",
+    "column_name": "note",
+    "data_type": "text",
+    "is_nullable": "YES"
+  },
+  {
+    "table_name": "trip_itinerary",
+    "column_name": "opening_hours",
+    "data_type": "jsonb",
+    "is_nullable": "YES"
+  },
+  {
+    "table_name": "trip_itinerary",
+    "column_name": "phone_number",
+    "data_type": "text",
+    "is_nullable": "YES"
+  },
+  {
+    "table_name": "trip_itinerary",
+    "column_name": "place_id",
+    "data_type": "text",
+    "is_nullable": "YES"
+  },
+  {
+    "table_name": "trip_itinerary",
+    "column_name": "start_time",
+    "data_type": "time without time zone",
+    "is_nullable": "YES"
+  },
+  {
+    "table_name": "trip_itinerary",
+    "column_name": "transport_type",
+    "data_type": "text",
+    "is_nullable": "YES"
+  },
+  {
+    "table_name": "trip_itinerary",
+    "column_name": "trip_id",
+    "data_type": "uuid",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "trip_journals",
+    "column_name": "content",
+    "data_type": "text",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "trip_journals",
+    "column_name": "created_at",
+    "data_type": "timestamp with time zone",
+    "is_nullable": "YES"
+  },
+  {
+    "table_name": "trip_journals",
+    "column_name": "day",
+    "data_type": "integer",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "trip_journals",
+    "column_name": "id",
+    "data_type": "uuid",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "trip_journals",
+    "column_name": "trip_id",
+    "data_type": "uuid",
+    "is_nullable": "YES"
+  },
+  {
+    "table_name": "trip_journals",
+    "column_name": "updated_at",
+    "data_type": "timestamp with time zone",
+    "is_nullable": "YES"
+  },
+  {
+    "table_name": "trip_member_ticket_status",
+    "column_name": "id",
+    "data_type": "uuid",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "trip_member_ticket_status",
+    "column_name": "is_ready",
+    "data_type": "boolean",
+    "is_nullable": "YES"
+  },
+  {
+    "table_name": "trip_member_ticket_status",
+    "column_name": "itinerary_id",
+    "data_type": "uuid",
+    "is_nullable": "YES"
+  },
+  {
+    "table_name": "trip_member_ticket_status",
+    "column_name": "member_name",
+    "data_type": "text",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "trip_member_ticket_status",
+    "column_name": "ticket_link",
+    "data_type": "text",
+    "is_nullable": "YES"
+  },
+  {
+    "table_name": "trip_member_ticket_status",
+    "column_name": "updated_at",
+    "data_type": "timestamp with time zone",
+    "is_nullable": "YES"
+  },
+  {
+    "table_name": "trip_members",
+    "column_name": "created_at",
+    "data_type": "timestamp with time zone",
+    "is_nullable": "YES"
+  },
+  {
+    "table_name": "trip_members",
+    "column_name": "email",
+    "data_type": "text",
+    "is_nullable": "YES"
+  },
+  {
+    "table_name": "trip_members",
+    "column_name": "id",
+    "data_type": "uuid",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "trip_members",
+    "column_name": "nickname",
+    "data_type": "text",
+    "is_nullable": "YES"
+  },
+  {
+    "table_name": "trip_members",
+    "column_name": "pin",
+    "data_type": "text",
+    "is_nullable": "YES"
+  },
+  {
+    "table_name": "trip_members",
+    "column_name": "real_name",
+    "data_type": "text",
+    "is_nullable": "YES"
+  },
+  {
+    "table_name": "trip_members",
+    "column_name": "role",
+    "data_type": "text",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "trip_members",
+    "column_name": "user_id",
+    "data_type": "uuid",
+    "is_nullable": "YES"
+  },
+  {
+    "table_name": "trip_memos",
+    "column_name": "content",
+    "data_type": "text",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "trip_memos",
+    "column_name": "created_at",
+    "data_type": "timestamp with time zone",
+    "is_nullable": "YES"
+  },
+  {
+    "table_name": "trip_memos",
+    "column_name": "id",
+    "data_type": "uuid",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "trip_memos",
+    "column_name": "is_checked",
+    "data_type": "boolean",
+    "is_nullable": "YES"
+  },
+  {
+    "table_name": "trip_memos",
+    "column_name": "member_id",
+    "data_type": "uuid",
+    "is_nullable": "YES"
+  },
+  {
+    "table_name": "trip_memos",
+    "column_name": "sort_order",
+    "data_type": "integer",
+    "is_nullable": "YES"
+  },
+  {
+    "table_name": "trip_memos",
+    "column_name": "title",
+    "data_type": "text",
+    "is_nullable": "YES"
+  },
+  {
+    "table_name": "trip_memos",
+    "column_name": "trip_id",
+    "data_type": "uuid",
+    "is_nullable": "YES"
+  },
+  {
+    "table_name": "trip_memos",
+    "column_name": "type",
+    "data_type": "character varying",
+    "is_nullable": "YES"
+  },
+  {
+    "table_name": "trip_photos",
+    "column_name": "caption",
+    "data_type": "text",
+    "is_nullable": "YES"
+  },
+  {
+    "table_name": "trip_photos",
+    "column_name": "created_at",
+    "data_type": "timestamp with time zone",
+    "is_nullable": "YES"
+  },
+  {
+    "table_name": "trip_photos",
+    "column_name": "day",
+    "data_type": "integer",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "trip_photos",
+    "column_name": "id",
+    "data_type": "uuid",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "trip_photos",
+    "column_name": "is_storage",
+    "data_type": "boolean",
+    "is_nullable": "YES"
+  },
+  {
+    "table_name": "trip_photos",
+    "column_name": "storage_path",
+    "data_type": "text",
+    "is_nullable": "YES"
+  },
+  {
+    "table_name": "trip_photos",
+    "column_name": "trip_id",
+    "data_type": "uuid",
+    "is_nullable": "YES"
+  },
+  {
+    "table_name": "trip_photos",
+    "column_name": "url",
+    "data_type": "text",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "trips",
+    "column_name": "cover_url",
+    "data_type": "text",
+    "is_nullable": "YES"
+  },
+  {
+    "table_name": "trips",
+    "column_name": "created_at",
+    "data_type": "timestamp with time zone",
+    "is_nullable": "YES"
+  },
+  {
+    "table_name": "trips",
+    "column_name": "default_transport",
+    "data_type": "text",
+    "is_nullable": "YES"
+  },
+  {
+    "table_name": "trips",
+    "column_name": "end_date",
+    "data_type": "date",
+    "is_nullable": "YES"
+  },
+  {
+    "table_name": "trips",
+    "column_name": "group_id",
+    "data_type": "uuid",
+    "is_nullable": "YES"
+  },
+  {
+    "table_name": "trips",
+    "column_name": "id",
+    "data_type": "uuid",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "trips",
+    "column_name": "is_multi_day",
+    "data_type": "boolean",
+    "is_nullable": "YES"
+  },
+  {
+    "table_name": "trips",
+    "column_name": "name",
+    "data_type": "text",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "trips",
+    "column_name": "start_date",
+    "data_type": "date",
+    "is_nullable": "YES"
+  },
+  {
+    "table_name": "wish_places",
+    "column_name": "address",
+    "data_type": "text",
+    "is_nullable": "YES"
+  },
+  {
+    "table_name": "wish_places",
+    "column_name": "business_status",
+    "data_type": "text",
+    "is_nullable": "YES"
+  },
+  {
+    "table_name": "wish_places",
+    "column_name": "created_at",
+    "data_type": "timestamp with time zone",
+    "is_nullable": "YES"
+  },
+  {
+    "table_name": "wish_places",
+    "column_name": "expires_at",
+    "data_type": "date",
+    "is_nullable": "YES"
+  },
+  {
+    "table_name": "wish_places",
+    "column_name": "found_by",
+    "data_type": "uuid",
+    "is_nullable": "YES"
+  },
+  {
+    "table_name": "wish_places",
+    "column_name": "id",
+    "data_type": "uuid",
+    "is_nullable": "NO"
+  },
+  {
+    "table_name": "wish_places",
+    "column_name": "lat",
+    "data_type": "double precision",
+    "is_nullable": "YES"
+  },
+  {
+    "table_name": "wish_places",
+    "column_name": "lng",
+    "data_type": "double precision",
+    "is_nullable": "YES"
+  },
+  {
+    "table_name": "wish_places",
+    "column_name": "note",
+    "data_type": "text",
+    "is_nullable": "YES"
+  },
+  {
+    "table_name": "wish_places",
+    "column_name": "place_id",
+    "data_type": "text",
+    "is_nullable": "YES"
+  },
+  {
+    "table_name": "wish_places",
+    "column_name": "rating",
+    "data_type": "numeric",
+    "is_nullable": "YES"
+  },
+  {
+    "table_name": "wish_places",
+    "column_name": "source_type",
+    "data_type": "text",
+    "is_nullable": "YES"
+  },
+  {
+    "table_name": "wish_places",
+    "column_name": "source_url",
+    "data_type": "text",
+    "is_nullable": "YES"
+  },
+  {
+    "table_name": "wish_places",
+    "column_name": "status_checked_at",
+    "data_type": "timestamp with time zone",
+    "is_nullable": "YES"
+  },
+  {
+    "table_name": "wish_places",
+    "column_name": "title",
+    "data_type": "text",
+    "is_nullable": "NO"
+  }
+]

@@ -43,7 +43,7 @@ export async function main(only = process.argv.slice(2)) {
     }
     for (let file; (file = queue.shift());) {
       const result = await new Promise(resolve => {
-        const child = spawn(process.execPath, ['--experimental-strip-types', '--test', '--test-isolation=none', '--test-reporter=tap', join('tests/db', file)], { cwd: root, env: { ...process.env, DB_TEST_URL: url, DB_TEST_DISPOSABLE: '1', DB_TEST_REVIEWED_SQL: reviewed ? '1' : '' } });
+        const child = spawn(process.execPath, ['--experimental-strip-types', '--test', '--test-isolation=none', '--test-reporter=tap', join('tests/db', file)], { cwd: root, env: { ...process.env, DB_TEST_URL: url, DB_TEST_CONTAINER: name, DB_TEST_DISPOSABLE: '1', DB_TEST_REVIEWED_SQL: reviewed ? '1' : '' } });
         let text = '', overflow = false;
         const collect = d => { if (text.length + d.length > 1024 * 1024) { overflow = true; child.kill(); } else text += d; };
         child.stdout.on('data', collect); child.stderr.on('data', collect);

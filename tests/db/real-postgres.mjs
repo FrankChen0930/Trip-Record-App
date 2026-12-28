@@ -32,6 +32,7 @@ export async function realDatabase() {
   const peers = new Set();
   let closed = false;
   return {
+    databaseName: name,
     openPeer: async () => {
       const peer = await connect(name); peers.add(peer);
       return {
