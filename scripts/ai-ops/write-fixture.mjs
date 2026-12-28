@@ -20,7 +20,7 @@ export async function installWriteFixture(db) {
 }
 export function importTestClient(db,base,actor) {
  return {...base,rpc(name,args={}) {
-  if(!/^app_import_(access|read|prepare|preview|history|apply|undo)$|^ai_ops_p4b2_(confirmation|execute|undo_preview)$/.test(name)) return base.rpc(name,args);
+  if(!/^app_import_(access|read|prepare|preview|history|apply|undo)$|^ai_ops_p4b2_(confirmation|execute|undo_preview)$|^ai_ops_p4b3_draft$/.test(name)) return base.rpc(name,args);
   return (async()=>{
    try {
     await db.query("select set_config('request.jwt.claims',$1,false)",[JSON.stringify({sub:actor.user,role:'authenticated'})]);
@@ -34,8 +34,8 @@ export function importTestClient(db,base,actor) {
   })();
  }};
 }
-export async function writeFixture() {
- const f=await pgliteFixture();
+export async function writeFixture(options) {
+ const f=await pgliteFixture(options);
  try {
   await installWriteFixture(f.db);
   const roleNames=['organizer','member','summary','uninvited','revoked'];

@@ -14,6 +14,7 @@ export interface InternalScope { tripId: string; requestId: string; expectedVers
 export interface SelectedCandidate { clientRef: string; name: string; category: string; mapIds?: Record<string, string> }
 export type Preparation =
  | { operation: 'add_candidates'; scope: InternalScope; candidates: SelectedCandidate[]; selectedRefs: string[] }
+ | { operation: 'create_plan_draft'; scope: InternalScope; name: string; active: false; placements: { candidateId: string; day: number; start: string; end: string }[] }
  | { operation: 'undo_action'; scope: InternalScope; batchId: string; receiptId: string };
 export type Execution = Preparation & { authorizationId: string };
 export interface Confirmation {
@@ -21,11 +22,11 @@ export interface Confirmation {
  body: { operation: Preparation['operation']; requestId: string; version: string; content: Preparation; identity?: unknown; preview?: Preview; selection?: string[]; undo?: UndoPlan; receipt?: Receipt; batchId?: string; receiptId?: string };
  expires_at: string; confirmed: boolean; result: Receipt | UndoPlan | null;
 }
-export interface SafeReceipt { batchId: string; receiptId: string; requestId: string; createdIds: string[]; updatedIds: string[] }
+export interface SafeReceipt { batchId: string; receiptId: string; requestId: string; createdIds: string[]; updatedIds: string[]; draftId?: string }
 export interface OperationResult { replayed: boolean; receipt?: SafeReceipt; undo?: SafeUndo }
 export interface SafeUndo { undoableIds: string[]; protectedRows: { id: string; reasons: string[] }[]; noopIds: string[] }
 export function receiptSummary(r: Receipt): SafeReceipt {
- return { batchId: r.batchId, receiptId: r.batchId, requestId: r.requestId, createdIds: [...r.createdIds], updatedIds: [...r.updatedIds] };
+ return { batchId: r.batchId, receiptId: r.batchId, requestId: r.requestId, createdIds: [...r.createdIds], updatedIds: [...r.updatedIds], ...('draftId' in r ? {draftId:String(r.draftId)} : {}) };
 }
 const reasons = new Set(['voted','listed','private_notes_by_others','own_private_note','referenced_note','placed','referenced_plan','referenced_ticket_status','referenced_itinerary','active_plan','edited_later','referenced']);
 export function undoSummary(u: UndoPlan): SafeUndo {
@@ -46,7 +47,23 @@ function text(v: unknown, max: number): string {
 /** Both preview and execute reject input identity, channel, grant and confirmation flags. */
 export function parsePreparation(value: unknown, execution = false): Preparation {
  const v = object(value);
- if (v.operation === 'create_plan_draft') fail('DRAFT_IMPORT_UNSUPPORTED');
+ if (v.operation === 'create_plan_draft') {
+  // Legacy implicit plan/candidate refs remain refused; this path requires authorized IDs.
+  if (!Array.isArray(v.placements) || !v.placements.length || !v.placements.every(p=>p && typeof p==='object' && 'candidateId' in p)) fail('DRAFT_IMPORT_UNSUPPORTED');
+  only(v,['operation','scope','name','active','placements',...(execution ? ['authorizationId'] : [])]);
+  const s=object(v.scope);only(s,['tripId','requestId','expectedVersion']);
+  const scope={tripId:uuid(s.tripId),requestId:text(s.requestId,128),expectedVersion:text(s.expectedVersion,256)};
+  if(execution) uuid(v.authorizationId);
+  if(v.active!==false || v.placements.length>100) fail('INVALID_INPUT');
+  const placements=v.placements.map(entry=>{
+   const p=object(entry);only(p,['candidateId','day','start','end']);
+   if(!Number.isInteger(p.day) || Number(p.day)<0 || Number(p.day)>9999) fail('INVALID_INPUT');
+   const start=text(p.start,5),end=text(p.end,5),time=/^([01][0-9]|2[0-3]):[0-5][0-9]$/;
+   if(!time.test(start) || !time.test(end) || start>=end) fail('INVALID_INPUT');
+   return {candidateId:uuid(p.candidateId),day:Number(p.day),start,end};
+  });
+  return {operation:'create_plan_draft',scope,name:text(v.name,80),active:false,placements};
+ }
  if (!['add_candidates','undo_action'].includes(String(v.operation))) fail('INVALID_INPUT');
  only(v, ['operation','scope',...(v.operation === 'add_candidates' ? ['candidates','selectedRefs'] : ['batchId','receiptId']),...(execution ? ['authorizationId'] : [])]);
  const s = object(v.scope); only(s, ['tripId','requestId','expectedVersion']);
@@ -94,6 +111,11 @@ export class InternalOperations {
  async prepare(value: unknown) {
   if(this.ctx.channel==='mcp') fail('MCP_GRANT_REQUIRED');
   const i=parsePreparation(value),tripId=i.scope.tripId;await this.auth(tripId);
+  if(i.operation==='create_plan_draft') {
+   const c=await importRpc<{id:string;expires_at:string;preview:unknown}>(this.client,'ai_ops_p4b3_draft',{p_trip:tripId,p_action:'prepare',p_body:i});
+   await this.auth(tripId);
+   return {authorizationId:c.id,tripId,operation:i.operation,expiresAt:c.expires_at,selectedRefs:[],draftPreview:c.preview};
+  }
   const {service,repository}=this.service(tripId),actor={id:this.ctx.memberId};
   const version=await this.version(tripId);
   if(version!==i.scope.expectedVersion) fail('RECONFIRM_REQUIRED');
@@ -120,7 +142,16 @@ export class InternalOperations {
  /** Only a trusted App user event or explicit synthetic driver calls confirm. No tool-input boolean. */
  async confirm(tripId: string, authorizationId: string) {
   await this.auth(uuid(tripId));uuid(authorizationId);
-  await importRpc(this.client,'ai_ops_p4b2_confirmation',{p_trip:tripId,p_action:'confirm',p_id:authorizationId});
+  try { await importRpc(this.client,'ai_ops_p4b2_confirmation',{p_trip:tripId,p_action:'confirm',p_id:authorizationId}); }
+  catch(e) {
+   if(!(e instanceof Error) || e.message!=='CONFIRMATION_REQUIRED') throw e;
+   try { await importRpc(this.client,'ai_ops_p4b3_draft',{p_trip:tripId,p_action:'confirm',p_id:authorizationId}); }
+   catch(draftError) {
+    // The old installation must retain its missing-confirmation refusal without the experiment.
+    if(draftError instanceof Error && /function public\.ai_ops_p4b3_draft.*does not exist|Could not find the function public\.ai_ops_p4b3_draft/.test(draftError.message)) throw e;
+    throw draftError;
+   }
+  }
   await this.auth(tripId);return {authorizationId};
  }
  /** Full receipt stays internal for exact replay comparison; App adapter returns only .data. */
@@ -128,6 +159,11 @@ export class InternalOperations {
   if(this.ctx.channel==='mcp') fail('MCP_GRANT_REQUIRED');
   const i=parsePreparation(value,true),tripId=i.scope.tripId,authorizationId=uuid(object(value).authorizationId);
   await this.auth(tripId);
+  if(i.operation==='create_plan_draft') {
+   const r=await importRpc<{result:Receipt;replayed:boolean}>(this.client,'ai_ops_p4b3_draft',{p_trip:tripId,p_action:'execute',p_id:authorizationId,p_body:i});
+   await this.auth(tripId);
+   return {data:{replayed:r.replayed,receipt:receiptSummary(r.result)},fullReceipt:r.result};
+  }
   const c=await importRpc<Confirmation>(this.client,'ai_ops_p4b2_confirmation',{p_trip:tripId,p_action:'read',p_id:authorizationId});
   if((c.result ? canonical(identity(i))!==canonical(c.content) : canonical(i)!==canonical(c.body.content)) || c.trip!==tripId || c.operation!==i.operation || c.request_id!==i.scope.requestId) fail('CONFIRMATION_SCOPE_CHANGED');
   if(!c.confirmed) fail('CONFIRMATION_REQUIRED');
