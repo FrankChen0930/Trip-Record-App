@@ -1,12 +1,12 @@
 import { createRequire } from 'node:module';
+import { brokerPoolConfig } from './broker-pool.ts';
 import type { OAuthDatabase, Sql } from './oauth.ts';
 interface Client extends Sql { release(): void }
 interface Pool { connect(): Promise<Client>; end(): Promise<void> }
 export function oauthDatabase(url: string): OAuthDatabase & {close(): Promise<void>} {
- const target = new URL(url);
- if (!['postgres:','postgresql:'].includes(target.protocol) || (!['127.0.0.1','localhost'].includes(target.hostname) && target.searchParams.get('sslmode') !== 'verify-full')) throw new Error('BROKER_TLS_REQUIRED');
+ const config = brokerPoolConfig(url);
  const {Pool: PgPool} = createRequire(import.meta.url)('pg') as {Pool: new (config: object) => Pool};
- const pool = new PgPool({connectionString:url,max:2,connectionTimeoutMillis:3000,statement_timeout:8000});
+ const pool = new PgPool(config);
  return {close:()=>pool.end(),async transaction(run) {
   const sql = await pool.connect();
   try {

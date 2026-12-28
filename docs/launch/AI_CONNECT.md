@@ -12,6 +12,7 @@ Vercel 僅在本人核准部署後設定；下表都不加 `NEXT_PUBLIC_`（最�
 | `AI_CONNECT_ORIGIN` | 原 App 的單一 HTTPS origin；不要路徑 |
 | `AI_CONNECT_ALLOWED_REDIRECT_URIS` | 經本人核對的平台 callback 完整 URL，以逗號分隔；逐字比對，不接受萬用字元 |
 | `AI_CONNECT_BROKER_DATABASE_URL` | 專用 LOGIN，只繼承 `ai_connect_broker`；遠端 URL 必須 `sslmode=verify-full`。用可驗證憑證的直連或 session pooler，不用 postgres／service_role |
+| `AI_CONNECT_BROKER_DATABASE_CA` | 遠端 broker DB 必填的簽發 CA PEM 文字，支援字面 `\n` 換行；僅限 server，保留憑證鏈與主機名稱驗證 |
 | `AI_CONNECT_SUPABASE_URL` | 原 Supabase HTTPS origin |
 | `AI_CONNECT_SUPABASE_ANON_KEY` | 原專案 anon JWT 或 publishable key；不是 service_role／secret key |
 | `AI_CONNECT_SUPABASE_JWT_SECRET` | 專案仍接受的 legacy HS256 JWT signing secret；不是 anon key，也不是 service_role key |

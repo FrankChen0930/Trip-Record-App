@@ -5,6 +5,7 @@ import { SupabaseReadPort, type SummaryRow } from '../ai-ops/port.ts';
 import { SupabaseRepository } from '../server/repository.ts';
 import { authorizeTripAction } from '../server/authorization.ts';
 import type { ConnectionGrant, ConnectionResolver } from './handler.ts';
+import { brokerPoolConfig } from './broker-pool.ts';
 export interface GrantLookup { lookup(hash: string): Promise<ConnectionGrant | null> }
 export interface UserTokenIssuer { issue(userId: string): Promise<string> }
 /** Established Supabase legacy HS256 signing. No foreign provider token is forwarded.
@@ -62,12 +63,10 @@ interface QueryResult { rows: Record<string, unknown>[] }
 interface SqlPool { query(sql: string, values?: unknown[]): Promise<QueryResult>; end(): Promise<void> }
 /** Dedicated DB login must have ONLY ai_connect_broker membership. No App data ACLs.
  * Runtime rejects superuser/BYPASSRLS/owner connections. */
-export function brokerLookup(databaseUrl: string, oauth = false, resource?: string): GrantLookup & { close(): Promise<void> } {
- const target = new URL(databaseUrl);
- if (!['postgres:', 'postgresql:'].includes(target.protocol) ||
-  (!['127.0.0.1', 'localhost'].includes(target.hostname) && target.searchParams.get('sslmode') !== 'verify-full')) throw new Error('BROKER_TLS_REQUIRED');
+export function brokerLookup(databaseUrl: string, oauth = false, resource?: string, env: NodeJS.ProcessEnv = process.env): GrantLookup & { close(): Promise<void> } {
+ const config = brokerPoolConfig(databaseUrl, env);
  const { Pool } = createRequire(import.meta.url)('pg') as { Pool: new (config: object) => SqlPool };
- const pool = new Pool({ connectionString: databaseUrl, max: 2, connectionTimeoutMillis: 3000, statement_timeout: 8000 });
+ const pool = new Pool(config);
  return { close: () => pool.end(), async lookup(hash) {
   const check = await pool.query(`select current_user as name, r.rolsuper, r.rolbypassrls, r.rolcreaterole, r.rolcreatedb,
    pg_has_role(current_user,'ai_connect_broker','member') as broker,
@@ -101,7 +100,7 @@ export function configuredResolver(env: NodeJS.ProcessEnv = process.env): Connec
   if (role !== 'anon') throw new Error('PUBLIC_API_KEY_REQUIRED');
  }
  const issuer = supabaseUserIssuer(env.AI_CONNECT_SUPABASE_JWT_SECRET!);
- const lookup = brokerLookup(env.AI_CONNECT_BROKER_DATABASE_URL!, env.AI_CONNECT_ENABLED === 'true', env.AI_CONNECT_ENABLED === 'true' ? `${new URL(env.AI_CONNECT_ORIGIN!).origin}/api/mcp` : undefined);
+ const lookup = brokerLookup(env.AI_CONNECT_BROKER_DATABASE_URL!, env.AI_CONNECT_ENABLED === 'true', env.AI_CONNECT_ENABLED === 'true' ? `${new URL(env.AI_CONNECT_ORIGIN!).origin}/api/mcp` : undefined, env);
  const resolver = connectionResolver(lookup, issuer, jwt =>
   createClient(url.origin, env.AI_CONNECT_SUPABASE_ANON_KEY!, {
    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
