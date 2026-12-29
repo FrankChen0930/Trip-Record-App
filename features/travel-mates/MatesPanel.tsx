@@ -40,6 +40,7 @@ function Panel({tripId,account,date}:{tripId:string;account:string;date?:string}
   finally {if(!action.operation.signal.aborted)setBusy(false);}
  }
  if(query.isPending)return <section className="mates" aria-label="共同行程"><p role="status">載入共同行程…</p></section>;
+ if(query.isError && 'code' in query.error && query.error.code==='MATES_FORBIDDEN')return date?null:<section className="mates" aria-label="共同行程"><p className="mates-muted">這趟旅程沒有你的參加者資料，旅伴分工不會顯示。</p></section>;
  if(query.isError)return <section className="mates" aria-label="共同行程"><Card><p role="alert">{query.error.message}</p><Button onClick={()=>void query.refetch()}>重新確認旅程資格</Button></Card></section>;
  const data=query.data,person=(id:string|null)=>data.participants.find(p=>p.id===id)?.nickname??'待指派';
  const visibleItems=date?data.items.filter(i=>itemOnDate(i,date)):data.items;

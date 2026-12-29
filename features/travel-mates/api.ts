@@ -11,7 +11,7 @@ const messages:Record<string,string> = {
 export function createMatesApi(client:MembershipRpcClient) {
  async function rpc<T>(name:string,args:Record<string,unknown>,op=captureSessionOperation()):Promise<T> {
   const {data,error}=await op.run(()=>client.rpc(name,args));
-  if(error) throw new Error(messages[error.message??'']??'無法完成操作，請確認權限與連線後重試。');
+  if(error) throw Object.assign(new Error(messages[error.message??'']??'無法完成操作，請確認權限與連線後重試。'),{code:error.message});
   return data as T;
  }
  return {

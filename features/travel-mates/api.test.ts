@@ -27,3 +27,13 @@ test('DB error details are never reflected; symbolic conflicts give actionable t
  const conflict=createMatesApi({rpc:async()=>({data:null,error:{message:'MATES_CONFLICT'}})});
  await assert.rejects(conflict.read('trip'),/重新整理/);
 });
+test('forbidden reads preserve the symbolic server code and Chinese message',async()=>{
+ const api=createMatesApi({rpc:async()=>({data:null,error:{code:'P0001',message:'MATES_FORBIDDEN'}})});
+ await assert.rejects(api.read('trip'),error=>{
+  assert.ok(error instanceof Error);
+  assert.equal(error.message,'你已無此旅程的參與資格，請返回旅程列表。');
+  assert.ok('code' in error);
+  assert.equal(error.code,'MATES_FORBIDDEN');
+  return true;
+ });
+});
