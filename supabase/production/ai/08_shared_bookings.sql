@@ -295,6 +295,35 @@ declare h app_mates.history; prior app_mates.history; current_value jsonb; next_
  values(p_trip,h.entity_id,h.entity_kind,v_actor,p_request,'undo',jsonb_build_object('undo',p_history),current_value,next_value) returning id into hid;
  return jsonb_build_object('history_id',hid);
 end $$;
+create or replace function public.app_mates_propose(p_trip uuid,p_id uuid,p_version integer,p_request uuid,p_patch jsonb,p_grant uuid default null) returns jsonb
+language plpgsql security definer set search_path='' as $$
+declare url_key text; item app_mates.items; prior app_mates.proposals; next_value jsonb; req jsonb; begin
+ perform app_mates.assert_participant(p_trip,true);
+ perform app_mates.assert_grant(p_grant,p_trip,'propose_shared_update');
+ if p_id is null or p_request is null or p_version is null or p_version<1 or p_patch is null or jsonb_typeof(p_patch)<>'object' or p_patch='{}'::jsonb
+ or exists(select 1 from jsonb_object_keys(p_patch) k where k not in ('summary','status','assignee'))
+ or (p_patch ? 'summary' and jsonb_typeof(p_patch->'summary')<>'object') then raise exception 'MATES_INVALID'; end if;
+ req:=jsonb_build_object('trip',p_trip,'id',p_id,'version',p_version,'patch',p_patch,'grant',p_grant);
+ perform pg_advisory_xact_lock(hashtextextended(public.app_current_member_id()::text||p_request::text,607));
+ select * into prior from app_mates.proposals where actor=public.app_current_member_id() and request_id=p_request;
+ if found then
+  if prior.input<>req then raise exception 'MATES_REPLAY_MISMATCH'; end if;
+  return jsonb_build_object('id',prior.id,'status',prior.state,'result',prior.result);
+ end if;
+ select * into item from app_mates.items where trip_id=p_trip and id=p_id for share;
+ if not found or item.version<>p_version then raise exception 'MATES_CONFLICT' using errcode='40001'; end if;
+ next_value:=jsonb_build_object('kind',item.kind,'summary',item.summary||coalesce(p_patch->'summary','{}'),'status',item.status,'assignee',item.assignee)||(p_patch-'summary');
+ perform app_mates.validate(item.kind,next_value->'summary');
+ for url_key in select unnest(array['website_url','map_url']) loop
+ if next_value->'summary' ? url_key then next_value:=jsonb_set(next_value,array['summary',url_key],to_jsonb(app_mates.clean_url(next_value#>>array['summary',url_key],url_key='map_url'))); end if; end loop;
+ if item.source_id is not null and item.summary<>next_value->'summary' then raise exception 'MATES_SOURCE_EDIT_REQUIRED'; end if;
+ if next_value->>'status' is null or next_value->>'status' not in ('pending','booked','cancelled')
+ or (next_value->'assignee'<>'null'::jsonb and jsonb_typeof(next_value->'assignee')<>'string') then raise exception 'MATES_INVALID'; end if;
+ if nullif(next_value->>'assignee','') is not null and not app_mates.participant(p_trip,(next_value->>'assignee')::uuid) then raise exception 'MATES_ASSIGNEE'; end if;
+ insert into app_mates.proposals(trip_id,actor,user_id,grant_id,request_id,item_id,expected_version,input,before_data,value)
+ values(p_trip,public.app_current_member_id(),auth.uid(),p_grant,p_request,p_id,p_version,req,to_jsonb(item),next_value) returning * into prior;
+ return jsonb_build_object('id',prior.id,'status','pending','result',null);
+end $$;
 revoke all on all functions in schema app_mates from public,anon,authenticated;
 revoke all on function public.app_mates_tidy_preview(uuid),public.app_mates_tidy(uuid,jsonb,uuid) from public,anon;
 grant execute on function public.app_mates_tidy_preview(uuid),public.app_mates_tidy(uuid,jsonb,uuid) to authenticated;

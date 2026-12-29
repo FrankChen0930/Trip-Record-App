@@ -55,20 +55,21 @@ export function normalizePublicUrl(value:string,map=false):string {
  if(value.length>300 || !/^https:\/\/[A-Za-z0-9.-]+(\/[^\s#]*)?$/.test(value) || /@|%|\\|[\x00-\x1f\x7f]|manage|mybooking|order|reservation|confirmation|checkout|account|login|auth|payment|secure|token|session|admin|private/i.test(value))throw fail();
  const u=new URL(value),host=u.hostname,path=value.replace(/^https:\/\/[^/]+/,'').split('?')[0]||'/';
  const mapHosts=['google.com','www.google.com','maps.google.com','maps.apple.com','map.naver.com','maps.naver.com','map.kakao.com'];
- const mapQuery=new URLSearchParams();
+ const mapQuery:string[]=[];
  if(!/^[a-z0-9]+(-[a-z0-9]+)*(\.[a-z0-9]+(-[a-z0-9]+)*){1,3}$/.test(host) || host.split('.').some(label=>label.length>=24 || /^[a-f0-9]{8,}$/i.test(label) || (label.length>=12 && /[A-Za-z]/.test(label) && /[0-9]/.test(label))))throw fail();
  // Mixed-case opaque subdomains are not public property names.
  if(value.split('/')[2].split('.').some(label=>label.length>=12 && /[a-z]/.test(label) && /[A-Z]/.test(label)))throw fail();
- for(const [key,v] of u.searchParams) {
+ for(const pair of (value.split('?')[1]??'').split('&').filter(Boolean)) {
+  const [key,v]=pair.split('=');
   if(/^(utm_(source|medium|campaign|content|term)|label|aid|ref|source)$/.test(key.toLowerCase()))continue;
-  if(map && mapHosts.includes(host) && /^(q|query|ll|sll|lat|lon|lng|address|api)$/.test(key) && /^[A-Za-z0-9一-龥_+., -]{1,150}$/.test(v))mapQuery.append(key,v);else throw fail();
+  if(map && mapHosts.includes(host) && /^(q|query|ll|sll|lat|lon|lng|address|api)$/.test(key) && /^[A-Za-z0-9一-龥_+., -]{1,150}$/.test(v??''))mapQuery.push(pair);else throw fail();
  }
  let allowed=false;
  if(map) {
   allowed=(['google.com','www.google.com','maps.google.com'].includes(host) && /^\/maps\/(search|place)\/[A-Za-z一-龥][A-Za-z一-龥 _+.,/-]*$/.test(path))
    || (['maps.apple.com','map.naver.com','maps.naver.com','map.kakao.com'].includes(host) && /^\/(p\/)?(entry\/place|place|search|link)\/[A-Za-z0-9一-龥_+.,/-]+$/.test(path))
    || (['maps.app.goo.gl','naver.me','kko.to'].includes(host) && /^\/[A-Za-z0-9_-]{3,40}$/.test(path));
-  allowed=allowed || (mapHosts.includes(host) && ['/', '/maps','/maps/','/maps/search/'].includes(path) && mapQuery.size>0);
+  allowed=allowed || (mapHosts.includes(host) && ['/', '/maps','/maps/','/maps/search/'].includes(path) && mapQuery.length>0);
  } else {
   allowed=path==='/'
    || (['booking.com','www.booking.com'].includes(host) && /^\/hotel\/[a-z]{2}\/[A-Za-z0-9_-]+\.html$/.test(path))
@@ -77,7 +78,7 @@ export function normalizePublicUrl(value:string,map=false):string {
    || (!/(booking\.com|agoda\.com|hotels\.com|expedia\.com)/.test(host) && /^\/(hotel|hotels|rooms|accommodation|location|about)(\/[A-Za-z0-9_-]+)*\/?$/.test(path));
  }
  if(!allowed)throw fail();
- return u.origin+path+(mapQuery.size?'?'+mapQuery.toString():'');
+ return u.origin+path+(mapQuery.length?'?'+mapQuery.join('&'):'');
 }
 export function validateSummary(kind:Kind,summary:Record<string,string>):Record<string,string> {
  const allowed=kind==='flight'?['name','flight_no','dep_airport','arr_airport','dep_terminal','arr_terminal','dep_local','arr_local','dep_tz','arr_tz']:['name','address','description','map_url','website_url','check_in','check_out'];

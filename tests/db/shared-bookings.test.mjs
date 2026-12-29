@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {randomUUID} from 'node:crypto';
 import {pgliteFixture} from '../../scripts/ai-ops/pglite.mjs';
-import {urlCases} from '../../features/travel-mates/url-policy.test.ts';
+import {urlCases} from '../fixtures/shared-booking-urls.ts';
 let db,f,owner,member,stranger,trip,legacyFlight,legacyStay,sourceId;
 const sql=n=>readFile('supabase/production/ai/'+n+'.sql','utf8');
 const rpc=async(name,args=[]) => (await db.query(`select public.${name}(${args.map((_,i)=>'$'+(i+1)).join(',')}) value`,args.map(x=>x && typeof x==='object'?JSON.stringify(x):x))).rows[0].value;
@@ -87,6 +87,26 @@ test('normal App-created trip with two flights and one lodging has exactly three
  const s=await as(owner,()=>rpc('app_mates_shared_summary',[appTrip]));
  assert.equal(s.items.length,3);assert.equal(new Set(s.items.map(i=>i.source_id)).size,3);
  assert.ok(s.items.every(i=>i.status==='pending' && i.assignee===null));
+});
+test('existing proposal, cancel, confirm, planner and undo RPCs work on linked hotel property URLs',async()=>{
+ let i=(await as(member,read)).items.find(i=>i.source_id===legacyStay.id);
+ const originalStatus=i.status;
+ const cancelled=await as(member,()=>rpc('app_mates_propose',[trip,i.id,i.version,randomUUID(),{status:'booked'}]));
+ await as(member,()=>rpc('app_mates_proposal',[trip,cancelled.id,'cancel']));
+ assert.equal((await as(member,read)).items.find(x=>x.id===i.id).version,i.version);
+ const p=await as(member,()=>rpc('app_mates_propose',[trip,i.id,i.version,randomUUID(),{status:'booked',assignee:member.member}]));
+ const confirmed=await as(member,()=>rpc('app_mates_proposal',[trip,p.id,'confirm']));
+ assert.equal(confirmed.status,'applied');
+ i=(await as(member,read)).items.find(x=>x.id===i.id);
+ assert.equal(i.status,'booked');assert.equal(i.summary.website_url,'https://www.booking.com/hotel/kr/synthetic.html');
+ await as(member,()=>rpc('app_mates_undo',[trip,confirmed.result.history_id,randomUUID()]));
+ assert.equal((await as(member,read)).items.find(x=>x.id===i.id).status,originalStatus);
+ await as(member,()=>assert.rejects(rpc('app_mates_propose',[trip,i.id,i.version+1,randomUUID(),{summary:{name:'不同摘要'}}]),/MATES_SOURCE_EDIT_REQUIRED/));
+ const organizer=(await db.query('select organizer_member_id from trips where id=$1',[trip])).rows[0].organizer_member_id;
+ const mark=await as(member,()=>rpc('app_mates_planner',[trip,member.member,0,randomUUID()]));
+ assert.equal((await as(owner,read)).planner.member_id,member.member);
+ assert.equal((await db.query('select organizer_member_id from trips where id=$1',[trip])).rows[0].organizer_member_id,organizer);
+ await as(member,()=>rpc('app_mates_undo',[trip,mark.history_id,randomUUID()]));
 });
 test('AI create_trip with two flights and one lodging produces exactly three public items',async()=>{
  const c=(await db.query("insert into ai_connect.clients(name,redirect_uris) values('合成 AI',array['https://example.test/callback']) returning id")).rows[0].id;

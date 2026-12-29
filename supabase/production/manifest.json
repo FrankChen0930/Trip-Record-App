@@ -227,7 +227,7 @@
       "path": "supabase/production/ai/08_shared_bookings.sql",
       "rollback": "supabase/production/ai/08_shared_bookings.rollback.sql",
       "dependsOn": "06_travel_mates",
-      "sha256": "1e07ebdb84fa9c430735e15ef5589b63ce27f0f08cb927bc4595b093b2c3e426"
+      "sha256": "8aceae11c63608e5101993c9495d384e565311a927abb6dcc35e7100108e451e"
     }
   ]
 }
