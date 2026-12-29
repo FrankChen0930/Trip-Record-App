@@ -32,3 +32,9 @@ test('ai-create suite requires real multi-backend execution evidence and zero sk
  assert.equal(summarizeFileResult(file,false,{output:counts,code:0}).fail,1);
  assert.equal(summarizeFileResult(file,false,{output:proof+counts.replace('# skipped 0','# skipped 1'),code:0}).fail,1);
 });
+test('travel-mates suite requires PG17 independent backend CAS proof and zero skips',()=>{
+ const file='travel-mates.test.mjs',proof='# PG17_MATES_TWO_BACKENDS_ONE_VERSION_CONFLICT\n',counts='# pass 9\n# fail 0\n# skipped 0\n';
+ assert.equal(summarizeFileResult(file,false,{output:proof+counts,code:0}).fail,0);
+ assert.equal(summarizeFileResult(file,false,{output:counts,code:0}).fail,1);
+ assert.equal(summarizeFileResult(file,false,{output:proof+counts.replace('# skipped 0','# skipped 1'),code:0}).fail,1);
+});

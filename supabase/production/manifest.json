@@ -214,6 +214,13 @@
       "rollback": "supabase/production/ai/05_ai_expense.rollback.sql",
       "dependsOn": "wt/launch-ai",
       "sha256": "b4a3c1cdd526980e1bdf4add22694898d64500206a62715a01a7d375ec385d91"
+    },
+    {
+      "id": "06_travel_mates",
+      "path": "supabase/production/ai/06_travel_mates.sql",
+      "rollback": "supabase/production/ai/06_travel_mates.rollback.sql",
+      "dependsOn": "05_ai_expense",
+      "sha256": "54806b1d1e29b843627dc8b86ab05de97f4eed32f86327208b7effe1981cc569"
     }
   ]
 }

@@ -58,6 +58,8 @@ export async function pgliteFixture({ disposableReal = false, extras = true } = 
   await db.query("insert into trip_participants(trip_id,member_id,kind) values($1,$2,'group_member'),($1,$3,'group_member') on conflict do nothing",[trip,actors[0].member,actors[1].member]);
   const fixture=scenarioIds({trip,group,actors});
   await db.exec(scenarioSql(fixture, {extras}));
+  // Opt-in regression overlay: run existing read/proposal suites with Stage 1 installed.
+  if (process.env.DB_TEST_TRAVEL_MATES === '1') await db.exec(await (await import('node:fs/promises')).readFile(new URL('../../supabase/production/ai/06_travel_mates.sql',import.meta.url),'utf8'));
   return { db, fixture, client:role=>pgliteClient(db,actors[['organizer','member','summary','uninvited','revoked'].indexOf(role)]), snapshot:async()=>(await db.query(snapshotSql(fixture))).rows[0].snapshot };
  } catch(e) { await db.close();throw e; }
 }

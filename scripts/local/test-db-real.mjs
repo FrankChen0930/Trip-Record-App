@@ -13,9 +13,10 @@ export function summarizeFileResult(file, reviewed, { output, code }) {
   const count = key => Number(output.match(new RegExp(`^# ${key} (\\d+)`, 'm'))?.[1] ?? 0);
   const pass = count('pass');
   const skip = count('skipped');
-  const markers = [...output.matchAll(/^# (PG17_AI_CREATE_TWO_BACKENDS_ONE_EXECUTION|PG17_TWO_BACKENDS_BLOCKED_LAST_SLOT_AND_EXACT_REPLAY|RESTORE_SNAPSHOT_DIFFER keys=(?:catalog\.(?:columns|constraints|policies|acl|routines|extensions|publication)|table_rows:\d+|sequences:\d+)(?:,(?:catalog\.(?:columns|constraints|policies|acl|routines|extensions|publication)|table_rows:\d+|sequences:\d+))*)\r?$/gm)].map(match => match[1]);
+  const markers = [...output.matchAll(/^# (PG17_MATES_TWO_BACKENDS_ONE_VERSION_CONFLICT|PG17_AI_CREATE_TWO_BACKENDS_ONE_EXECUTION|PG17_TWO_BACKENDS_BLOCKED_LAST_SLOT_AND_EXACT_REPLAY|RESTORE_SNAPSHOT_DIFFER keys=(?:catalog\.(?:columns|constraints|policies|acl|routines|extensions|publication)|table_rows:\d+|sequences:\d+)(?:,(?:catalog\.(?:columns|constraints|policies|acl|routines|extensions|publication)|table_rows:\d+|sequences:\d+))*)\r?$/gm)].map(match => match[1]);
   const requireCreateProof=/^ai-create.*\.test\.mjs$/.test(file);
-  const fail = count('fail') || ((requireCreateProof && (skip>0 || !markers.includes('PG17_AI_CREATE_TWO_BACKENDS_ONE_EXECUTION'))) || code !== 0 || pass === 0 || (mustProve && proofs === 0) ? 1 : 0);
+  const requireMatesProof=file==='travel-mates.test.mjs';
+  const fail = count('fail') || ((requireMatesProof && (skip>0 || !markers.includes('PG17_MATES_TWO_BACKENDS_ONE_VERSION_CONFLICT'))) ? 1 : 0) || ((requireCreateProof && (skip>0 || !markers.includes('PG17_AI_CREATE_TWO_BACKENDS_ONE_EXECUTION'))) || code !== 0 || pass === 0 || (mustProve && proofs === 0) ? 1 : 0);
   const coverage = mustProve ? (file === 'import-read-perf.test.mjs' ? 'original_apply_rollback_mixed' : 'reviewed_group') : 'not_applicable_or_original_by_design';
   return { pass, fail, skip, markers, proofs, coverage };
 }
@@ -25,7 +26,7 @@ export async function main(only = process.argv.slice(2)) {
   const image = run('docker', ['images', '--format', '{{.Repository}}:{{.Tag}}']).split('\n').find(i => /supabase\/postgres:17\./.test(i));
   if (!image) throw new Error('LOCAL_POSTGRES_IMAGE_MISSING');
   let files = readdirSync(join(root, 'tests/db')).filter(f => f.endsWith('.test.mjs') && f !== 'local-upgrade.test.mjs');
-  if (only.length) files = files.filter(f => only.some(o => o==='ai-create'?/^ai-create.*\.test\.mjs$/.test(f):f.includes(o)));
+  if (only.length) files = files.filter(f => only.some(o => o==='travel-mates'?f==='travel-mates.test.mjs':o==='ai-create'?/^ai-create.*\.test\.mjs$/.test(f):f.includes(o)));
   if (!files.length) throw new Error('LOCAL_PGTEST_NO_FILES');
   const queue = [...files], totals = { pass: 0, fail: 0, skip: 0 }, names = [], password = randomBytes(18).toString('hex');
   // Roles are server-wide, so each worker gets its own server and runs its files one at a time.
@@ -44,7 +45,7 @@ export async function main(only = process.argv.slice(2)) {
     }
     for (let file; (file = queue.shift());) {
       const result = await new Promise(resolve => {
-        const child = spawn(process.execPath, ['--experimental-strip-types', '--test', '--test-isolation=none', '--test-reporter=tap', join('tests/db', file)], { cwd: root, env: { ...process.env, DB_TEST_URL: url, DB_TEST_CONTAINER: name, DB_TEST_DISPOSABLE: '1', DB_TEST_REVIEWED_SQL: reviewed ? '1' : '' } });
+        const child = spawn(process.execPath, ['--experimental-strip-types', '--test', '--test-isolation=none', '--test-reporter=tap', join('tests/db', file)], { cwd: root, env: { ...process.env, DB_TEST_URL: url, DB_TEST_CONTAINER: name, DB_TEST_DISPOSABLE: '1', DB_TEST_TRAVEL_MATES: only.includes('travel-mates') ? '1' : '', DB_TEST_REVIEWED_SQL: reviewed ? '1' : '' } });
         let text = '', overflow = false;
         const collect = d => { if (text.length + d.length > 1024 * 1024) { overflow = true; child.kill(); } else text += d; };
         child.stdout.on('data', collect); child.stderr.on('data', collect);
