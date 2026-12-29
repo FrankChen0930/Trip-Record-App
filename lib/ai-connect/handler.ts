@@ -8,7 +8,7 @@ export interface ConnectionGrant {
 export interface ReadConnection {
  grant: ConnectionGrant; context: RequestContext; port: ReadPort; client?: import('@supabase/supabase-js').SupabaseClient;
  /** Reload token, grant, client and current membership. Refuse on any change. */
- recheck(): Promise<void>;
+ recheck(options?: {removedTripId?:string}): Promise<void>;
 }
 export interface ConnectionResolver { resolve(token: string): Promise<ReadConnection>; close?(): Promise<void> }
 /** Deployment and test harness use exactly this handler. No runner identity or fallback. */

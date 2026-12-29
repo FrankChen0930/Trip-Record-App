@@ -69,7 +69,7 @@ export function connectionResolver(lookup: GrantLookup, issuer: UserTokenIssuer,
    // 'human' is the existing core policy vocabulary, not evidence of consent.
    // Grant validation above and below supplies external authorization separately.
    port, client,
-   async recheck() {
+   async recheck(options) {
     const current = await lookup.lookup(hash);
     if (JSON.stringify(current) !== JSON.stringify(originalGrant)) throw new Error('CONNECTION_CHANGED');
     const freshRepository = memoRepository(new SupabaseRepository(client));
@@ -77,7 +77,7 @@ export function connectionResolver(lookup: GrantLookup, issuer: UserTokenIssuer,
     const freshContext = { ...context, repository: freshRepository };
     const ids=await effective();
     // Only trips actually used by this request must survive the final authorization check.
-    await Promise.all([...used].map(async tripId=>{if(!ids.includes(tripId)) throw new Error('NOT_FOUND');await authorizeTripAction(freshContext,tripId,'read_summary');}));
+    await Promise.all([...used].filter(id=>id!==options?.removedTripId).map(async tripId=>{if(!ids.includes(tripId)) throw new Error('NOT_FOUND');await authorizeTripAction(freshContext,tripId,'read_summary');}));
    },
   };
  } };

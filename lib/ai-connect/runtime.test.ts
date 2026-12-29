@@ -200,3 +200,11 @@ for(const mode of ['trips','created','accessible'] as const) test(`runtime re-de
  const connection=await resolver.resolve('synthetic');assert.deepEqual(connection.grant.trip_ids,[id(200)]);
  const r=await runOperation(connection,'list_trips',{},'https://synthetic.invalid');assert.equal(r.ok,true);assert.equal(effectiveCalls,2);
 });
+test('verified removal skips only the deleted trip in final authorization, never grant or member revalidation',async()=>{
+ const {authorizeTripAction}=await import('../server/authorization.ts');
+ const f=fixture(),c=await f.resolver.resolve('synthetic');
+ await authorizeTripAction(c.context,f.grant.trip_ids[0],'read_summary');
+ f.hide();
+ await c.recheck({removedTripId:f.grant.trip_ids[0]});
+ f.revoke();await assert.rejects(c.recheck({removedTripId:f.grant.trip_ids[0]}),/CONNECTION_CHANGED/);
+});

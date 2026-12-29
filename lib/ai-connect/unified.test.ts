@@ -73,3 +73,13 @@ test('assignee and planner memberId is a target reference; other tools cannot ac
  for(const op of ['assign_owner','set_planner']){const f=connection();const r=await runOperation(f.c,op,{scope:{tripId:trip,requestId:'synthetic-target'},memberId:id(11),expectedVersion:0,...(op==='assign_owner'?{itemId:id(20)}:{})},config.issuer);assert.equal(r.ok,true);assert.deepEqual(f.calls,['ai_unified_operation']);}
  await assert.rejects(runOperation(connection().c,'add_candidates',{...input,memberId:id(11)},config.issuer),/INVALID_INPUT/);
 }));
+test('completed create-trip undo can replay its own receipt after the trip disappears and rechecks all connection facts',()=>configured(async()=>{
+ const f=connection();let removed:string|undefined;
+ f.c.grant.trip_ids=[];
+ f.c.client={async rpc(name:string){assert.equal(name,'ai_unified_operation');return {data:{status:'applied',operation:'undo_operation',operationId:id(90),tripId:trip,tripVersion:2,tripRemoved:true},error:null};}} as unknown as SupabaseClient;
+ f.c.recheck=async options=>{removed=options?.removedTripId;};
+ const result=await runOperation(f.c,'undo_operation',{scope:{tripId:trip,requestId:'synthetic-undo-replay'},operationId:id(91)},config.issuer);
+ assert.equal(result.ok,true);assert.equal(removed,trip);
+ f.c.recheck=async()=>{throw new Error('CONNECTION_CHANGED');};
+ await assert.rejects(runOperation(f.c,'undo_operation',{scope:{tripId:trip,requestId:'synthetic-undo-replay'},operationId:id(91)},config.issuer),/CONNECTION_CHANGED/);
+}));

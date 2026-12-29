@@ -41,12 +41,15 @@ async function executeOperation(connection: ReadConnection,operation: unknown,in
  if (!(connection.grant.operations ?? ['list_trips']).includes(operation)) throw new OAuthError('FORBIDDEN',403);
  const creating=operation==='create_trip';
  const tripId = operation === 'list_trips' ? undefined : typeof i.scope === 'object' && i.scope ? (i.scope as Record<string,unknown>).tripId : i.tripId;
- if (!creating && operation !== 'list_trips' && (typeof tripId !== 'string' || !connection.grant.trip_ids.includes(tripId))) throw new OAuthError('NOT_FOUND',404);
+ if (!creating && operation !== 'list_trips' && (typeof tripId !== 'string' || (!connection.grant.trip_ids.includes(tripId) && !['undo_operation','list_activity'].includes(operation)))) throw new OAuthError('NOT_FOUND',404);
  if(connection.grant.write_mode && ((tier2Operations as readonly string[]).includes(operation) || (operation==='list_activity' && !i.onlyOwnUndoableImportBatches))) {
   if(!connection.client) throw new OAuthError('AUTHORIZATION_UNAVAILABLE',503);
-  if(operation==='list_activity') return {ok:true as const,data:await importRpc(connection.client,'ai_unified_activity',{p_grant:connection.grant.id,p_trip:tripId})};
+  if(operation==='list_activity') {
+   if(connection.grant.trip_ids.includes(tripId as string)) await authorizeTripAction(connection.context,tripId as string,'read_summary');
+   return {ok:true as const,data:await importRpc(connection.client,'ai_unified_activity',{p_grant:connection.grant.id,p_trip:tripId})};
+  }
   if(process.env.AI_CONNECT_WRITES_ENABLED!=='true') throw new OAuthError('WRITE_TOOLS_DISABLED',403);
-  if(!creating) await authorizeTripAction(connection.context,tripId as string,'ai_add');
+  if(!creating && (operation!=='undo_operation' || connection.grant.trip_ids.includes(tripId as string))) await authorizeTripAction(connection.context,tripId as string,'ai_add');
   const r=await importRpc<Record<string,unknown>>(connection.client,'ai_unified_operation',{p_action:'execute',p_grant:connection.grant.id,p_operation:operation,p_input:i});
   return {ok:true as const,data:{...r,...(r.status==='pending'?{confirmationUrl:creating?`${origin}/ai-confirm/${r.authorizationId}`:`${origin}/trip/${tripId}/ai-confirm/${r.authorizationId}`}:{})}};
  }
@@ -64,7 +67,7 @@ async function executeOperation(connection: ReadConnection,operation: unknown,in
   if(process.env.AI_CONNECT_WRITES_ENABLED!=='true' || !connection.client) throw new OAuthError('WRITE_TOOLS_DISABLED',403);
   parseProposal(operation as ProposalOperation,i);
   if(requiredScopes(operation as ProposalOperation,i).some(s=>!connection.grant.operations?.includes(s))) throw new OAuthError('FORBIDDEN',403);
-  if(!creating) await authorizeTripAction(connection.context,tripId as string,'ai_add');
+  if(!creating && (operation!=='undo_operation' || connection.grant.trip_ids.includes(tripId as string))) await authorizeTripAction(connection.context,tripId as string,'ai_add');
   const p=await importRpc<{id:string;result?:unknown}>(connection.client,'ai_create_proposal',{p_action:'prepare',p_grant:connection.grant.id,p_operation:operation,p_input:i});
   return {ok:true as const,data:{status:'pending',authorizationId:p.id,confirmationUrl:creating?`${origin}/ai-confirm/${p.id}`:`${origin}/trip/${tripId}/ai-confirm/${p.id}`,...(p.result?{receipt:p.result}:{})}};
  }
@@ -100,7 +103,8 @@ async function executeOperation(connection: ReadConnection,operation: unknown,in
 /** Revalidate fresh facts after every result, including a refused read result. */
 export async function runOperation(connection: ReadConnection,operation: unknown,input: unknown,origin: string) {
  const result = await executeOperation(connection,operation,input,origin);
- await connection.recheck();
+ const data=result.ok?result.data as Record<string,unknown>:null;
+ await connection.recheck(operation==='undo_operation' && data?.tripRemoved===true && typeof data.tripId==='string'?{removedTripId:data.tripId}:undefined);
  return result;
 }
 export function operationsHandler(resolver: ConnectionResolver) {

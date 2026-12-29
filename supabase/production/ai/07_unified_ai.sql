@@ -77,12 +77,12 @@ declare tid uuid; oid uuid; begin
  return coalesce(new,old);
 end $$;
 do $$ declare t text;begin
- foreach t in array array['trips','trip_bucket_list','trip_plans','trip_itinerary','flight_segments','lodging_stays','wallet_items','trip_participants','trip_expenses','candidate_votes','candidate_private_notes','candidate_list_items','trip_plan_snapshots','candidate_lists','trip_memos','trip_photos','trip_journals','flight_segment_passengers','lodging_stay_members','wallet_item_holders','booking_private_details','trip_member_ticket_status','booking_payment_events'] loop
+ foreach t in array array['trips','trip_bucket_list','trip_plans','trip_itinerary','flight_segments','lodging_stays','wallet_items','trip_participants','trip_expenses','candidate_votes','candidate_private_notes','candidate_list_items','trip_plan_snapshots','candidate_lists','trip_memos','trip_photos','trip_journals','flight_segment_passengers','lodging_stay_members','wallet_item_holders','booking_private_details','trip_member_ticket_status','booking_payment_events','travel_timeline_refs'] loop
  execute format('create trigger unified_capture after insert or update or delete on public.%I for each row execute function ai_unified.capture()',t);
  end loop;
 end $$;
 -- Restricted role: App edit predicates still apply; no global Import gate is changed.
-grant execute on function public.travel_can_edit(uuid),public.travel_ref_trip(text,uuid),public.app_can_read_trip(uuid),public.app_is_active_member(),public.app_current_member_id(),public.app_trip_writable(uuid),public.app_member_group_ids(),public.app_save_travel_booking(text,uuid,integer,jsonb,uuid[]),public.app_travel_booking_members(text,uuid),public.ai_connect_effective_trips(uuid),public.app_destinations_read(uuid),public.ai_create_proposal(text,uuid,uuid,text,jsonb,text,integer,uuid,jsonb),public.app_mates_read(uuid),public.app_mates_write(uuid,uuid,integer,uuid,text,jsonb,boolean),public.app_mates_planner(uuid,uuid,integer,uuid),public.app_mates_undo(uuid,uuid,uuid) to ai_unified_writer;
+grant execute on function public.travel_can_edit(uuid),public.travel_ref_trip(text,uuid),public.app_can_read_trip(uuid),public.app_is_active_member(),public.app_current_member_id(),public.app_trip_writable(uuid),public.app_trip_role(uuid),public.app_member_group_ids(),public.app_save_travel_booking(text,uuid,integer,jsonb,uuid[]),public.app_travel_booking_members(text,uuid),public.ai_connect_effective_trips(uuid),public.app_destinations_read(uuid),public.ai_create_proposal(text,uuid,uuid,text,jsonb,text,integer,uuid,jsonb),public.app_mates_read(uuid),public.app_mates_write(uuid,uuid,integer,uuid,text,jsonb,boolean),public.app_mates_planner(uuid,uuid,integer,uuid),public.app_mates_undo(uuid,uuid,uuid) to ai_unified_writer;
 do $$ declare t text;begin
  foreach t in array array['trip_bucket_list','trip_plans','trip_itinerary','flight_segments','lodging_stays','wallet_items'] loop
  execute format('grant select,insert,update,delete on public.%I to ai_unified_writer',t);
@@ -90,6 +90,8 @@ do $$ declare t text;begin
  end loop;
 end $$;
 grant select,delete on public.trips to ai_unified_writer;
+grant select,delete on public.travel_timeline_refs to ai_unified_writer;
+create policy unified_undo_timeline on public.travel_timeline_refs to ai_unified_writer using(public.travel_can_edit(trip_id)) with check(false);
 grant select,delete on public.trip_participants to ai_unified_writer;
 create policy unified_undo_creator_participant_read on public.trip_participants for select to ai_unified_writer using(exists(select 1 from public.trips t where t.id=trip_id and t.organizer_member_id=public.app_current_member_id()));
 create policy unified_undo_creator_participant on public.trip_participants for delete to ai_unified_writer using(member_id=public.app_current_member_id() and exists(select 1 from public.trips t where t.id=trip_id and t.organizer_member_id=public.app_current_member_id()));
@@ -167,7 +169,10 @@ begin
  if tid is not null then
   perform pg_advisory_xact_lock(hashtextextended(tid::text,707));
   perform 1 from public.trips where id=tid for update;
-  if not tid=any(public.ai_connect_effective_trips(g.id)) or not public.travel_can_edit(tid) or not public.app_trip_writable(tid) then raise exception 'NOT_FOUND';end if;
+  if not tid=any(public.ai_connect_effective_trips(g.id)) or not public.travel_can_edit(tid) or not public.app_trip_writable(tid) then
+   -- Exact replay of this client's own completed create-trip undo is still a receipt lookup.
+   if p_operation<>'undo_operation' or tid=any(g.excluded_trip_ids) or (g.grant_mode='trips' and not tid=any(g.trip_ids)) or exists(select 1 from public.trips where id=tid) or not exists(select 1 from ai_unified.operations x where x.grant_id=g.id and x.actor=g.user_id and x.client_id=g.client_id and x.request_id=req and x.operation=p_operation and x.input=p_input and x.status='applied' and x.result->'tripRemoved'='true'::jsonb) then raise exception 'NOT_FOUND';end if;
+  end if;
  end if;
  perform pg_advisory_xact_lock(hashtextextended(g.user_id::text||g.client_id::text||req,707));
  select * into o from ai_unified.operations where actor=g.user_id and client_id=g.client_id and request_id=req for update;
@@ -312,6 +317,7 @@ begin
    for ch in select * from ai_unified.changes where operation_id=original.id order by seq desc loop
     if ch.before_data is null then
      if ch.table_name='trips' and original.operation='create_trip' then delete from public.trip_participants where trip_id=tid and member_id=g.member_id;end if;
+     if ch.table_name in ('flight_segments','lodging_stays') then delete from public.travel_timeline_refs where trip_id=tid and ref_id=ch.row_id and ref_type=case when ch.table_name='flight_segments' then 'flight_segment' else 'lodging_stay' end;end if;
      execute format('delete from public.%I where id=$1',ch.table_name) using ch.row_id;
     elsif ch.after_data is null then raise exception 'UNDO_REFUSED';
     else
@@ -319,7 +325,7 @@ begin
      if cols is not null then execute format('update public.%I t set %s from jsonb_populate_record(null::public.%I,$1) r where t.id=$2',ch.table_name,cols,ch.table_name) using ch.before_data,ch.row_id;end if;
     end if;
    end loop;
-   r:=jsonb_build_object('undoneOperationId',original.id);
+   r:=jsonb_build_object('undoneOperationId',original.id,'tripRemoved',original.operation='create_trip');
   end if;
   update ai_unified.operations set undo_of=original.id where id=o.id;
  else raise exception 'INVALID_INPUT';end if;
@@ -338,7 +344,8 @@ end $$;
 create function public.ai_unified_activity(p_grant uuid,p_trip uuid) returns jsonb language plpgsql security definer set search_path='' as $$
 declare g ai_connect.grants;begin
  select * into g from ai_connect.grants where id=p_grant and user_id=app_import.uid() and member_id=public.app_current_member_id() and revoked_at is null and expires_at>clock_timestamp();
- if g.id is null or not 'list_activity'=any(g.operations) or not public.app_is_active_member() or not exists(select 1 from ai_connect.clients where id=g.client_id and enabled) or not p_trip=any(public.ai_connect_effective_trips(g.id)) then raise exception 'NOT_FOUND';end if;
+ if g.id is null or not 'list_activity'=any(g.operations) or not public.app_is_active_member() or not exists(select 1 from ai_connect.clients where id=g.client_id and enabled) or (not p_trip=any(public.ai_connect_effective_trips(g.id)) and (p_trip=any(g.excluded_trip_ids) or (g.grant_mode='trips' and not p_trip=any(g.trip_ids)) or exists(select 1 from public.trips where id=p_trip) or not exists(select 1 from ai_unified.operations x where x.grant_id=g.id and x.actor=g.user_id and x.client_id=g.client_id and x.trip_id=p_trip and x.result->'tripRemoved'='true'::jsonb))) then raise exception 'NOT_FOUND';end if;
+ if exists(select 1 from public.trips where id=p_trip) and public.app_trip_role(p_trip) not in ('organizer','participant') then raise exception 'FORBIDDEN';end if;
  return jsonb_build_object('tripVersion',coalesce((select revision from ai_unified.revisions where trip_id=p_trip),0),'items',coalesce((select jsonb_agg(x.item order by x.created_at desc) from (
  select o.created_at,jsonb_build_object('operationId',o.id,'operation',o.operation,'actor',jsonb_build_object('userId',o.actor,'clientId',o.client_id),'createdAt',o.created_at,'status',o.status,'undoOf',o.undo_of,
  'undoable',o.actor=g.user_id and o.client_id=g.client_id and o.operation<>'undo_operation' and not exists(select 1 from ai_unified.operations u where u.undo_of=o.id),

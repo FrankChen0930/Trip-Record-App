@@ -211,7 +211,9 @@ test('shared lodging update can be performed by another mate, uses item CAS and 
 });
 test('new normal trip can be undone without deleting later work',async()=>{
  const g=await grant(),created=await op(g,'create_trip',{requestId:randomUUID(),name:'合成可撤銷旅程',startDate:'2035-01-16',endDate:'2035-01-20',timezone:'Asia/Taipei'});
- await undo(g,created.tripId,created.operationId);
+ const ui={scope:{tripId:created.tripId,requestId:randomUUID()},operationId:created.operationId};
+ const receipt=await op(g,'undo_operation',ui);assert.equal(receipt.tripRemoved,true);assert.deepEqual(await op(g,'undo_operation',ui),receipt);
+ const activity=await rpc('ai_unified_activity',{p_grant:g,p_trip:created.tripId});assert.ok(activity.items.some(e=>e.operationId===receipt.operationId));
  assert.equal((await db.query('select count(*)::int n from trips where id=$1',[created.tripId])).rows[0].n,0);
 });
 test('propose mode holds a trip snapshot and refuses confirmation after another mate edit',async()=>{
@@ -220,6 +222,24 @@ test('propose mode holds a trip snapshot and refuses confirmation after another 
  // A normal App candidate edit advances the trip revision even if it restores the text.
  await db.query("update trip_bucket_list set title=title where trip_id=$1",[f.fixture.trip]);
  await assert.rejects(rpc('ai_unified_operation',{p_action:'confirm',p_id:p.authorizationId}),/RECONFIRM_REQUIRED/);
+});
+test('booking additions and bundled create undo remove only their own source rows, wallets and timeline refs',async()=>{
+ const g=await grant(),tid=f.fixture.trip;
+ for(const [kind,value,table] of [['flight',flight(),'flight_segments'],['lodging',lodging(),'lodging_stays']]){
+  const added=await op(g,'add_'+kind,{scope:{tripId:tid,requestId:randomUUID()},[kind]:value});
+  await undo(g,tid,added.operationId);
+  for(const rowId of added.createdIds){assert.equal((await db.query(`select count(*)::int n from ${table} where id=$1`,[rowId])).rows[0].n,0);assert.equal((await db.query('select count(*)::int n from wallet_items where id=$1',[rowId])).rows[0].n,0);assert.equal((await db.query('select count(*)::int n from travel_timeline_refs where ref_id=$1',[rowId])).rows[0].n,0);}
+ }
+ const created=await op(g,'create_trip',{requestId:randomUUID(),name:'合成航住旅程',startDate:'2035-01-16',endDate:'2035-01-20',timezone:'Asia/Taipei',flights:[flight()],lodgings:[lodging()]});
+ const ui={scope:{tripId:created.tripId,requestId:randomUUID()},operationId:created.operationId};
+ const receipt=await op(g,'undo_operation',ui);assert.equal(receipt.tripRemoved,true);assert.deepEqual(await op(g,'undo_operation',ui),receipt);
+ const activity=await rpc('ai_unified_activity',{p_grant:g,p_trip:created.tripId});assert.ok(activity.items.some(e=>e.operationId===receipt.operationId));
+ assert.equal((await db.query('select count(*)::int n from trips where id=$1',[created.tripId])).rows[0].n,0);
+});
+test('a summary-only group observer cannot read planning activity snapshots',async()=>{
+ const observer=f.fixture.actors[2],g=await grant('read_only',['list_trips','list_activity'],observer);
+ assert.ok((await rpc('ai_connect_effective_trips',{p_grant:g},observer)).includes(f.fixture.trip));
+ await assert.rejects(rpc('ai_unified_activity',{p_grant:g,p_trip:f.fixture.trip},observer),/FORBIDDEN/);
 });
 test('rollback preserves finite old grants and restores baseline routines without leaving writer privileges',async()=>{
  const before=(await db.query('select signature,definition from ai_unified.baseline order by signature')).rows;
