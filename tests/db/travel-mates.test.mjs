@@ -117,13 +117,16 @@ test('manual creation is idempotent and undo cancels only the shared row; non-ow
  assert.equal((await db.query('select notes from flight_segments where id=$1',[privateFlight.id])).rows[0].notes,'PRIVATE-NOTES');
 });
 test('private fields/links rejected before requests or history are stored; direct and anon access denied',async()=>{
+ const historyBefore=(await db.query('select count(*)::int n from app_mates.history')).rows[0].n;
  await as(a,async()=>{
-  for(const bad of [ {...hotel,email:'secret@example.test'}, {...hotel,map_url:'https://www.google.com/maps/search/Hotel?token=secret'}, {...hotel,website_url:'https://example.test/manage/order'}, {...hotel,website_url:'https://manage.example.test/'}, {...hotel,map_url:'https://www.google.com/maps/place/Hotel#credential'}, {...hotel,website_url:'https://user:secret@example.test/'}, {...hotel,description:'passport A12345678'}, {...hotel,description:'02 1234 5678'}, {...hotel,description:'4111 1111 1111 1111'}, {...hotel,name:'secret@example.test'}, {...hotel,check_in:'2035-01-16T00:00'} ])
+  for(const bad of [ {...hotel,description:'付款 NT$ 5000，訂位 ABCDEF'}, {...hotel,description:'(02) 1234-5678'}, {...hotel,website_url:'https://abcdef123456.example.test/'}, {...hotel,website_url:'https://deadbeef.example.test/'}, {...hotel,website_url:'https://a.b.c.d.example.test/'}, {...hotel,email:'secret@example.test'}, {...hotel,map_url:'https://www.google.com/maps/search/Hotel?token=secret'}, {...hotel,website_url:'https://example.test/manage/order'}, {...hotel,website_url:'https://manage.example.test/'}, {...hotel,map_url:'https://www.google.com/maps/place/Hotel#credential'}, {...hotel,website_url:'https://user:secret@example.test/'}, {...hotel,description:'passport A12345678'}, {...hotel,description:'02 1234 5678'}, {...hotel,description:'4111 1111 1111 1111'}, {...hotel,name:'secret@example.test'}, {...hotel,check_in:'2035-01-16T00:00'} ])
    await assert.rejects(write(null,0,value('lodging',bad)),/MATES_/);
+  await assert.rejects(write(null,0,value('flight',{...air,dep_terminal:'02 1234 5678'})),/MATES_/);
   await assert.rejects(db.query('select * from app_mates.history'),e=>e.code==='42501');
   await assert.rejects(db.query('update app_mates.items set version=99'),e=>e.code==='42501');
   await assert.rejects(rpc('app_mates_write',[trip,null,0,randomUUID(),'paste',JSON.stringify(value('lodging',hotel)),false]),/MATES_INVALID/);
  });
+ assert.equal((await db.query('select count(*)::int n from app_mates.history')).rows[0].n,historyBefore);
  await db.exec('set role anon');
  try {await assert.rejects(read(),e=>e.code==='42501');}finally{await db.exec('reset role');}
  const defs=await db.query("select proconfig from pg_proc where proname like 'app_mates_%'");
@@ -163,6 +166,38 @@ test('suspended participant old login loses access and cannot be assigned',async
  await as(owner,()=>assert.rejects(rpc('app_mates_planner',[trip,b.member,3,randomUUID()]),/MATES_ASSIGNEE/));
  await db.query("update trip_members set status='active' where id=$1",[b.member]);
 });
+
+test('PG17 suspension commits while invite acceptance waits, then acceptance refuses',async t=>{
+ const invite=await as(owner,()=>rpc('app_mates_invite',[trip]));
+ if(!db.openPeer) {
+  await db.query("update trip_members set status='suspended' where id=$1",[owner.member]);
+  await as(f.fixture.actors[3],()=>assert.rejects(rpc('app_mates_accept',[invite.token]),/INVITE_FORBIDDEN/));
+  await db.query("update trip_members set status='active' where id=$1",[owner.member]);return;
+ }
+ const suspender=await db.openPeer(),acceptor=await db.openPeer();
+ try {
+  await suspender.exec('begin');
+  await suspender.query("update trip_members set status='suspended' where id=$1",[owner.member]);
+  await acceptor.query("select set_config('request.jwt.claims',$1,false)",[JSON.stringify({sub:f.fixture.actors[3].user})]);
+  await acceptor.exec('set role authenticated');
+  const pending=acceptor.query('select app_mates_accept($1)',[invite.token]);
+  // Prove the accept backend is blocked on the suspension transaction.
+  const pid=(await acceptorPid(acceptor)).pid;
+  async function acceptorPid() {return {pid:(await db.query("select pid from pg_stat_activity where query='select app_mates_accept($1)' and wait_event_type='Lock' limit 1")).rows[0]?.pid};}
+  let blocked=pid;
+  for(let n=0;!blocked && n<100;n++) {await new Promise(r=>setTimeout(r,10));blocked=(await acceptorPid()).pid;}
+  assert.ok(blocked,'acceptance must wait on suspension lock');
+  await suspender.exec('commit');
+  await assert.rejects(pending,/INVITE_FORBIDDEN/);
+  assert.equal((await db.query('select used_count from invitations where id=$1',[invite.id])).rows[0].used_count,0);
+  t.diagnostic('PG17_MATES_SUSPENSION_THEN_ACCEPT_REFUSED');
+ } finally {
+  await suspender.exec('rollback');
+  await Promise.all([suspender.close(),acceptor.close()]);
+  await db.query("update trip_members set status='active' where id=$1",[owner.member]);
+ }
+});
+
 test('rollback preserves bookings and accepted memberships, revokes leftover links',async()=>{
  const count=(await db.query('select count(*)::int n from lodging_stays')).rows[0].n;
  const i=await as(owner,()=>rpc('app_mates_invite',[trip]));

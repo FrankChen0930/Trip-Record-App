@@ -53,7 +53,13 @@ create or replace function app_mates.public_url(p_url text,p_map boolean) return
 language sql immutable set search_path='' as $$
  select p_url is null or p_url='' or (length(p_url)<=300 and case when p_map then
  p_url ~ '^https://(www[.])?google[.]com/maps/(search|place)/[A-Za-z一-龥][A-Za-z一-龥 _+.,-]{0,150}/?$'
- else p_url ~ '^https://[a-zA-Z][a-zA-Z0-9.-]*[.][a-zA-Z]{2,}/?$' and p_url !~* '(manage|order|reservation|account|login|auth|checkout|payment|secure|token|session|admin|private)' end)
+ else p_url ~ '^https://[a-zA-Z][a-zA-Z0-9-]*([.][a-zA-Z0-9-]+){1,3}/?$'
+ and not exists(select 1 from regexp_split_to_table(regexp_replace(regexp_replace(p_url,'^https://',''),'/$',''),'[.]') label
+ where length(label)>63 or label !~ '^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$'
+ or label ~* '^[a-f0-9]{8,}$'
+ or (length(label)>=12 and label ~ '[A-Za-z]' and label ~ '[0-9]')
+ or length(label)>=24)
+ and p_url !~* '(manage|order|reservation|account|login|auth|checkout|payment|secure|token|session|admin|private)' end)
 $$;
 create or replace function app_mates.validate(p_kind text,p_summary jsonb) returns void
 language plpgsql set search_path='' as $$ declare k text; v jsonb; allowed text[]; begin
@@ -63,10 +69,16 @@ language plpgsql set search_path='' as $$ declare k text; v jsonb; allowed text[
  if allowed is null or not (p_summary ? 'name') or coalesce(length(btrim(p_summary->>'name')),0) not between 1 and 100 or (p_summary->>'name') ~ '[|｜]' then raise exception 'MATES_INVALID'; end if;
  for k,v in select * from jsonb_each(p_summary) loop
   if not k=any(allowed) or jsonb_typeof(v)<>'string' or length(v#>>'{}')>300 or
-   (k in ('name','address','description') and length(regexp_replace(v#>>'{}','[^0-9]','','g'))>=7) or
+   (k in ('name','address','description') and (
+    (v#>>'{}') ~* '([0-9][ ()+./-]*){8}|[A-Z][0-9]{7,}|booking|order|confirmation|PNR|訂位|訂單|確認碼|付款|刷卡|信用卡|NT[$]|[$€£¥₩]|(USD|TWD|NTD|JPY|KRW|EUR|GBP)[[:space:]]*[0-9]|[0-9][[:space:]]*(元|圓)|[A-Za-z0-9_-]{16,}'
+    or exists(select 1 from regexp_split_to_table(v#>>'{}','[^A-Za-z0-9]') word where length(word)>=10 and word ~ '[A-Za-z]' and word ~ '[0-9]'))) or
    (v#>>'{}') ~* '(@|https?://|www[.]|[0-9]{7}|[A-Z][0-9]{8}|passport|護照|訂位代碼|訂單編號|booking.?code|qr.?code|credit.?card|信用卡)' and k not in ('map_url','website_url')
    or (v#>>'{}') ~ '[[:cntrl:]]' then raise exception 'MATES_PRIVATE_OR_INVALID'; end if;
  end loop;
+ if p_kind='flight' and exists(select 1 from jsonb_each_text(p_summary) f where
+ (f.key in ('dep_terminal','arr_terminal') and f.value !~ '^[A-Za-z0-9]{0,8}$') or
+ (f.key in ('dep_airport','arr_airport') and f.value !~ '^[A-Za-z]{3,4}$') or
+ (f.key='flight_no' and f.value !~ '^[A-Za-z0-9]{2,8}$')) then raise exception 'MATES_PRIVATE_OR_INVALID'; end if;
  if p_kind='lodging' then
   if not coalesce((p_summary->>'check_in') ~ '^\d{4}-\d{2}-\d{2}$',false) or not coalesce((p_summary->>'check_out') ~ '^\d{4}-\d{2}-\d{2}$',false)
    or (p_summary->>'check_out')::date <= (p_summary->>'check_in')::date then raise exception 'MATES_INVALID'; end if;
@@ -227,10 +239,9 @@ declare i public.invitations; mid uuid; receipt boolean; begin
  if auth.uid() is null or app_phase1.google_email(auth.uid()) is null then raise exception 'GOOGLE_VERIFIED_REQUIRED' using errcode='42501'; end if;
  select inv.* into i from public.invitations inv join app_mates.invites m on m.id=inv.id where inv.token_hash=extensions.digest(p_token,'sha256') for update of inv;
  if not found then raise exception 'INVITE_INVALID'; end if;
- perform app_phase1.assert_live(i);
- if not app_mates.participant(i.trip_id,i.created_by) or not exists(select 1 from public.trips where id=i.trip_id and organizer_member_id=i.created_by) then raise exception 'INVITE_FORBIDDEN' using errcode='42501'; end if;
  lock table public.trip_members in share row exclusive mode;
  perform app_phase1.assert_live(i);
+ if not app_mates.participant(i.trip_id,i.created_by) or not exists(select 1 from public.trips where id=i.trip_id and organizer_member_id=i.created_by) then raise exception 'INVITE_FORBIDDEN' using errcode='42501'; end if;
  if (select count(*) from public.trip_members where user_id=auth.uid())>1 then raise exception 'BINDING_CONFLICT'; end if;
  select id into mid from public.trip_members where user_id=auth.uid();
  if mid is not null and not public.app_is_active_member() then raise exception 'MEMBER_INACTIVE' using errcode='42501'; end if;

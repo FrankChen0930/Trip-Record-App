@@ -47,3 +47,32 @@ export function itemOnDate(item:SharedItem,date:string) {
  const dep=item.summary.dep_local.slice(0,10),arr=item.summary.arr_local.slice(0,10);
  return (dep<arr?dep:arr)<=date && date<=(dep<arr?arr:dep);
 }
+
+/** Conservative shared-text policy. Server repeats it before retaining any payload. */
+export function normalizePublicUrl(value:string,map=false):string {
+ if(!value)return '';
+ const error=()=>new Error('請使用公開網站首頁或無參數的 Google Maps search/place 連結。');
+ if(value.length>300)throw error();
+ if(map) {
+  if(!/^https:\/\/(www\.)?google\.com\/maps\/(search|place)\/[A-Za-z一-龥][A-Za-z一-龥 _+.,-]{0,150}\/?$/.test(value))throw error();
+  return value;
+ }
+ if(!/^https:\/\/[a-zA-Z][a-zA-Z0-9-]*(\.[a-zA-Z0-9-]+){1,3}\/?$/.test(value) || /manage|order|reservation|account|login|auth|checkout|payment|secure|token|session|admin|private/i.test(value))throw error();
+ const u=new URL(value);
+ if(u.hostname.split('.').some(label=>label.length>63 || !/^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$/.test(label) || /^[a-f0-9]{8,}$/i.test(label) || (label.length>=12 && /[A-Za-z]/.test(label) && /[0-9]/.test(label)) || label.length>=24))throw error();
+ return u.origin+'/';
+}
+export function validateSummary(kind:Kind,summary:Record<string,string>):Record<string,string> {
+ const allowed=kind==='flight'?['name','flight_no','dep_airport','arr_airport','dep_terminal','arr_terminal','dep_local','arr_local','dep_tz','arr_tz']:['name','address','description','map_url','website_url','check_in','check_out'];
+ const normalized={...summary};
+ const fail=()=>new Error('摘要不可包含個資、私人訂單或付款資料；機場限 3–4 個英文字母、航廈限 8 個英數字。');
+ if(!summary.name?.trim() || summary.name.length>100 || /[|｜]/.test(summary.name))throw fail();
+ for(const [key,v] of Object.entries(summary)) {
+  if(!allowed.includes(key) || typeof v!=='string' || v.length>300 || /[\x00-\x1f\x7f]/.test(v))throw fail();
+  if(key==='map_url' || key==='website_url') {normalized[key]=normalizePublicUrl(v,key==='map_url');continue;}
+  if(/@|https?:\/\/|www\.|[0-9]{7}|[A-Z][0-9]{8}|passport|護照|訂位代碼|訂單編號|booking.?code|qr.?code|credit.?card|信用卡/i.test(v))throw fail();
+  if(['name','address','description'].includes(key) && (/([0-9][ ()+./-]*){8}|[A-Z][0-9]{7,}|booking|order|confirmation|PNR|訂位|訂單|確認碼|付款|刷卡|信用卡|NT\$|[$€£¥₩]|(USD|TWD|NTD|JPY|KRW|EUR|GBP)\s*[0-9]|[0-9]\s*(元|圓)|[A-Za-z0-9_-]{16,}/i.test(v) || v.split(/[^A-Za-z0-9]/).some(w=>w.length>=10 && /[A-Za-z]/.test(w) && /[0-9]/.test(w))))throw fail();
+  if((['dep_terminal','arr_terminal'].includes(key) && !/^[A-Za-z0-9]{0,8}$/.test(v)) || (['dep_airport','arr_airport'].includes(key) && !/^[A-Za-z]{3,4}$/.test(v)) || (key==='flight_no' && !/^[A-Za-z0-9]{2,8}$/.test(v)))throw fail();
+ }
+ return normalized;
+}
