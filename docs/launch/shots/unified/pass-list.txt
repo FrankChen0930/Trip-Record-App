@@ -1,4 +1,4 @@
-PASS D free >= 50 GiB (66.94 GiB)
+PASS D free >= 50 GiB (67.29 GiB)
 PASS fresh p: teardown then up
 PASS AI Import disabled before production SQL 01..08
 PASS production legacy bridge installed on p with synthetic owner; Import stays disabled
@@ -19,5 +19,5 @@ PASS UI Chromium actual p App: mobile 390x844 + desktop 1280x800; consent/connec
 PASS 11 revoke client 1 immediate read/refresh refusal; independent client 2 works
 PASS 11 suspend A: current token immediately refused; refresh refused
 PASS 11 refresh rotation: old-token reuse revokes entire grant and new access token
-PASS AI Import remains disabled; D free >= 50 GiB (66.97 GiB)
+PASS AI Import remains disabled; D free >= 50 GiB (67.26 GiB)
 PASS LOCAL_PERF_TEARDOWN_P_ONLY

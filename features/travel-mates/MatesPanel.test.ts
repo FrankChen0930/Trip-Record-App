@@ -25,7 +25,7 @@ function renderError(error: Error, date?: string) {
   '@/components/ui': { Card: 'div', Button: 'button' },
   '@/components/Modal': {},
   './webmcp': { installMatesTools: () => { registrations++; } },
-  './api': {}, './model': {}, './SummaryForm': {}, './PasteResults': {}, './mates.css': {},
+  'lucide-react': {}, './presentation': {}, './api': {}, './model': {}, './SummaryForm': {}, './PasteResults': {}, './mates.css': {},
  };
  const exports = {} as { default: ComponentType<{ tripId: string; date?: string }> };
  new Function('require', 'exports', source)((name: string) => {

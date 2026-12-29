@@ -273,6 +273,16 @@ export default function TripMasterPage() {
         stays={accommodations}
         onSelect={value => { initializedTrip.current = tripId ?? null; setActiveDay(value); setDay(value); setHighlightedId(null); }}
       />
+      <div className="detail-fab right-6 z-[400] flex flex-col gap-2 items-end">
+        <button
+          disabled={expenseLocked}
+          onClick={() => { resetForm(); setDay(activeDay); setFormOpen(true); }}
+          className="w-14 h-14 bg-[var(--color-primary)] text-on-primary rounded-2xl shadow-lg flex items-center justify-center"
+          aria-label="新增行程"
+        >
+          <Plus className="w-8 h-8" /><span>新增行程</span>
+        </button>
+      </div>
       <main className="detail-body">
         <section className="trip-detail-tiles detail-main">
 
@@ -340,16 +350,7 @@ export default function TripMasterPage() {
           </div>}
         </aside>}
       </main>
-      <div className="detail-fab fixed right-6 z-[400] flex flex-col gap-2 items-end">
-        <button
-          disabled={expenseLocked}
-          onClick={() => { resetForm(); setDay(activeDay); setFormOpen(true); }}
-          className="w-14 h-14 bg-[var(--color-primary)] text-on-primary rounded-2xl shadow-lg flex items-center justify-center"
-          aria-label="新增行程"
-        >
-          <Plus className="w-8 h-8" />
-        </button>
-      </div>
+
 
       {/* 新增/編輯行程 Modal */}
       <Modal isOpen={isFormOpen} onClose={() => setFormOpen(false)} title={editingId ? '編輯行程' : '新增行程'}>

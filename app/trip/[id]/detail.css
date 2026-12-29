@@ -1131,3 +1131,12 @@
     border-radius: 10px;
   }
 }
+
+/* Give the add action its own space beside the Day controls on small screens. */
+.detail-fab { position: fixed; }
+.detail-fab span { display: none; }
+@media (max-width: 1023px) {
+  .detail-fab { position: static; margin: 12px 16px; }
+  .detail-fab button { width: auto; min-height: 44px; padding-inline: 16px; gap: 8px; }
+  .detail-fab span { display: inline; font-size: 14px; font-weight: 700; }
+}
