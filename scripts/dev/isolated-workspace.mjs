@@ -9,7 +9,7 @@ export const sourcePaths = [
   'app', 'components', 'features', 'lib', 'stores', 'public', 'scripts',
   'tests/e2e', 'tests/helpers', // scripts/demo reuses the mock backend; Next type-checks both.
   'package.json', 'tsconfig.json', 'tsconfig.check.json', 'env.check.d.ts',
-  'next-env.d.ts', 'next.config.ts', 'postcss.config.mjs',
+  'next.config.ts', 'postcss.config.mjs',
   'supabase/config.jsonc', 'supabase/migrations', 'supabase/seed.sql', 'supabase/local-storage.sql',
 ];
 const excluded = name => name.startsWith('.env') || ['node_modules', '.next', '.git', '.temp'].includes(name);

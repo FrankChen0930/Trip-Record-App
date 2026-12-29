@@ -108,9 +108,9 @@ export async function seedUiux(s) {
     insert into trip_expenses(trip_id,item_name,amount,payer,participants,split_type,is_transfer) values
       (${q(tripB)},'合成午餐',900,'合成旅主',array['合成旅主','合成旅伴甲','合成旅伴乙'],'equal',false),
       (${q(tripB)},'合成交通',300,'合成旅伴甲',array['合成旅主','合成旅伴甲','合成旅伴乙'],'equal',false);
-    insert into trip_bucket_list(trip_id,category,title,note,intent,lat,lng) values
-      (${q(tripB)},'attraction','合成海岸觀景台','可投票與排入日期','discuss',35.16,129.17),
-      (${q(tripB)},'restaurant','合成晚餐候選','合成餐點','discuss',35.10,129.03);
+    insert into trip_bucket_list(id,created_at,trip_id,category,title,note,intent,lat,lng) values
+      (${q(uid(120))},'2035-01-01T00:00:00Z',${q(tripB)},'attraction','合成海岸觀景台','可投票與排入日期','discuss',35.16,129.17),
+      (${q(uid(121))},'2035-01-01T00:00:01Z',${q(tripB)},'restaurant','合成晚餐候選','合成餐點','discuss',35.10,129.03);
     insert into trip_journals(trip_id,day,content) values(${q(tripB)},1,'合成日記：抵達港邊，準備明日散步。');
     insert into trip_memos(trip_id,content,type,sort_order) values(${q(tripB)},'合成提醒：集合時帶水','text',0);
     update app_import.state set enabled=false;
