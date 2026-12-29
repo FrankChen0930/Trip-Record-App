@@ -16,7 +16,8 @@ const query=()=>new URLSearchParams({client_id:id(1),redirect_uri:config.redirec
 async function configured(run:()=>Promise<void>){const old=Object.fromEntries(Object.keys(env).map(k=>[k,process.env[k]]));Object.assign(process.env,env);try{await run();}finally{for(const [k,v] of Object.entries(old))if(v===undefined)delete process.env[k];else process.env[k]=v;}}
 const backed=[...tier2Operations,'add_expense','propose_shared_update'];
 test('missing/umbrella scope resolves enabled superset; explicit old scope stays exact',()=>{
- for(const scope of [undefined,'trip_record','trip_record list_trips']){const q=query();if(scope)q.set('scope',scope);assert.deepEqual(authorizationInput(q,config).scopes,[...operations]);}
+ for(const scope of [undefined,'trip_record','trip_record list_trips']){const q=query();if(scope)q.set('scope',scope);assert.deepEqual(authorizationInput(q,config,true).scopes,[...operations]);}
+ for(const scope of [undefined,'','   ']){const q=query();if(scope!==undefined)q.set('scope',scope);assert.throws(()=>authorizationInput(q,config),/invalid_scope/);}
  const old=query();old.set('scope','list_trips get_itinerary');assert.deepEqual(authorizationInput(old,config).scopes,['list_trips','get_itinerary']);
  const bad=query();bad.set('scope','trip_record admin');assert.throws(()=>authorizationInput(bad,config));
 });
@@ -27,7 +28,7 @@ test('first click connects all enabled operations, accessible future trips and d
   if(name==='ai_connect_proposals_supported')return Promise.resolve({data:backed,error:null});
   assert.equal(name,'ai_connect_authorize');captured=args;return Promise.resolve({data:id(3),error:null});
  }} as unknown as SupabaseClient;
- const dependencies={store:{async client(){return {name:'合成連線'};}} as unknown as OAuthStore,authenticate:async()=>({userId:id(2),memberId:id(3),client})};
+ const dependencies={store:{async client(){return {name:'合成連線',unified_scope_default:true};}} as unknown as OAuthStore,authenticate:async()=>({userId:id(2),memberId:id(3),client})};
  const preview=await consentPreview(new Request(config.issuer+'/api/ai/connect/consent?'+query()),dependencies);
  assert.equal(preview.status,200);const data=await preview.json();
  assert.deepEqual(data.operations,enabledOperations(backed,true));assert.equal(data.expiresInDays,null);
@@ -96,4 +97,13 @@ test('legacy spectator collaboration reaches the mates SQL guard over HTTP and M
  }
  const f=connection();f.c.context=mockFixture().context('summary');
  await assert.rejects(runOperation(f.c,'add_candidates',input,config.issuer));assert.deepEqual(f.calls,[]);
+}));
+
+test('activity dispatch uses the explicit consent marker, even when a migrated grant has write_mode',()=>configured(async()=>{
+ const old=connection('propose');
+ await assert.rejects(runOperation(old.c,'list_activity',{tripId:trip},config.issuer),/INVALID_INPUT/);
+ assert.deepEqual(old.calls,[]);
+ const fresh=connection();fresh.c.grant.unified_activity=true;
+ await runOperation(fresh.c,'list_activity',{tripId:trip},config.issuer);
+ assert.deepEqual(fresh.calls,['ai_unified_activity']);
 }));

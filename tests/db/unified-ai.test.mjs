@@ -6,8 +6,11 @@ import {pgliteFixture} from '../../scripts/ai-ops/pglite.mjs';
 import {executeRead} from '../../lib/ai-ops/service.ts';
 import {SupabaseReadPort} from '../../lib/ai-ops/port.ts';
 import {SupabaseRepository} from '../../lib/server/repository.ts';
-import {OAuthStore,hashToken,opaqueToken} from '../../lib/ai-connect/oauth.ts';
-let f,db,owner,client,oldGrant,oldClient,oldExpiry,oldMates;
+import {OAuthStore,hashToken,opaqueToken,enabledOperations} from '../../lib/ai-connect/oauth.ts';
+import {runOperation} from '../../lib/ai-connect/operations.ts';
+import {consentPreview,oauthEndpoint} from '../../lib/ai-connect/http.ts';
+import {tier2Operations} from '../../lib/ai-connect/unified-input.ts';
+let f,db,owner,client,oldGrant,oldClient,oldExpiry,oldMates,oldActivity;
 const config={issuer:'https://synthetic.invalid',resource:'https://synthetic.invalid/api/mcp',redirects:['https://callback.example.test/oauth']};
 const verifier='v'.repeat(43),challenge=createHash('sha256').update(verifier).digest('base64url');
 async function rpc(name,args,actor=owner,conn=db){
@@ -31,6 +34,7 @@ before(async()=>{
  oldClient=(await db.query("insert into ai_connect.clients(name,redirect_uris) values('合成舊連線',array['https://callback.example.test/oauth']) returning id")).rows[0].id;
  oldGrant=(await db.query("insert into ai_connect.grants(client_id,user_id,member_id,trip_ids,operations,resource,grant_mode) values($1,$2,$3,$4,array['list_trips'],'https://synthetic.invalid/api/mcp','trips') returning id,expires_at",[oldClient,owner.user,owner.member,[f.fixture.trip]])).rows[0];oldExpiry=oldGrant.expires_at;
  oldMates=(await db.query("insert into ai_connect.grants(client_id,user_id,member_id,trip_ids,operations,resource,grant_mode) values($1,$2,$3,'{}',array['list_trips','get_itinerary','get_shared_summary','propose_shared_update'],'https://synthetic.invalid/api/mcp','accessible') returning id,expires_at",[oldClient,owner.user,owner.member])).rows[0];
+ oldActivity=(await db.query("insert into ai_connect.grants(client_id,user_id,member_id,trip_ids,operations,resource) values($1,$2,$3,$4,array['list_activity'],'https://synthetic.invalid/api/mcp') returning id",[oldClient,owner.user,owner.member,[f.fixture.trip]])).rows[0];
  await db.exec(await readFile(new URL('../../supabase/production/ai/07_unified_ai.sql',import.meta.url),'utf8'));
  await db.exec(await readFile(new URL('../../supabase/production/ai/08_shared_bookings.sql',import.meta.url),'utf8'));
  client=(await db.query("insert into ai_connect.clients(name,redirect_uris) values('合成 unified',array['https://callback.example.test/oauth']) returning id")).rows[0].id;
@@ -396,6 +400,182 @@ test('existing-booking tidy remains preview plus one confirmation, idempotent be
  await db.exec(await readFile(new URL('../../supabase/production/ai/08_shared_bookings.sql',import.meta.url),'utf8'));assert.deepEqual(await sources(),before);
  assert.equal((await rpc('app_mates_read',{p_trip:tid})).items.length,2);
 });
+// Keep this inventory tied to the live PG17 FK graph, including descendants of
+// descendants. Each actual table gets a later no-op UPDATE, so snapshot equality
+// alone cannot accidentally make its undo pass.
+async function seedDependencies(tid){
+ const ids={},rows=new Map();
+ const add=async(table,value)=>{
+  const keys=Object.keys(value),q=k=>'"'+k+'"';
+  const result=(await db.query(`insert into ${table} (${keys.map(q)}) values (${keys.map((_,n)=>'$'+(n+1))}) returning to_jsonb(${table.split('.').at(-1)}.*) row`,keys.map(k=>value[k] && typeof value[k]==='object' && !Array.isArray(value[k])?JSON.stringify(value[k]):value[k]))).rows[0].row;
+  rows.set(table,result);return result.id;
+ };
+ const m=f.fixture.actors[1].member;
+ ids.plan=await add('public.trip_plans',{trip_id:tid,name:'合成相依草案'});
+ ids.candidate=await add('public.trip_bucket_list',{trip_id:tid,category:'restaurant',title:'合成相依候選'});
+ ids.item=await add('public.trip_itinerary',{trip_id:tid,plan_id:ids.plan,candidate_id:ids.candidate,day:1,location:'合成相依站',start_time:'10:00',end_time:'11:00'});
+ ids.flight=await add('public.flight_segments',{trip_id:tid,flight_no:'ZZ001',dep_local:'2035-01-16T09:00',arr_local:'2035-01-16T12:00',dep_tz:'Asia/Taipei',arr_tz:'Asia/Seoul'});
+ ids.stay=await add('public.lodging_stays',{trip_id:tid,name:'合成相依住宿',check_in_local:'2035-01-16T15:00',check_out_local:'2035-01-20T11:00',tz:'Asia/Seoul'});
+ ids.wallet=await add('public.wallet_items',{trip_id:tid,category:'flight',title:'合成相依錢包',created_by:m});
+ await add('public.flight_segment_passengers',{segment_id:ids.flight,member_id:m});
+ await add('public.lodging_stay_members',{stay_id:ids.stay,member_id:m});
+ await add('public.wallet_item_holders',{wallet_item_id:ids.wallet,member_id:m});
+ await add('public.trip_member_ticket_status',{itinerary_id:ids.item,member_name:'合成成員'});
+ await add('public.activity_participation',{trip_id:tid,itinerary_id:ids.item,member_id:m});
+ await add('public.actual_visits',{trip_id:tid,itinerary_id:ids.item,member_id:m,source_key:'synthetic',visit_date:'2035-01-16',place_key:'synthetic',location:'合成造訪'});
+ await add('public.booking_private_details',{owner_member_id:m,ref_type:'flight_segment',ref_id:ids.flight,booking_code:'PRIVATE-DEPENDENCY'});
+ await add('public.booking_payment_events',{id:randomUUID(),trip_id:tid,ref_type:'flight_segment',ref_id:ids.flight,created_by:m,phase:'deposit',amount_minor:1,currency:'TWD',total_minor:1,payer_member_id:m,participant_ids:[m]});
+ ids.list=await add('public.candidate_lists',{trip_id:tid,name:'合成清單'});
+ await add('public.candidate_list_items',{trip_id:tid,list_id:ids.list,candidate_id:ids.candidate});
+ await add('public.candidate_votes',{trip_id:tid,candidate_id:ids.candidate,member_id:m,preference:3});
+ await add('public.candidate_private_notes',{trip_id:tid,candidate_id:ids.candidate,member_id:m,note:'PRIVATE-DEPENDENCY'});
+ await add('public.trip_plan_snapshots',{trip_id:tid,plan_id:ids.plan,version:1,items:[]});
+ await add('public.trip_accommodations',{trip_id:tid,day:1,name:'合成舊住宿'});
+ await add('public.transport_segments',{trip_id:tid,mode:'walk'});
+ await add('public.trip_category_budgets',{trip_id:tid,category:'food',currency:'TWD',amount_minor:1});
+ await add('public.trip_expenses',{trip_id:tid,item_name:'合成支出',amount:1,payer:'合成成員',participants:[]});
+ await add('public.trip_fx_rates',{trip_id:tid,currency:'KRW',rate_to_base:1,recorded_by:m});
+ await add('public.trip_journals',{trip_id:tid,day:1,content:'合成日記'});
+ await add('public.trip_memos',{trip_id:tid,content:'合成備忘'});
+ await add('public.trip_photos',{trip_id:tid,day:1,url:'https://example.test/synthetic.jpg'});
+ await add('public.trip_lifecycle_events',{trip_id:tid,actor_member_id:m,from_state:'planning',to_state:'ongoing',reason:'合成事件',version:1});
+ await add('public.trip_participants',{trip_id:tid,member_id:m,kind:'group_member'});
+ await add('public.legacy_trip_access',{trip_id:tid,member_id:m});
+ ids.invitation=await add('public.invitations',{trip_id:tid,token_hash:Buffer.from(randomUUID()).toString('hex'),target_type:'trip',group_id:f.fixture.group,created_by:m});
+ await add('public.invitation_receipts',{invitation_id:ids.invitation,user_id:f.fixture.actors[1].user,member_id:m});
+ await add('public.invite_applications',{invitation_id:ids.invitation,applicant_user_id:f.fixture.actors[1].user});
+ await add('app_mates.invites',{id:ids.invitation,trip_id:tid});
+ await add('app_mates.planners',{trip_id:tid,member_id:m});
+ ids.shared=(await db.query('select id from app_mates.items where source_id=$1',[ids.flight])).rows[0].id;
+ await add('app_mates.proposals',{trip_id:tid,actor:m,user_id:f.fixture.actors[1].user,request_id:randomUUID(),item_id:ids.shared,expected_version:1,input:{},before_data:{},value:{}});
+ await add('app_mates.tidy_receipts',{trip_id:tid,actor:m,request_id:randomUUID(),preview:[],result:{}});
+ await add('app_preferences.trip_values',{trip_id:tid,member_id:m});
+ await add('app_destinations.settings',{trip_id:tid});
+ await add('app_destinations.segments',{trip_id:tid,position:1,country:'合成國',city:'合成市',start_date:'2035-01-16',end_date:'2035-01-20',language:'zh-TW',currency:'TWD',timezone:'Asia/Taipei',lat:0,lng:0});
+ await add('app_phase1.owner_maintenance',{owner_id:owner.user,trip_id:tid,reason:'合成測試',expires_at:'2035-01-20T00:00Z'});
+ ids.batch=await add('app_import.batches',{actor:m,trip:tid,request_id:randomUUID(),content:{},receipt:{}});
+ await add('app_import.changes',{batch:ids.batch,ref:'synthetic',kind:'candidate',target:ids.candidate,written_row:{}});
+ await add('app_import.previews',{actor:m,trip:tid,hash:'synthetic',body:{}});
+ ids.legacyBatch=await add('public.import_batches',{actor:owner.user,target:tid,request_id:randomUUID(),content:{}});
+ await add('public.import_batch_items',{batch_id:ids.legacyBatch,client_ref:'synthetic',target_id:ids.candidate,written_row:{}});
+ await add('public.import_sources',{trip_id:tid,batch_id:ids.batch,client_ref:'synthetic',target_id:ids.candidate,author:owner.user,source:{visibility:'trip'}});
+ await add('ai_ops_p4b2.confirmations',{actor:owner.user,member:m,trip:tid,operation:'add_candidates',request_id:randomUUID(),content:{},body:{}});
+ await add('ai_ops_p4b3.confirmations',{actor:owner.user,member:m,trip:tid,request_id:randomUUID(),content:{},identity:{},preview:{}});
+ await add('public.travel_timeline_refs',{trip_id:tid,ref_type:'flight_segment',ref_id:ids.flight});
+ await add('app_mates.history',{trip_id:tid,entity_id:ids.shared,entity_kind:'item',actor:m,request_id:randomUUID(),origin:'manual',request:{},after_data:{}});
+ // Automatic source publication creates shared items.
+ for(const table of ['public.trips','public.travel_timeline_refs','app_mates.items','app_mates.history']){
+  rows.set(table,(await db.query(`select to_jsonb(t) row from ${table} t where ${table==='public.trips'?'id':'trip_id'}=$1 limit 1`,[tid])).rows[0].row);
+ }
+ return rows;
+}
+test('every FK dependency and polymorphic booking-private dependency advances revision and refuses undo after a later edit',async t=>{
+ const g=await grant(),created=await op(g,'create_trip',{requestId:randomUUID(),name:'合成完整相依圖',startDate:'2035-01-16',endDate:'2035-01-20',timezone:'Asia/Taipei'}),tid=created.tripId;
+ const rows=await seedDependencies(tid);
+ const graph=(await db.query(`with recursive deps(rel) as (select 'public.trips'::regclass::oid union select c.conrelid from pg_constraint c join deps d on c.confrelid=d.rel where c.contype='f') select n.nspname||'.'||c.relname name from deps join pg_class c on c.oid=rel join pg_namespace n on n.oid=c.relnamespace order by 1`)).rows.map(r=>r.name);
+ assert.deepEqual([...rows.keys()].filter(k=>k!=='public.booking_private_details').sort(),graph);
+ for(const [table,row] of rows)await t.test(table,async()=>{
+  const r=await op(g,'add_candidates',input(tid));
+  const column=Object.keys(row)[0];
+  const keys=(await db.query(`select a.attname from pg_constraint c cross join unnest(c.conkey) k join pg_attribute a on a.attrelid=c.conrelid and a.attnum=k where c.conrelid=$1::regclass and c.contype='p'`,[table])).rows.map(r=>r.attname);
+  const selector=Object.fromEntries(keys.map(k=>[k,row[k]]));
+  const before=(await db.query(`select to_jsonb(t) row from ${table} t where to_jsonb(t) @> $1::jsonb limit 1`,[JSON.stringify(selector)])).rows[0].row;
+  const revision=(await db.query('select revision from ai_unified.revisions where trip_id=$1',[tid])).rows[0].revision;
+  // Same-value update stands for a later write (including another member's private data).
+  await db.query(`update ${table} set "${column}"="${column}" where to_jsonb(${table.split('.').at(-1)}) @> $1::jsonb`,[JSON.stringify(selector)]);
+  assert.ok(Number((await db.query('select revision from ai_unified.revisions where trip_id=$1',[tid])).rows[0].revision)>Number(revision),table);
+  await assert.rejects(undo(g,tid,r.operationId),/UNDO_CONFLICT/);
+  assert.equal((await db.query('select count(*)::int n from trip_bucket_list where id=$1',[r.createdIds[0]])).rows[0].n,1);
+  // Versioned source triggers can advance metadata, but the row must survive.
+  assert.ok((await db.query(`select count(*)::int n from ${table} t where to_jsonb(t)->$1=$2::jsonb`,[column,JSON.stringify(before[column])])).rows[0].n>0);
+ });
+});
+
+async function operationConnection(g,actor=owner){
+ const record=(await db.query('select * from ai_connect.grants where id=$1',[g])).rows[0];
+ const appClient=f.client(actor===owner?'organizer':'member');
+ return {grant:{...record,trip_ids:await rpc('ai_connect_effective_trips',{p_grant:g},actor)},context:{userId:actor.user,memberId:actor.member,repository:new SupabaseRepository(appClient),channel:'human',now:()=>new Date().toISOString()},port:{},client:{async rpc(name,args){try{return {data:await rpc(name,args,actor),error:null};}catch(error){return {data:null,error};}}},async recheck(){}};
+}
+test('pre-07 v4 activity grant keeps only own undoable import batches; fresh consent sees unified ledger without private fields',async()=>{
+ const tid=f.fixture.trip,g=await grant(),other=f.fixture.actors[1];
+ const unified=await op(g,'add_candidates',input(tid,'合成共同活動'));
+ const candidate=unified.createdIds[0];
+ const makeBatch=async actor=>{
+  const id=randomUUID(),receipt={batchId:id,actorId:actor.member,target:{type:'trip',id:tid},requestId:randomUUID(),createdIds:[candidate],updatedIds:[]};
+  await db.query('insert into app_import.batches(id,actor,trip,request_id,content,receipt) values($1,$2,$3,$4,$5,$6)',[id,actor.user,tid,receipt.requestId,'{}',JSON.stringify(receipt)]);
+  await db.query("insert into app_import.changes(batch,ref,kind,target,written_row) select $1,'synthetic','candidate',id,to_jsonb(c) from trip_bucket_list c where id=$2",[id,candidate]);return id;
+ };
+ const own=await makeBatch(owner),theirs=await makeBatch(other);
+ await db.query("update trip_bucket_list set note='PRIVATE-ACTIVITY',link='https://example.test/manage?token=PRIVATE-ACTIVITY' where id=$1",[candidate]);
+ await db.exec('update app_import.state set enabled=true');
+ try{
+  const old=await operationConnection(oldActivity.id);
+  assert.equal(old.grant.write_mode,'propose');assert.equal(old.grant.unified_activity,false);
+  const legacy=await runOperation(old,'list_activity',{tripId:tid,onlyOwnUndoableImportBatches:true},config.issuer);
+  assert.deepEqual(legacy.data.items.map(x=>x.batchId),[own]);assert.ok(!legacy.data.items.some(x=>x.batchId===theirs));
+  assert.deepEqual(Object.keys(legacy.data.items[0]).sort(),['batchId','receiptId','requestId','undoableCount','protectedCount'].sort());
+  await assert.rejects(runOperation(old,'list_activity',{tripId:tid},config.issuer),/INVALID_INPUT/);
+  await assert.rejects(rpc('ai_unified_activity',{p_grant:oldActivity.id,p_trip:tid}),/NOT_FOUND/);
+  const fresh=await runOperation(await operationConnection(g),'list_activity',{tripId:tid},config.issuer);
+  assert.ok(fresh.data.items.some(x=>x.operationId===unified.operationId));
+  assert.doesNotMatch(JSON.stringify([legacy,fresh]),/PRIVATE-ACTIVITY|booking_code|payment_status|ticket_status/);
+ }finally{await db.exec('update app_import.state set enabled=false');}
+});
+test('only the new consent signature marks expanded activity access',async()=>{
+ const code=opaqueToken(),id=await rpc('ai_connect_authorize',{p_client:oldClient,p_trips:[f.fixture.trip],p_operations:['list_activity'],p_resource:config.resource,p_hash:hashToken(code),p_redirect:config.redirects[0],p_challenge:challenge,p_mode:'trips',p_excluded:[]});
+ assert.equal((await db.query('select unified_activity from ai_connect.grants where id=$1',[id])).rows[0].unified_activity,false);
+ assert.equal((await db.query('select unified_activity from ai_connect.grants where id=$1',[await grant()])).rows[0].unified_activity,true);
+});
+test('PG17 registered client generation controls omitted scope on both preview and consent; umbrella expands enabled operations',async()=>{
+ const oldEnv={...process.env};Object.assign(process.env,{AI_CONNECT_ENABLED:'true',AI_CONNECT_WRITES_ENABLED:'true',AI_CONNECT_ORIGIN:config.issuer,AI_CONNECT_ALLOWED_REDIRECT_URIS:config.redirects[0]});
+ try{
+  const registered=await store().register({client_name:'合成新註冊',redirect_uris:config.redirects},config);
+  const appClient=f.client('organizer');let consentCalls=0;
+  const clientAdapter={...appClient,rpc(name,args){if(name==='ai_connect_proposals_supported')return Promise.resolve({data:[...tier2Operations,'add_expense','propose_shared_update'],error:null});if(name==='ai_connect_authorize'){consentCalls++;return Promise.resolve({data:randomUUID(),error:null});}return appClient.rpc(name,args);}};
+  const deps={store:store(),authenticate:async()=>({userId:owner.user,memberId:owner.member,client:clientAdapter})};
+  for(const [clientId,modern] of [[oldClient,false],[registered.client_id,true]]){
+   assert.equal((await store().client(clientId,config.redirects[0])).unified_scope_default,modern);
+   for(const scope of [undefined,'','   ','trip_record']){
+    const q=new URLSearchParams({client_id:clientId,redirect_uri:config.redirects[0],response_type:'code',code_challenge:challenge,code_challenge_method:'S256',resource:config.resource});if(scope!==undefined)q.set('scope',scope);
+    const allowed=modern || scope==='trip_record';
+    const preview=await consentPreview(new Request(config.issuer+'/api/ai/connect/consent?'+q),deps);
+    assert.equal(preview.status,allowed?200:400);const body=await preview.json();
+    if(allowed)assert.deepEqual(body.operations,enabledOperations([...tier2Operations,'add_expense','propose_shared_update'],true));else assert.equal(body.error,'invalid_scope');
+    const before=consentCalls;
+    const result=await oauthEndpoint(new Request(config.issuer+'/api/ai/connect/consent',{method:'POST',headers:{origin:config.issuer,'content-type':'application/json'},body:JSON.stringify({query:q.toString()})}),'consent',deps);
+    assert.equal(result.status,allowed?200:400);assert.equal(consentCalls,before+(allowed?1:0));
+   }
+  }
+ }finally{for(const k of Object.keys(process.env))if(!(k in oldEnv))delete process.env[k];Object.assign(process.env,oldEnv);}
+});
+test('activity omits planning snapshots after the caller loses the App planning gate',async()=>{
+ const tid=f.fixture.trip,g=await grant(),c=await op(g,'add_candidates',input(tid,'PRIVATE-HIDDEN-CANDIDATE'));
+ const draft=await op(g,'create_plan_draft',{scope:{tripId:tid,requestId:randomUUID()},name:'PRIVATE-HIDDEN-DRAFT',active:false,placements:[{candidateId:c.createdIds[0],day:1,start:'09:00',end:'10:00'}]});
+ await db.query("update trips set legacy_eligible=true where id=$1",[tid]);
+ try{
+  const activity=await rpc('ai_unified_activity',{p_grant:g,p_trip:tid});
+  assert.ok(activity.items.some(x=>x.operationId===draft.operationId));
+  assert.doesNotMatch(JSON.stringify(activity),/PRIVATE-HIDDEN/);
+ }finally{await db.query('update trips set legacy_eligible=false where id=$1',[tid]);}
+});
+test('later participation, trip preferences, shared history and timeline edits survive refused undo',async()=>{
+ const g=await grant(),mate=f.fixture.actors[1];
+ const added=await op(g,'add_itinerary_item',{scope:{tripId:f.fixture.trip,requestId:randomUUID()},item:{name:'合成參與站',day:1,start:'15:00',end:'16:00'}});
+ await rpc('app_set_activity_participation',{p_trip:f.fixture.trip,p_item:added.id,p_skipped:true,p_group:'合成同行'},mate);
+ await assert.rejects(undo(g,f.fixture.trip,added.operationId),/UNDO_CONFLICT/);
+ assert.equal((await db.query('select skipped from activity_participation where itinerary_id=$1',[added.id])).rows[0].skipped,true);
+ for(const dependency of ['preferences','history','timeline']){
+  const c=await op(g,'create_trip',{requestId:randomUUID(),name:'合成相依撤銷',startDate:'2035-01-16',endDate:'2035-01-20',timezone:'Asia/Taipei',flights:[flight()]});
+  if(dependency==='preferences')await db.query('insert into app_preferences.trip_values(trip_id,member_id) values($1,$2)',[c.tripId,owner.member]);
+  if(dependency==='history')await db.query("insert into app_mates.history(trip_id,entity_id,entity_kind,actor,request_id,origin,request,after_data) select $1,id,'item',$2,$3,'manual','{}','{}' from app_mates.items where trip_id=$1 limit 1",[c.tripId,mate.member,randomUUID()]);
+  if(dependency==='timeline')await db.query('update travel_timeline_refs set ref_id=ref_id where trip_id=$1',[c.tripId]);
+  await assert.rejects(undo(g,c.tripId,c.operationId),/UNDO_CONFLICT/);
+  assert.equal((await db.query('select count(*)::int n from trips where id=$1',[c.tripId])).rows[0].n,1);
+  const table={preferences:'app_preferences.trip_values',history:'app_mates.history',timeline:'public.travel_timeline_refs'}[dependency];
+  assert.ok((await db.query(`select count(*)::int n from ${table} where trip_id=$1`,[c.tripId])).rows[0].n>0);
+ }
+});
+
 test('rollback preserves finite old grants and restores baseline routines without leaving writer privileges',async()=>{
  const before=(await db.query('select signature,definition from ai_unified.baseline order by signature')).rows;
  // Explicit disposal of only this suite's synthetic new-grant fixtures.

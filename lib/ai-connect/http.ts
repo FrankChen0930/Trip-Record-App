@@ -42,8 +42,9 @@ export async function oauthEndpoint(request: Request, action: 'metadata'|'resour
   }
   const body = await boundedJson(request);
   if (Object.keys(body).some(k=>!['query','tripIds','operations','grantMode','excludedTripIds','preset','writeMode'].includes(k)) || typeof body.query !== 'string') throw new OAuthError('invalid_request');
-  const input = authorizationInput(new URLSearchParams(body.query),config);
+  let input = authorizationInput(new URLSearchParams(body.query),config,true);
   const client = await (dependencies.store??configuredStore()).client(input.clientId,input.redirect);if (!client) throw new OAuthError('invalid_client');
+  input = authorizationInput(new URLSearchParams(body.query),config,client.unified_scope_default===true);
   const ctx = await createRequestContext(request,{authenticate:async()=>auth});
   const readiness=await auth.client.rpc('ai_connect_proposals_supported');
   const enabled=enabledOperations(Array.isArray(readiness.data)?readiness.data:[],process.env.AI_CONNECT_WRITES_ENABLED==='true');
@@ -72,8 +73,9 @@ export async function consentPreview(request: Request, dependencies: Dependencie
  try {
   const config = oauthConfig();checkRequest(request,config);
   const auth = await (dependencies.authenticate??requireMember)(request);
-  const input = authorizationInput(new URL(request.url).searchParams,config);
+  let input = authorizationInput(new URL(request.url).searchParams,config,true);
   const client = await (dependencies.store??configuredStore()).client(input.clientId,input.redirect);if(!client) throw new OAuthError('invalid_client');
+  input = authorizationInput(new URL(request.url).searchParams,config,client.unified_scope_default===true);
   const r = await auth.client.rpc('app_trip_summaries').select('id,name').order('id').limit(100);
   if(r.error) throw new OAuthError('temporarily_unavailable',503);
   const ready=await auth.client.rpc('ai_connect_proposals_supported');

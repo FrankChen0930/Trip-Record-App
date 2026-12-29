@@ -15,6 +15,8 @@ do $rollback$ declare r record;begin
  for r in select * from ai_unified.constraints_baseline where definition like '%expires_at%' or definition like '%operations%' loop execute format('alter table ai_connect.grants add constraint %I %s',r.conname,r.definition);end loop;
  alter table ai_connect.grants alter column expires_at set default now()+interval '30 days';
  alter table ai_connect.grants drop column write_mode;
+ alter table ai_connect.grants drop column unified_activity;
+ alter table ai_connect.clients drop column unified_scope_default;
  drop owned by ai_unified_writer cascade;
  drop schema ai_unified cascade;
  drop role ai_unified_writer;

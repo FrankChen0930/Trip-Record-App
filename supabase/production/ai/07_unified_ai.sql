@@ -18,6 +18,9 @@ do $$ declare r record;begin
  execute format('alter table ai_connect.grants drop constraint %I',r.conname);end loop;
 end $$;
 alter table ai_connect.grants add column write_mode text not null default 'propose' check(write_mode in ('direct','propose','read_only'));
+alter table ai_connect.grants add column unified_activity boolean not null default false;
+alter table ai_connect.clients add column unified_scope_default boolean not null default false;
+alter table ai_connect.clients alter column unified_scope_default set default true;
 alter table ai_connect.grants alter column expires_at set default 'infinity';
 alter table ai_connect.grants add constraint unified_operations check(cardinality(operations) between 1 and 32 and operations <@ array['list_trips','get_itinerary','list_candidates','get_vote_summary','list_drafts','list_activity','add_candidates','create_plan_draft','undo_action','create_trip','add_flight','add_lodging','add_expense','get_shared_summary','propose_shared_update','update_flight','update_lodging','assign_owner','claim_owner','set_planner','set_booking_status','add_itinerary_item','update_itinerary_item','undo_operation']::text[]);
 create or replace function public.ai_connect_authorize(p_client uuid,p_trips uuid[],p_operations text[],p_resource text,p_hash text,p_redirect text,p_challenge text,p_mode text,p_excluded uuid[],p_write_mode text) returns uuid
@@ -27,18 +30,16 @@ language plpgsql security definer set search_path='' as $$ declare gid uuid; beg
  or not exists(select 1 from ai_connect.clients where id=p_client and enabled and p_redirect=any(redirect_uris)) then raise exception 'CONSENT_REFUSED';end if;
  -- Serializes reconsent for this user/client; cancel never reaches this transaction.
  perform pg_advisory_xact_lock(hashtextextended(app_import.uid()::text||p_client::text,0));
- insert into ai_connect.grants(client_id,user_id,member_id,trip_ids,operations,resource,grant_mode,excluded_trip_ids,revoked_at,write_mode)
- values(p_client,app_import.uid(),public.app_current_member_id(),p_trips,p_operations,p_resource,p_mode,p_excluded,'infinity',p_write_mode) returning id into gid;
+ insert into ai_connect.grants(client_id,user_id,member_id,trip_ids,operations,resource,grant_mode,excluded_trip_ids,revoked_at,write_mode,unified_activity)
+ values(p_client,app_import.uid(),public.app_current_member_id(),p_trips,p_operations,p_resource,p_mode,p_excluded,'infinity',p_write_mode,true) returning id into gid;
  insert into ai_connect.codes(hash,grant_id,redirect_uri,challenge) values(p_hash,gid,p_redirect,p_challenge);
  -- Infinity is the pending marker: every existing authorization guard refuses it.
  -- Only the broker activation RPC can clear it after a validated code exchange.
  return gid;
 end $$;
 
-create or replace function public.ai_connect_authorize(p_client uuid,p_trips uuid[],p_operations text[],p_resource text,p_hash text,p_redirect text,p_challenge text,p_mode text,p_excluded uuid[]) returns uuid
-language sql security invoker set search_path='' as $$
- select public.ai_connect_authorize(p_client,p_trips,p_operations,p_resource,p_hash,p_redirect,p_challenge,p_mode,p_excluded,'propose')
-$$;
+-- Keep the original seven/nine-argument consent routines and their owners.
+-- Their inserts use unified_activity=false; only the new signature opts in.
 create or replace function public.ai_connect_connections() returns jsonb language sql security definer set search_path='' as $$
  select coalesce(jsonb_agg(jsonb_build_object('id',g.id,'client',coalesce(c.name,'已停用的連線'),'trips',g.trip_ids,'mode',g.grant_mode,'exclusions',g.excluded_trip_ids,'operations',g.operations,'writeMode',g.write_mode,'expiresAt',case when isfinite(g.expires_at) then g.expires_at::text else null end,'revokedAt',g.revoked_at) order by g.created_at desc),'[]'::jsonb)
  from ai_connect.grants g left join ai_connect.clients c on c.id=g.client_id where g.user_id=app_import.uid()
@@ -54,6 +55,42 @@ create table ai_unified.operations(
 create table ai_unified.revisions(trip_id uuid primary key,revision bigint not null default 0);
 create table ai_unified.changes(seq bigint generated always as identity primary key,operation_id uuid not null references ai_unified.operations,
  table_name text not null,row_id uuid not null,before_data jsonb,after_data jsonb,unique(operation_id,table_name,row_id));
+-- Follow every FK descendant of trips, including internal tables without trip_id.
+-- This helper is owned by the installer so RLS cannot hide a dependency from undo.
+create function ai_unified.dependency_trip(p_table oid,p_row jsonb,p_seen oid[] default '{}') returns uuid
+language plpgsql security definer set search_path='' as $$
+declare c record;parent jsonb;predicate text;tid uuid;begin
+ if p_table='public.trips'::regclass then return (p_row->>'id')::uuid;end if;
+ if p_table=any(p_seen) then return null;end if;
+ if p_row ? 'trip_id' then return (p_row->>'trip_id')::uuid;end if;
+ if p_row ? 'trip' then return (p_row->>'trip')::uuid;end if;
+ for c in select * from pg_catalog.pg_constraint where conrelid=p_table and contype='f' loop
+  select string_agg(format('to_jsonb(t)->%L=$1->%L',b.attname,a.attname),' and ')
+  into predicate from unnest(c.conkey,c.confkey) k(a,b)
+  join pg_catalog.pg_attribute a on a.attrelid=c.conrelid and a.attnum=k.a
+  join pg_catalog.pg_attribute b on b.attrelid=c.confrelid and b.attnum=k.b;
+  execute format('select to_jsonb(t) from %s t where %s',c.confrelid::regclass,predicate) into parent using p_row;
+  if parent is not null then
+   tid:=ai_unified.dependency_trip(c.confrelid,parent,p_seen||p_table);
+   if tid is not null then return tid;end if;
+  end if;
+ end loop;
+ return null;
+end $$;
+revoke all on function ai_unified.dependency_trip(oid,jsonb,oid[]) from public,anon,authenticated,ai_connect_broker;
+grant execute on function ai_unified.dependency_trip(oid,jsonb,oid[]) to ai_unified_writer;
+create function ai_unified.install_dependency_guards() returns void
+language plpgsql set search_path='' as $$ declare t record;begin
+ for t in with recursive deps(rel) as (
+  select 'public.trips'::regclass::oid union
+  select c.conrelid from pg_catalog.pg_constraint c join deps d on c.confrelid=d.rel where c.contype='f'
+ ) select rel from deps loop
+  if not exists(select 1 from pg_catalog.pg_trigger where tgrelid=t.rel and tgname='unified_capture') then
+   execute format('create trigger unified_capture after insert or update or delete on %s for each row execute function ai_unified.capture()',t.rel::regclass);
+  end if;
+ end loop;
+end $$;
+revoke all on function ai_unified.install_dependency_guards() from public,anon,authenticated,ai_connect_broker;
 -- A revision is advanced even for an edit that restores the same values. Undo cannot erase later edits.
 create function ai_unified.capture() returns trigger language plpgsql security definer set search_path='' as $$
 declare tid uuid; oid uuid; begin
@@ -65,6 +102,7 @@ declare tid uuid; oid uuid; begin
   elsif tg_table_name='booking_private_details' then tid:=public.travel_ref_trip(coalesce(to_jsonb(new),to_jsonb(old))->>'ref_type',(coalesce(to_jsonb(new),to_jsonb(old))->>'ref_id')::uuid);
   else select trip_id into tid from public.trip_itinerary where id=(coalesce(to_jsonb(new),to_jsonb(old))->>'itinerary_id')::uuid;end if;
  end if;
+ if tid is null then tid:=ai_unified.dependency_trip(tg_relid,coalesce(to_jsonb(new),to_jsonb(old)));end if;
  if tid is null then return coalesce(new,old);end if;
  insert into ai_unified.revisions(trip_id,revision) values(tid,1) on conflict(trip_id) do update set revision=ai_unified.revisions.revision+1;
  if tg_table_name not in ('trips','trip_bucket_list','trip_plans','trip_itinerary','flight_segments','lodging_stays','wallet_items') then return coalesce(new,old);end if;
@@ -81,6 +119,7 @@ do $$ declare t text;begin
  execute format('create trigger unified_capture after insert or update or delete on public.%I for each row execute function ai_unified.capture()',t);
  end loop;
 end $$;
+select ai_unified.install_dependency_guards();
 -- Restricted role: App edit predicates still apply; no global Import gate is changed.
 grant execute on function public.travel_can_edit(uuid),public.travel_ref_trip(text,uuid),public.app_can_read_trip(uuid),public.app_is_active_member(),public.app_current_member_id(),public.app_trip_writable(uuid),public.app_trip_role(uuid),public.app_member_group_ids(),public.app_save_travel_booking(text,uuid,integer,jsonb,uuid[]),public.app_travel_booking_members(text,uuid),public.ai_connect_effective_trips(uuid),public.app_destinations_read(uuid),public.ai_create_proposal(text,uuid,uuid,text,jsonb,text,integer,uuid,jsonb),public.app_mates_read(uuid),public.app_mates_write(uuid,uuid,integer,uuid,text,jsonb,boolean),public.app_mates_planner(uuid,uuid,integer,uuid),public.app_mates_undo(uuid,uuid,uuid) to ai_unified_writer;
 do $$ declare t text;begin
@@ -362,15 +401,25 @@ language plpgsql stable set search_path='' as $$ declare r jsonb;s jsonb;k text;
  end if;
  return r;
 end $$;
+-- Planning snapshots follow the App planning gate; private tables have no projection.
+create function ai_unified.activity_visible(p_trip uuid,p_table text,p_row jsonb) returns boolean
+language sql stable set search_path='' as $$
+ select case
+ when p_table='wallet_items' then false
+ when p_table='trip_bucket_list' then app_pretrip.candidate_allowed(p_trip,p_row->>'category')
+ when p_table='trip_plans' then app_pretrip.enabled(p_trip)
+ when p_table='trip_itinerary' then app_pretrip.enabled(p_trip) or (p_row->>'plan_id') is null or (p_row->>'plan_id')=(select active_plan_id::text from public.trips where id=p_trip)
+ else p_table in ('trips','flight_segments','lodging_stays') end
+$$;
 create function public.ai_unified_activity(p_grant uuid,p_trip uuid) returns jsonb language plpgsql security definer set search_path='' as $$
 declare g ai_connect.grants;begin
  select * into g from ai_connect.grants where id=p_grant and user_id=app_import.uid() and member_id=public.app_current_member_id() and revoked_at is null and expires_at>clock_timestamp();
- if g.id is null or not 'list_activity'=any(g.operations) or not public.app_is_active_member() or not exists(select 1 from ai_connect.clients where id=g.client_id and enabled) or (not p_trip=any(public.ai_connect_effective_trips(g.id)) and (p_trip=any(g.excluded_trip_ids) or (g.grant_mode='trips' and not p_trip=any(g.trip_ids)) or exists(select 1 from public.trips where id=p_trip) or not exists(select 1 from ai_unified.operations x where x.grant_id=g.id and x.actor=g.user_id and x.client_id=g.client_id and x.trip_id=p_trip and x.result->'tripRemoved'='true'::jsonb))) then raise exception 'NOT_FOUND';end if;
+ if g.id is null or not g.unified_activity or not 'list_activity'=any(g.operations) or not public.app_is_active_member() or not exists(select 1 from ai_connect.clients where id=g.client_id and enabled) or (not p_trip=any(public.ai_connect_effective_trips(g.id)) and (p_trip=any(g.excluded_trip_ids) or (g.grant_mode='trips' and not p_trip=any(g.trip_ids)) or exists(select 1 from public.trips where id=p_trip) or not exists(select 1 from ai_unified.operations x where x.grant_id=g.id and x.actor=g.user_id and x.client_id=g.client_id and x.trip_id=p_trip and x.result->'tripRemoved'='true'::jsonb))) then raise exception 'NOT_FOUND';end if;
  if exists(select 1 from public.trips where id=p_trip) and public.app_trip_role(p_trip) not in ('organizer','participant') then raise exception 'FORBIDDEN';end if;
  return jsonb_build_object('tripVersion',coalesce((select revision from ai_unified.revisions where trip_id=p_trip),0),'items',coalesce((select jsonb_agg(x.item order by x.created_at desc) from (
  select o.created_at,jsonb_build_object('operationId',o.id,'operation',o.operation,'actor',jsonb_build_object('userId',o.actor,'clientId',o.client_id),'createdAt',o.created_at,'status',o.status,'undoOf',o.undo_of,
  'undoable',o.actor=g.user_id and o.client_id=g.client_id and o.operation<>'undo_operation' and not exists(select 1 from ai_unified.operations u where u.undo_of=o.id),
- 'changes',coalesce((select jsonb_agg(jsonb_build_object('table',ch.table_name,'id',ch.row_id,'before',ai_unified.public_row(ch.table_name,ch.before_data),'after',ai_unified.public_row(ch.table_name,ch.after_data)) order by ch.seq) from ai_unified.changes ch where ch.operation_id=o.id and ch.table_name<>'wallet_items'),'[]'::jsonb),
+ 'changes',coalesce((select jsonb_agg(jsonb_build_object('table',ch.table_name,'id',ch.row_id,'before',ai_unified.public_row(ch.table_name,ch.before_data),'after',ai_unified.public_row(ch.table_name,ch.after_data)) order by ch.seq) from ai_unified.changes ch where ch.operation_id=o.id and ai_unified.activity_visible(p_trip,ch.table_name,coalesce(ch.after_data,ch.before_data))),'[]'::jsonb),
  'collaboration',case when o.result ? 'history_id' then jsonb_build_object('before',o.result->'before','after',o.result->'after') end) item
  from ai_unified.operations o where o.trip_id=p_trip and o.status='applied' order by o.created_at desc limit 100) x),'[]'::jsonb));
 end $$;
@@ -381,12 +430,12 @@ $$;
 grant all on all tables in schema ai_unified to ai_unified_writer;
 grant usage,select on all sequences in schema ai_unified to ai_unified_writer;
 revoke all on all tables in schema ai_unified from public,anon,authenticated,ai_connect_broker;
-grant execute on function app_pretrip.candidate_allowed(uuid,text) to ai_unified_writer;
+grant execute on function app_pretrip.enabled(uuid),app_pretrip.candidate_allowed(uuid,text) to ai_unified_writer;
 grant execute on function app_import.payload(public.trip_bucket_list) to ai_unified_writer;
 grant execute on function ai_create.validate_input(text,jsonb) to ai_unified_writer;
 grant usage on schema ai_create to ai_unified_writer;
 do $$ declare r record;begin
- for r in select p.oid::regprocedure::text sig from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='ai_unified' or (n.nspname='public' and p.proname in ('ai_unified_operation','ai_unified_activity','ai_unified_member_active')) or (n.nspname='public' and p.proname='ai_connect_authorize' and p.pronargs=10) loop
+ for r in select p.oid::regprocedure::text sig from pg_proc p join pg_namespace n on n.oid=p.pronamespace where (n.nspname='ai_unified' and p.proname not in ('dependency_trip','install_dependency_guards')) or (n.nspname='public' and p.proname in ('ai_unified_operation','ai_unified_activity','ai_unified_member_active')) or (n.nspname='public' and p.proname='ai_connect_authorize' and p.pronargs=10) loop
  execute 'grant create on schema public,ai_unified to ai_unified_writer';
  execute format('alter function %s owner to ai_unified_writer',r.sig);
  execute format('revoke all on function %s from public,anon,authenticated,ai_connect_broker',r.sig);

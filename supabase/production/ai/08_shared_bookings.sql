@@ -469,4 +469,7 @@ do $$ begin
 end $$;
 revoke all on function public.app_mates_tidy_preview(uuid),public.app_mates_tidy(uuid,jsonb,uuid) from public,anon;
 grant execute on function public.app_mates_tidy_preview(uuid),public.app_mates_tidy(uuid,jsonb,uuid) to authenticated;
+do $$ begin
+ if to_regprocedure('ai_unified.install_dependency_guards()') is not null then perform ai_unified.install_dependency_guards();end if;
+end $$;
 commit;

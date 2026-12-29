@@ -42,7 +42,8 @@ async function executeOperation(connection: ReadConnection,operation: unknown,in
  const creating=operation==='create_trip';
  const tripId = operation === 'list_trips' ? undefined : typeof i.scope === 'object' && i.scope ? (i.scope as Record<string,unknown>).tripId : i.tripId;
  if (!creating && operation !== 'list_trips' && (typeof tripId !== 'string' || (!connection.grant.trip_ids.includes(tripId) && !['undo_operation','list_activity'].includes(operation)))) throw new OAuthError('NOT_FOUND',404);
- if(connection.grant.write_mode && ((tier2Operations as readonly string[]).includes(operation) || (operation==='list_activity' && !i.onlyOwnUndoableImportBatches))) {
+ if(operation==='list_activity' && connection.grant.unified_activity!==true && !connection.grant.trip_ids.includes(tripId as string)) throw new OAuthError('NOT_FOUND',404);
+ if(connection.grant.write_mode && ((tier2Operations as readonly string[]).includes(operation) || (operation==='list_activity' && connection.grant.unified_activity===true && !i.onlyOwnUndoableImportBatches))) {
   if(!connection.client) throw new OAuthError('AUTHORIZATION_UNAVAILABLE',503);
   if(operation==='list_activity') {
    if(connection.grant.trip_ids.includes(tripId as string)) await authorizeTripAction(connection.context,tripId as string,'read_summary');

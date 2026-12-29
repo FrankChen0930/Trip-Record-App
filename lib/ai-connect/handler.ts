@@ -3,7 +3,7 @@ import { executeRead } from '../ai-ops/service.ts';
 import type { ReadPort } from '../ai-ops/port.ts';
 import type { RequestContext } from '../server/context.ts';
 export interface ConnectionGrant {
- id: string; user_id: string; member_id: string; trip_ids: string[]; version: number; operations?: string[]; write_mode?: 'direct'|'propose'|'read_only'; grant_mode?: 'trips'|'created'|'accessible'; excluded_trip_ids?: string[];
+ id: string; user_id: string; member_id: string; trip_ids: string[]; version: number; operations?: string[]; unified_activity?: boolean; write_mode?: 'direct'|'propose'|'read_only'; grant_mode?: 'trips'|'created'|'accessible'; excluded_trip_ids?: string[];
 }
 export interface ReadConnection {
  grant: ConnectionGrant; context: RequestContext; port: ReadPort; client?: import('@supabase/supabase-js').SupabaseClient;

@@ -29,13 +29,13 @@ export function validateRedirect(uri: unknown, allowed: string[]): string {
  if (u.hash || u.username || u.password || (u.protocol !== 'https:' && !(u.protocol === 'http:' && u.hostname === '127.0.0.1' && process.env.NODE_ENV !== 'production'))) throw new OAuthError('invalid_redirect_uri');
  return uri;
 }
-export function authorizationInput(params: URLSearchParams, config: ReturnType<typeof oauthConfig>) {
+export function authorizationInput(params: URLSearchParams, config: ReturnType<typeof oauthConfig>, unifiedScopeDefault = false) {
  for (const key of params.keys()) if (params.getAll(key).length !== 1 || !['client_id','redirect_uri','response_type','code_challenge','code_challenge_method','state','scope','resource'].includes(key)) throw new OAuthError('invalid_request');
  const get = (k: string) => params.get(k) ?? '';
  if (get('response_type') !== 'code' || get('code_challenge_method') !== 'S256' || !/^[A-Za-z0-9_-]{43}$/.test(get('code_challenge')) ||
   !/^[0-9a-f-]{36}$/i.test(get('client_id')) || get('state').length > 2048 || get('resource') !== config.resource) throw new OAuthError('invalid_request');
  const scopes = get('scope').split(' ').filter(Boolean);
- if (scopes.some(s => !(supportedScopes as readonly string[]).includes(s))) throw new OAuthError('invalid_scope');
+ if ((!scopes.length && !unifiedScopeDefault) || scopes.some(s => !(supportedScopes as readonly string[]).includes(s))) throw new OAuthError('invalid_scope');
  return {clientId:get('client_id'),redirect:validateRedirect(get('redirect_uri'),config.redirects),challenge:get('code_challenge'),state:get('state'),scopes:!scopes.length || scopes.includes(umbrellaScope)?[...operations]:scopes,umbrella:!scopes.length || scopes.includes(umbrellaScope),resource:config.resource};
 }
 export class OAuthStore {
@@ -57,7 +57,7 @@ export class OAuthStore {
   return {client_id:client.id,client_name:body.client_name,redirect_uris:uris,token_endpoint_auth_method:'none',grant_types:['authorization_code','refresh_token'],response_types:['code']};
  }
  async client(id: string, redirect: string) {
-  return this.db.transaction(async sql => (await sql.query('select id,name from ai_connect.clients where id=$1 and enabled and $2=any(redirect_uris)',[id,redirect])).rows[0] ?? null);
+  return this.db.transaction(async sql => (await sql.query("select id,name,to_jsonb(clients)->'unified_scope_default' as unified_scope_default from ai_connect.clients where id=$1 and enabled and $2=any(redirect_uris)",[id,redirect])).rows[0] ?? null);
  }
  async exchange(params: URLSearchParams, config: ReturnType<typeof oauthConfig>) {
   const get = (key: string) => params.get(key) ?? '';
