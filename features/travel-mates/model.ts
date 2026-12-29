@@ -52,17 +52,23 @@ export function itemOnDate(item:SharedItem,date:string) {
 export function normalizePublicUrl(value:string,map=false):string {
  if(!value)return '';
  const fail=()=>new Error('請使用公開飯店介紹或地圖連結；不可包含私人訂單或存取參數。');
- if(value.length>300 || !/^https:\/\/[A-Za-z0-9.-]+(\/[^\s#]*)?$/.test(value) || /@|%|\\|[\x00-\x1f\x7f]|manage|mybooking|order|reservation|confirmation|checkout|account|login|auth|payment|secure|token|session|admin|private/i.test(value))throw fail();
+ if(value.length>300 || !/^https:\/\/[A-Za-z0-9.-]+(\/[^\s#]*)?$/.test(value) || /@|\\|[\x00-\x1f\x7f]|manage|mybooking|order|reservation|confirmation|checkout|account|login|auth|payment|secure|token|session|admin|private/i.test(value))throw fail();
  const u=new URL(value),host=u.hostname,path=value.replace(/^https:\/\/[^/]+/,'').split('?')[0]||'/';
+ if(path.includes('%'))throw fail();
  const mapHosts=['google.com','www.google.com','maps.google.com','maps.apple.com','map.naver.com','maps.naver.com','map.kakao.com'];
  const mapQuery:string[]=[];
  if(!/^[a-z0-9]+(-[a-z0-9]+)*(\.[a-z0-9]+(-[a-z0-9]+)*){1,3}$/.test(host) || host.split('.').some(label=>label.length>=24 || /^[a-f0-9]{8,}$/i.test(label) || (label.length>=12 && /[A-Za-z]/.test(label) && /[0-9]/.test(label))))throw fail();
  // Mixed-case opaque subdomains are not public property names.
  if(value.split('/')[2].split('.').some(label=>label.length>=12 && /[a-z]/.test(label) && /[A-Z]/.test(label)))throw fail();
- for(const pair of (value.split('?')[1]??'').split('&').filter(Boolean)) {
-  const [key,v]=pair.split('=');
-  if(/^(utm_(source|medium|campaign|content|term)|label|aid|ref|source)$/.test(key.toLowerCase()))continue;
-  if(map && mapHosts.includes(host) && /^(q|query|ll|sll|lat|lon|lng|address|api)$/.test(key) && /^[A-Za-z0-9一-龥_+., -]{1,150}$/.test(v??''))mapQuery.push(pair);else throw fail();
+ let query=value.includes('?')?value.slice(value.indexOf('?')+1):'';
+ try {while(query.includes('%'))query=decodeURIComponent(query);} catch {throw fail();}
+ const safePart=(part:string)=>!/([a-z][a-z0-9+.-]*:\/\/|https?:|www\.|[a-z0-9-]+\.[a-z]{2,}([/:?]|$)|@|\\|[\x00-\x1f\x7f]|manage|mybooking|order|reservation|confirmation|checkout|account|login|auth|payment|secure|token|session|admin|private|sig|pin|booking_number|[A-Za-z0-9_-]{16,})/i.test(part)
+  && !part.split(/[^A-Za-z0-9]/).some(w=>w.length>=10 && /[A-Za-z]/.test(w) && /[0-9]/.test(w));
+ for(const pair of query.split('&').filter(Boolean)) {
+  const equals=pair.indexOf('='),key=(equals<0?pair:pair.slice(0,equals)).toLowerCase(),v=equals<0?'':pair.slice(equals+1);
+  if(!safePart(key) || !safePart(v))throw fail();
+  if(/^(utm_(source|medium|campaign|content|term)|label|aid|ref|source)$/.test(key))continue;
+  if(map && mapHosts.includes(host) && /^(q|query|ll|sll|lat|lon|lng|address|api)$/.test(key) && /^[A-Za-z0-9一-龥_+., -]{1,150}$/.test(v))mapQuery.push(key+'='+v.replace(/ /g,'+'));else throw fail();
  }
  let allowed=false;
  if(map) {

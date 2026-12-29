@@ -48,6 +48,47 @@ test('legacy access and assignee candidates match normal trip visibility, no par
  await as(member,()=>assert.rejects(read(),/MATES_FORBIDDEN/));
  await db.query("update trips set visibility='group_shared' where id=$1",[trip]);
 });
+test('content visibility and participant narrowing apply identically to access and assignees',async()=>{
+ const id=randomUUID();
+ await as(owner,()=>db.query("insert into trips(id,name,group_id,start_date,end_date) values($1,'合成權限旅程',$2,'2035-01-16','2035-01-20')",[id,f.fixture.group]));
+ await db.query('delete from trip_participants where trip_id=$1',[id]);
+ const [, , spectator]=f.fixture.actors;
+ await db.query("insert into group_members(group_id,member_id,role) values($1,$2,'member') on conflict(group_id,member_id) do nothing",[f.fixture.group,spectator.member]);
+ // The owner remains the organizer even when someone else is the first participant.
+ for(const visibility of ['private','limited','group_shared']) {
+  await db.query('update trips set visibility=$2 where id=$1',[id,visibility]);
+  for(const a of [owner,member,spectator,stranger]) {
+   const normal=await as(a,()=>rpc('app_trip_shared_content',[id]));
+   const allowed=(await db.query('select app_mates.participant($1,$2) ok',[id,a.member])).rows[0].ok;
+   assert.equal(allowed,normal!==null,`${visibility}: ${a.member}`);
+   if(!allowed)await as(a,async()=>{
+    for(const name of ['app_mates_read','app_mates_shared_summary','app_mates_tidy_preview'])await assert.rejects(rpc(name,[id]),/MATES_FORBIDDEN/);
+    await assert.rejects(rpc('app_mates_write',[id,null,0,randomUUID(),'manual',{kind:'lodging',summary:{name:'合成住宿',check_in:'2035-01-16',check_out:'2035-01-20'},status:'pending',assignee:null},true]),/MATES_FORBIDDEN/);
+   });
+  }
+ }
+ await as(owner,()=>rpc('app_add_trip_participant',[id,member.member]));
+ let snapshot=await as(owner,()=>rpc('app_mates_read',[id]));
+ assert.ok(snapshot.participants.some(p=>p.id===owner.member));
+ assert.ok(snapshot.participants.some(p=>p.id===member.member));
+ assert.ok(!snapshot.participants.some(p=>p.id===spectator.member));
+ await as(spectator,()=>assert.rejects(rpc('app_mates_read',[id]),/MATES_FORBIDDEN/));
+ const value={kind:'lodging',summary:{name:'合成住宿',check_in:'2035-01-16',check_out:'2035-01-20'},status:'pending',assignee:spectator.member};
+ await as(owner,()=>assert.rejects(rpc('app_mates_write',[id,null,0,randomUUID(),'manual',value,true]),/MATES_ASSIGNEE/));
+ await as(owner,()=>rpc('app_mates_write',[id,null,0,randomUUID(),'manual',{...value,assignee:owner.member},true]));
+ // A group admin still needs normal content visibility.
+ await db.query("update group_members set role='admin' where group_id=$1 and member_id=$2",[f.fixture.group,spectator.member]);
+ snapshot=await as(spectator,()=>rpc('app_mates_read',[id]));
+ assert.ok(snapshot.participants.some(p=>p.id===spectator.member));
+ await db.query("update trips set visibility='limited' where id=$1",[id]);
+ await as(spectator,()=>assert.rejects(rpc('app_mates_read',[id]),/MATES_FORBIDDEN/));
+ assert.ok(!(await as(owner,()=>rpc('app_mates_read',[id]))).participants.some(p=>p.id===spectator.member));
+ await db.query("update group_members set role='member' where group_id=$1 and member_id=$2",[f.fixture.group,spectator.member]);
+ await db.query("update trip_members set status='suspended' where id=$1",[member.member]);
+ await as(member,()=>assert.rejects(rpc('app_mates_read',[id]),/MATES_FORBIDDEN/));
+ assert.ok(!(await as(owner,()=>rpc('app_mates_read',[id]))).participants.some(p=>p.id===member.member));
+ await db.query("update trip_members set status='active' where id=$1",[member.member]);
+});
 test('legacy tidy preview is public, version-safe, transactional and idempotent',async()=>{
  assert.equal((await as(owner,read)).items.length,0);
  let preview=await as(member,()=>rpc('app_mates_tidy_preview',[trip]));
@@ -79,6 +120,26 @@ test('App booking creates one linked item per source; repeated updates sync with
  // Source sync increments the same version checked by undo / paste / AI.
  await as(member,()=>assert.rejects(write({...i,version:2}),/MATES_CONFLICT/));
  const share=await as(owner,()=>rpc('app_mates_share',[trip,'flight',sourceId,randomUUID(),i.summary]));assert.equal(share.id,i.id);
+});
+test('source terminals and missing optional airports allow status/assignee writes, paste, AI and undo',async()=>{
+ for(const optional of [{dep_terminal:'Terminal 1'}, {dep_airport:null,arr_airport:null}]) {
+  const source=await as(owner,()=>booking('flight',{...flight,...optional}));
+  let i=(await as(member,read)).items.find(i=>i.source_id===source.id);
+  const summary=i.summary;
+  const request=randomUUID();
+  const changed=await as(member,()=>write(i,{status:'booked',assignee:member.member},request));
+  assert.deepEqual(await as(member,()=>write(i,{status:'booked',assignee:member.member},request)),changed);
+  await as(member,()=>rpc('app_mates_undo',[trip,changed.history_id,randomUUID()]));
+  i=(await as(member,read)).items.find(x=>x.id===i.id);
+  await as(member,()=>rpc('app_mates_write',[trip,i.id,i.version,randomUUID(),'paste',{kind:i.kind,summary,status:'booked',assignee:owner.member},true]));
+  i=(await as(member,read)).items.find(x=>x.id===i.id);
+  const proposal=await as(member,()=>rpc('app_mates_propose',[trip,i.id,i.version,randomUUID(),{status:'cancelled',assignee:member.member}]));
+  assert.equal((await as(member,()=>rpc('app_mates_proposal',[trip,proposal.id,'confirm']))).status,'applied');
+  i=(await as(member,read)).items.find(x=>x.id===i.id);
+  assert.deepEqual(i.summary,summary);assert.equal(i.status,'cancelled');assert.equal(i.assignee,member.member);
+  await as(member,()=>assert.rejects(write(i,{summary:{...summary,name:'更改來源'}}),/MATES_SOURCE_EDIT_REQUIRED/));
+  await as(member,()=>assert.rejects(rpc('app_mates_propose',[trip,i.id,i.version,randomUUID(),{summary:{name:'更改來源'}}]),/MATES_SOURCE_EDIT_REQUIRED/));
+ }
 });
 test('normal App-created trip with two flights and one lodging has exactly three shared items',async()=>{
  const appTrip=randomUUID();
@@ -143,8 +204,25 @@ test('source delete cancels shared item; rollback preserves source rows and exis
  await db.query('delete from flight_segments where id=$1',[sourceId]);
  assert.equal((await as(member,read)).items.find(i=>i.id===item.id).status,'cancelled');
  const before=(await db.query('select count(*)::int n from flight_segments')).rows[0].n;
+ let linked=(await as(owner,read)).items.find(i=>i.source_id===legacyStay.id);
+ await as(member,()=>write(linked,{status:'booked',assignee:member.member}));
+ linked=(await as(owner,read)).items.find(i=>i.id===linked.id);
+ const planner=(await as(owner,read)).planner;
+ await as(owner,()=>rpc('app_mates_planner',[trip,owner.member,planner.version,randomUUID()]));
+ const plannerBefore=(await as(owner,read)).planner;
+ const flightBefore=(await as(owner,read)).items.find(i=>i.source_id===legacyFlight.id);
  await db.exec(await sql('08_shared_bookings.rollback'));
  assert.equal((await db.query('select count(*)::int n from flight_segments')).rows[0].n,before);
  assert.ok((await db.query('select count(*)::int n from app_mates.items')).rows[0].n>0);
+ // Source edits while triggers are rolled back must be reconciled on apply.
+ await db.query("update lodging_stays set name='合成更新住宿' where id=$1",[legacyStay.id]);
+ await db.query("update flight_segments set dep_terminal='Terminal 1' where id=$1",[legacyFlight.id]);
+ assert.equal((await db.query('select summary from app_mates.items where id=$1',[linked.id])).rows[0].summary.name,linked.summary.name);
  await db.exec(await sql('08_shared_bookings'));
+ const snapshot=await as(owner,read),updated=snapshot.items.find(i=>i.id===linked.id);
+ assert.equal(updated.summary.name,'合成更新住宿');assert.equal(updated.status,'booked');assert.equal(updated.assignee,member.member);assert.equal(updated.version,linked.version+1);
+ assert.equal(snapshot.items.find(i=>i.id===flightBefore.id).summary.dep_terminal,'Terminal 1');
+ assert.deepEqual(snapshot.planner,plannerBefore);
+ await db.exec(await sql('08_shared_bookings'));
+ assert.deepEqual((await as(owner,read)).items,snapshot.items);
 });

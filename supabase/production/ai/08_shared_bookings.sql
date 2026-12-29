@@ -5,11 +5,17 @@ create unique index if not exists mates_source_unique on app_mates.items(kind,so
 
 create or replace function app_mates.participant(p_trip uuid,p_member uuid) returns boolean
 language sql stable security definer set search_path='' as $$
+ -- Mirror app_trip_shared_content for any candidate member, then narrow by
+ -- participants. Group admins/creators bypass only the participant narrowing.
  select exists(select 1 from public.trip_members m join public.trips t on t.id=p_trip
- where m.id=p_member and m.status='active' and m.user_id is not null and
- (exists(select 1 from public.trip_participants p where p.trip_id=p_trip and p.member_id=m.id)
- or (not exists(select 1 from public.trip_participants p where p.trip_id=p_trip) and
- (t.organizer_member_id=m.id or (t.visibility<>'private' and exists(select 1 from public.group_members g where g.group_id=t.group_id and g.member_id=m.id))))))
+ where m.id=p_member and m.status='active' and m.user_id is not null
+ and (t.organizer_member_id=m.id
+   or exists(select 1 from public.trip_participants p where p.trip_id=t.id and p.member_id=m.id)
+   or (t.visibility='group_shared' and exists(select 1 from public.group_members g where g.group_id=t.group_id and g.member_id=m.id)))
+ and (t.organizer_member_id=m.id or to_jsonb(t)->>'created_by'=m.id::text
+   or exists(select 1 from public.group_members g where g.group_id=t.group_id and g.member_id=m.id and g.role='admin')
+   or exists(select 1 from public.trip_participants p where p.trip_id=t.id and p.member_id=m.id)
+   or not exists(select 1 from public.trip_participants p where p.trip_id=t.id)))
 $$;
 create or replace function app_mates.assert_participant(p_trip uuid,p_lock boolean default false) returns void
 language plpgsql security definer set search_path='' as $$ begin
@@ -22,20 +28,52 @@ language plpgsql security definer set search_path='' as $$ begin
  if not app_mates.allowed(p_trip) then raise exception 'MATES_FORBIDDEN' using errcode='42501'; end if;
 end $$;
 
+-- Decode the entire query before splitting delimiters, including nested escapes.
+-- Malformed escapes/UTF-8 fail closed, exactly like decodeURIComponent.
+create or replace function app_mates.decode_query(v text) returns text
+language plpgsql immutable set search_path='' as $$
+declare result text:=v; bytes bytea; i integer; ch text; begin
+ while strpos(result,'%')>0 loop
+ bytes:=''::bytea; i:=1;
+ while i<=length(result) loop
+ ch:=substr(result,i,1);
+ if ch='%' then
+ if substr(result,i+1,2) !~ '^[A-Fa-f0-9]{2}$' then return null; end if;
+ bytes:=bytes||decode(substr(result,i+1,2),'hex'); i:=i+3;
+ else bytes:=bytes||convert_to(ch,'UTF8'); i:=i+1; end if;
+ end loop;
+ result:=convert_from(bytes,'UTF8');
+ end loop;
+ return result;
+ exception when others then return null;
+end $$;
+-- Check even discarded tracking parameters; never retain opaque values or URLs.
+create or replace function app_mates.safe_query_part(v text) returns boolean
+language sql immutable set search_path='' as $$
+ select v is not null and v !~* '([a-z][a-z0-9+.-]*://|https?:|www[.]|[a-z0-9-]+[.][a-z]{2,}([/:?]|$)|@|\\|[[:cntrl:]]|manage|mybooking|order|reservation|confirmation|checkout|account|login|auth|payment|secure|token|session|admin|private|sig|pin|booking_number|[A-Za-z0-9_-]{16,})'
+ and not exists(select 1 from regexp_split_to_table(v,'[^A-Za-z0-9]') word where length(word)>=10 and word ~ '[A-Za-z]' and word ~ '[0-9]')
+$$;
+
 -- Reviewed URL patterns. Unknown query parameters are refused; tracking is discarded.
 create or replace function app_mates.clean_url(p_url text,p_map boolean) returns text
 language plpgsql immutable set search_path='' as $$
-declare host text; path text; base text; query text; pair text; key text; map_query text:=''; begin
+declare host text; path text; base text; query text; pair text; key text; val text; map_query text:=''; begin
  if coalesce(p_url,'')='' then return ''; end if;
- if length(p_url)>300 or p_url !~ '^https://[A-Za-z0-9.-]+(/[^[:space:]#]*)?$' or p_url ~* '(@|%|\\|[[:cntrl:]]|manage|mybooking|order|reservation|confirmation|checkout|account|login|auth|payment|secure|token|session|admin|private)' then return null; end if;
+ if length(p_url)>300 or p_url !~ '^https://[A-Za-z0-9.-]+(/[^[:space:]#]*)?$' or p_url ~* '(@|\\|[[:cntrl:]]|manage|mybooking|order|reservation|confirmation|checkout|account|login|auth|payment|secure|token|session|admin|private)' then return null; end if;
  host:=lower(substring(p_url from '^https://([^/?]+)'));
  path:=split_part(regexp_replace(p_url,'^https://[^/]+',''),'?',1);
- query:=case when strpos(p_url,'?')>0 then split_part(p_url,'?',2) else '' end;
+ if path ~ '%' then return null; end if;
+ if path='' then path:='/'; end if;
+ query:=app_mates.decode_query(case when strpos(p_url,'?')>0 then substr(p_url,strpos(p_url,'?')+1) else '' end);
+ if query is null then return null; end if;
  if query<>'' then
  foreach pair in array string_to_array(query,'&') loop
+ if pair='' then continue; end if;
  key:=lower(split_part(pair,'=',1));
+ val:=case when strpos(pair,'=')>0 then substr(pair,strpos(pair,'=')+1) else '' end;
+ if not app_mates.safe_query_part(key) or not app_mates.safe_query_part(val) then return null; end if;
  if key !~ '^(utm_(source|medium|campaign|content|term)|label|aid|ref|source)$' then
- if p_map and host in ('google.com','www.google.com','maps.google.com','maps.apple.com','map.naver.com','maps.naver.com','map.kakao.com') and key ~ '^(q|query|ll|sll|lat|lon|lng|address|api)$' and split_part(pair,'=',2) ~ '^[A-Za-z0-9一-龥_+., -]{1,150}$' then map_query:=map_query||case when map_query='' then '?' else '&' end||pair; else return null; end if; end if;
+ if p_map and host in ('google.com','www.google.com','maps.google.com','maps.apple.com','map.naver.com','maps.naver.com','map.kakao.com') and key ~ '^(q|query|ll|sll|lat|lon|lng|address|api)$' and val ~ '^[A-Za-z0-9一-龥_+., -]{1,150}$' then map_query:=map_query||case when map_query='' then '?' else '&' end||key||'='||replace(val,' ','+'); else return null; end if; end if;
  end loop;
  end if;
  if host !~ '^[a-z0-9]+(-[a-z0-9]+)*([.][a-z0-9]+(-[a-z0-9]+)*){1,3}$' or host ~* '(deadbeef|[a-f0-9]{8,}|[a-z0-9]{24,})' then return null; end if;
@@ -122,10 +160,16 @@ language plpgsql security definer set search_path='' as $$
 declare url_key text; v_actor uuid:=public.app_current_member_id(); old app_mates.items; next app_mates.items; h app_mates.history; request jsonb; begin
  perform app_mates.assert_participant(p_trip,true);
  if p_confirm is distinct from true or p_request is null or p_origin is null or p_origin not in ('manual','paste','share','ai') or p_version is null or p_value is null or jsonb_typeof(p_value)<>'object' or exists(select 1 from jsonb_object_keys(p_value) k where k not in ('kind','summary','status','assignee')) then raise exception 'MATES_INVALID'; end if;
- -- Validate before retaining any request in history.
+ -- Unchanged source projections already passed source_summary's privacy policy.
+ -- They may contain optional airports or human-readable terminals that manual
+ -- summary validation intentionally refuses. Validate only edited summaries.
+ perform pg_advisory_xact_lock(hashtextextended(p_trip::text,606));
+ select * into old from app_mates.items where id=p_id and trip_id=p_trip for update;
+ if old.source_id is null or old.kind is distinct from p_value->>'kind' then
  perform app_mates.validate(p_value->>'kind',p_value->'summary');
  for url_key in select unnest(array['website_url','map_url']) loop
  if p_value->'summary' ? url_key then p_value:=jsonb_set(p_value,array['summary',url_key],to_jsonb(app_mates.clean_url(p_value#>>array['summary',url_key],url_key='map_url'))); end if; end loop;
+ end if;
  if p_value->>'status' is null or p_value->>'status' not in ('pending','booked','cancelled') then raise exception 'MATES_INVALID'; end if;
  if nullif(p_value->>'assignee','') is not null and not app_mates.participant(p_trip,(p_value->>'assignee')::uuid) then raise exception 'MATES_ASSIGNEE'; end if;
  request:=jsonb_build_object('id',p_id,'version',p_version,'origin',p_origin,'value',p_value);
@@ -142,7 +186,7 @@ declare url_key text; v_actor uuid:=public.app_current_member_id(); old app_mate
  else
   select * into old from app_mates.items where id=p_id and trip_id=p_trip for update;
   if not found or old.version<>p_version then raise exception 'MATES_CONFLICT' using errcode='40001'; end if;
-  if old.source_id is not null and old.summary<>p_value->'summary' then raise exception 'MATES_SOURCE_EDIT_REQUIRED'; end if;
+  if old.source_id is not null and old.summary is distinct from p_value->'summary' then raise exception 'MATES_SOURCE_EDIT_REQUIRED'; end if;
   if old.kind<>p_value->>'kind' then raise exception 'MATES_INVALID'; end if;
   update app_mates.items set summary=p_value->'summary',status=p_value->>'status',assignee=nullif(p_value->>'assignee','')::uuid,version=version+1 where id=p_id returning * into next;
  end if;
@@ -313,10 +357,12 @@ declare url_key text; item app_mates.items; prior app_mates.proposals; next_valu
  select * into item from app_mates.items where trip_id=p_trip and id=p_id for share;
  if not found or item.version<>p_version then raise exception 'MATES_CONFLICT' using errcode='40001'; end if;
  next_value:=jsonb_build_object('kind',item.kind,'summary',item.summary||coalesce(p_patch->'summary','{}'),'status',item.status,'assignee',item.assignee)||(p_patch-'summary');
+ if item.source_id is not null and item.summary is distinct from next_value->'summary' then raise exception 'MATES_SOURCE_EDIT_REQUIRED'; end if;
+ if item.source_id is null then
  perform app_mates.validate(item.kind,next_value->'summary');
  for url_key in select unnest(array['website_url','map_url']) loop
  if next_value->'summary' ? url_key then next_value:=jsonb_set(next_value,array['summary',url_key],to_jsonb(app_mates.clean_url(next_value#>>array['summary',url_key],url_key='map_url'))); end if; end loop;
- if item.source_id is not null and item.summary<>next_value->'summary' then raise exception 'MATES_SOURCE_EDIT_REQUIRED'; end if;
+ end if;
  if next_value->>'status' is null or next_value->>'status' not in ('pending','booked','cancelled')
  or (next_value->'assignee'<>'null'::jsonb and jsonb_typeof(next_value->'assignee')<>'string') then raise exception 'MATES_INVALID'; end if;
  if nullif(next_value->>'assignee','') is not null and not app_mates.participant(p_trip,(next_value->>'assignee')::uuid) then raise exception 'MATES_ASSIGNEE'; end if;
@@ -324,6 +370,13 @@ declare url_key text; item app_mates.items; prior app_mates.proposals; next_valu
  values(p_trip,public.app_current_member_id(),auth.uid(),p_grant,p_request,p_id,p_version,req,to_jsonb(item),next_value) returning * into prior;
  return jsonb_build_object('id',prior.id,'status','pending','result',null);
 end $$;
+-- Reconcile only already-linked items after a rollback or missed trigger period.
+-- sync_source preserves item-only status/assignee and never touches planners.
+select app_mates.sync_source('flight',to_jsonb(f))
+ from public.flight_segments f join app_mates.items i on i.kind='flight' and i.source_id=f.id;
+select app_mates.sync_source('lodging',to_jsonb(l))
+ from public.lodging_stays l join app_mates.items i on i.kind='lodging' and i.source_id=l.id;
+
 revoke all on all functions in schema app_mates from public,anon,authenticated;
 revoke all on function public.app_mates_tidy_preview(uuid),public.app_mates_tidy(uuid,jsonb,uuid) from public,anon;
 grant execute on function public.app_mates_tidy_preview(uuid),public.app_mates_tidy(uuid,jsonb,uuid) to authenticated;
