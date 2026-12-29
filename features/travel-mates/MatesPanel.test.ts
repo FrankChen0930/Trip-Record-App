@@ -1,4 +1,5 @@
 import test from 'node:test';
+import {tidyHarness} from '../../tests/helpers/mates-panel-harness.ts';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -15,7 +16,7 @@ function renderError(error: Error, date?: string) {
  let registrations = 0, retries = 0;
  const effects: (() => unknown)[] = [];
  const dependencies: Record<string, unknown> = {
-  react: { useState: () => [null, () => {}], useEffect: (effect: () => unknown) => effects.push(effect) },
+  react: { useState: () => [null, () => {}], useRef: () => ({current:false}), useEffect: (effect: () => unknown) => effects.push(effect) },
   'react/jsx-runtime': require('react/jsx-runtime'),
   '@tanstack/react-query': { useQuery: () => ({ isPending: false, isError: true, error, data: {}, refetch: () => { retries++; } }) },
   '@/features/auth/hooks/useSession': { useSession: () => ({ session: { user: { id: 'demo-user' } } }) },
@@ -59,4 +60,24 @@ test('other errors retain the alert and retry button in both panels, regardless 
    assert.match(html, /<button[^>]*>重新確認旅程資格<\/button>/);
   }
  }
+});
+
+
+test('tidy success reports committed flight/lodging counts',async()=>{
+ const h=tidyHarness();await h.click('整理既有航班與住宿');await h.click('確認整理全部摘要');
+ assert.match(h.text(),/已整理 2 班航班、1 間住宿/);assert.equal(h.writes(),1);assert.equal(h.open(),0);
+});
+test('tidy commit success then reload failure closes confirmation and offers reload only',async()=>{
+ const h=tidyHarness(true);await h.click('整理既有航班與住宿');await h.click('確認整理全部摘要');
+ assert.match(h.text(),/已儲存，重新載入失敗/);assert.equal(h.open(),0);
+ await h.click('重新載入摘要');assert.equal(h.writes(),1);assert.equal(h.reads(),2);
+});
+
+test('tidy double click sends one request before React rerenders',async()=>{
+ const h=tidyHarness();await h.click('整理既有航班與住宿');await h.clickTwice('確認整理全部摘要');assert.equal(h.writes(),1);
+});
+test('tidy unknown outcome retains preview and original request for receipt replay',async()=>{
+ const h=tidyHarness(false,true);await h.click('整理既有航班與住宿');await h.click('確認整理全部摘要');
+ assert.match(h.text(),/整理結果尚未確認/);assert.equal(h.open(),1);await h.click('查核並重試整理');
+ assert.equal(h.writes(),2);assert.equal(h.requests()[0],h.requests()[1]);assert.match(h.text(),/已整理 2 班航班、1 間住宿/);
 });

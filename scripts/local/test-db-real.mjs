@@ -4,7 +4,8 @@ import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { entry, run, root } from './common.mjs';
+import { entry, run, root, toolEnv } from './common.mjs';
+import {perfTarget} from './perf-sql.mjs';
 const wait = ms => new Promise(r => setTimeout(r, ms));
 export function summarizeFileResult(file, reviewed, { output, code }) {
   const applicable = ['import-adapter.test.mjs','feature-c01.test.mjs','feature-c08.test.mjs','oracle-read.test.mjs','reviewed-concurrency.test.mjs','import-read-perf.test.mjs'].includes(file);
@@ -22,6 +23,24 @@ export function summarizeFileResult(file, reviewed, { output, code }) {
   return { pass, fail, skip, markers, proofs, coverage };
 }
 export async function main(only = process.argv.slice(2)) {
+  // Explicit opt-in: use scratch databases on the guarded disposable p server.
+  // No extra container, volume, or changes to another layer.
+  if (only.includes('--layer')) {
+    const i=only.indexOf('--layer');
+    if(only[i+1]!=='p')throw new Error('LOCAL_PGTEST_P_ONLY');
+    only=[...only.slice(0,i),...only.slice(i+2)];
+    if(!only.length || only.some(n=>!['summary-zero','shared-bookings'].includes(n)))throw new Error('LOCAL_PGTEST_P_SUITE');
+    const s=perfTarget();let failed=false;
+    for(const name of only){
+      const code=await new Promise(resolve=>{
+        const child=spawn(process.execPath,['--experimental-strip-types','--test','--test-isolation=none',`tests/db/${name}.test.mjs`],{cwd:root,env:{...toolEnv(),DB_TEST_URL:s.DB_URL,DB_TEST_DISPOSABLE:'1',DB_TEST_CONTAINER:'supabase_db_trip-record-local-p'},stdio:'inherit'});
+        child.on('error',()=>resolve(1));child.on('close',resolve);
+      });
+      failed ||= code!==0;
+    }
+    console.log(`${failed?'FAIL':'PASS'} REAL_POSTGRES_17_DISPOSABLE_P`);
+    if(failed)process.exitCode=1;return;
+  }
   const reviewed = only.includes('--with-reviewed-sql');
   only = only.filter(arg => arg !== '--with-reviewed-sql');
   const image = run('docker', ['images', '--format', '{{.Repository}}:{{.Tag}}']).split('\n').find(i => /supabase\/postgres:17\./.test(i));

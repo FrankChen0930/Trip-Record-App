@@ -22,6 +22,10 @@ export async function realDatabase() {
   const baseline = new Set(await roles());
   await admin.query(`create database ${name}`);
   const client = await connect(name);
+  // The full p stack already owns these server-wide roles. Namespace only the
+  // scratch fixture's roles; never drop/reuse the installed p role or edit SQL.
+  const fixtureSQL = text => process.env.DB_TEST_CONTAINER === 'supabase_db_trip-record-local-p'
+    ? text.replace(/\bapp_import_(writer|adapter)\b/g, (_,role) => name + '_' + role) : text;
   const shape = r => ({ rows: r.rows ?? [], affectedRows: r.rowCount ?? 0, fields: (r.fields ?? []).map(f => ({ name: f.name, dataTypeID: f.dataTypeID })) });
   // PGlite's per-call onNotice option.
   const noticed = async (options, work) => {
@@ -36,13 +40,13 @@ export async function realDatabase() {
     openPeer: async () => {
       const peer = await connect(name); peers.add(peer);
       return {
-        query: async (text, values) => shape(await peer.query(text, values)),
-        exec: async text => peer.query(text),
+        query: async (text, values) => shape(await peer.query(fixtureSQL(text), values)),
+        exec: async text => peer.query(fixtureSQL(text)),
         close: async () => { peers.delete(peer); await peer.end(); },
       };
     },
-    query: (text, values, options) => noticed(options, async () => shape(await client.query(text, values?.length ? values : undefined))),
-    exec: (text, options) => noticed(options, async () => { const r = await client.query(text); return (Array.isArray(r) ? r : [r]).map(shape); }),
+    query: (text, values, options) => noticed(options, async () => shape(await client.query(fixtureSQL(text), values?.length ? values : undefined))),
+    exec: (text, options) => noticed(options, async () => { const r = await client.query(fixtureSQL(text)); return (Array.isArray(r) ? r : [r]).map(shape); }),
     close: async () => { if (closed) return; closed = true; await Promise.all([...peers].map(p => p.end())); peers.clear(); await client.end(); await admin.query(`drop database if exists ${name} with (force)`);
       // Roles outlive a database: remove the ones this test's migrations created.
       const added = (await roles()).filter(r => !baseline.has(r));
