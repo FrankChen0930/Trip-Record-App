@@ -1,11 +1,12 @@
 // Deterministic Sites contract from the same inputs that MCP publishes. Synthetic examples only.
-import {writeFile} from 'node:fs/promises';
+import {readFile,writeFile} from 'node:fs/promises';
 import {mcpTools} from '../../lib/ai-connect/mcp.ts';
 import {operations} from '../../lib/ai-connect/oauth.ts';
 import {tier2Operations} from '../../lib/ai-connect/unified-input.ts';
 const string={type:'string'},id={type:'string',format:'uuid'},nullableId={type:['string','null'],format:'uuid'},integer={type:'integer'},nonnegative={type:'integer',minimum:0},bool={type:'boolean'},date={type:'string',format:'date'},timestamp={type:'string',format:'date-time'},uri={type:'string',format:'uri'};
 const object=(properties,required=Object.keys(properties),extra=false)=>({type:'object',additionalProperties:extra,properties,required});
 const array=(items,maxItems=100)=>({type:'array',items,maxItems});
+const unboundedArray=items=>({type:'array',items});
 const ref=name=>({$ref:`#/$defs/${name}`});
 const nullable=s=>({anyOf:[s,{type:'null'}]});
 const summaryFields=Object.fromEntries(['name','flight_no','dep_airport','arr_airport','dep_terminal','arr_terminal','dep_local','arr_local','dep_tz','arr_tz','address','description','map_url','website_url','check_in','check_out'].map(k=>[k,string]));
@@ -13,8 +14,8 @@ const defs={
  error:object({code:string,status:{type:'integer',minimum:400,maximum:599}}),
  participant:object({id,nickname:string}),
  planner:object({member_id:nullableId,version:nonnegative}),
- sharedItem:object({id,trip_id:id,kind:{enum:['flight','lodging']},summary:object(summaryFields,['name']),status:{enum:['pending','booked','cancelled']},assignee:nullableId,version:nonnegative},['id','trip_id','kind','summary','status','assignee','version'],true),
- sharedSnapshot:object({me:id,organizer:bool,participants:array(ref('participant')),planner:ref('planner'),items:array(ref('sharedItem'))}),
+ sharedItem:object({id,trip_id:id,source_id:nullableId,kind:{enum:['flight','lodging']},summary:object(summaryFields,['name']),status:{enum:['pending','booked','cancelled']},assignee:nullableId,version:{type:'integer',minimum:1}},['id','trip_id','kind','summary','status','assignee','version','source_id']),
+ sharedSnapshot:object({me:id,organizer:bool,participants:unboundedArray(ref('participant')),planner:ref('planner'),items:unboundedArray(ref('sharedItem'))}),
  candidate:object({id,name:string,category:string}),
  stop:object({id,name:string,startTime:nullable(string),endTime:nullable(string),category:string}),
  fixed:object({id,name:string,type:{enum:['flight','lodging']},startLocal:string,endLocal:string,startTimezone:string,endTimezone:string}),
@@ -35,7 +36,7 @@ const outputs={
  get_vote_summary:page(object({candidateId:id,counts:object(Object.fromEntries(['3','2','0','-1','-3'].map(k=>[k,nonnegative]))),score:integer,validVoteCount:nonnegative,eligibleCount:nonnegative})),
  list_drafts:page(object({id,name:string})),
  list_activity:{oneOf:[object({tripVersion:nonnegative,items:array(ref('activityItem'))}),legacyActivity]},
- get_shared_summary:object({tripId:id,participants:array(ref('participant')),planner:ref('planner'),items:array(ref('sharedItem'))}),
+ get_shared_summary:object({tripId:id,participants:unboundedArray(ref('participant')),planner:ref('planner'),items:unboundedArray(ref('sharedItem'))}),
  propose_shared_update:ref('sharedProposal'),add_expense:ref('legacyProposal'),
  undo_action:object({authorizationId:id,tripId:id,operation:{const:'undo_action'},expiresAt:timestamp,selectedRefs:array(string),undo:object({undoableIds:array(id),noopIds:array(id),protectedRows:array(object({id,reasons:array(string)}))}),status:{const:'pending'},confirmationUrl:uri,receipt:object({},[],true)},['authorizationId','tripId','operation','expiresAt','selectedRefs','undo','status','confirmationUrl']),
 };
@@ -49,7 +50,20 @@ const specs=Object.fromEntries(mcpTools.map(tool=>{
  const outputSchema={oneOf:[object({ok:{const:true},data,requestId:id},['ok','data']),object({ok:{const:false},error:ref('error'),requestId:id},['ok','error'])]};
  return [tool.name,{inputSchema:tool.inputSchema,httpRequestSchema:object({operation:{const:tool.name},input:tool.inputSchema}),outputSchema}];
 }));
-const schema={$schema:'https://json-schema.org/draft/2020-12/schema',title:'Travel Record Sites v5 / MCP contracts',description:'Select operations[name].inputSchema or outputSchema, with these $defs. HTTP adds requestId; MCP serializes the same envelope as text. SharedItem allows additive source-link fields from branch feat/shared-bookings. undo_action is legacy only and is not advertised after migration 07. Activity includes at most 100 events; read pages at most 50.', $defs:defs,operations:specs,
+const schema={$schema:'https://json-schema.org/draft/2020-12/schema',title:'Travel Record Sites v5 / MCP contracts',description:'Select operations[name].inputSchema or outputSchema, with these $defs. HTTP adds requestId; MCP serializes the same envelope as text. SharedItem includes nullable source_id from migration 08. appOnly describes App-confirmed tidy RPCs; they are neither AI operations nor OAuth scopes. undo_action is legacy only and is not advertised after migration 07. Activity includes at most 100 events; read pages at most 50.', $defs:defs,operations:specs,
+ appOnly:{
+  app_mates_tidy_preview:{inputSchema:object({p_trip:id}),outputSchema:unboundedArray(object({kind:{enum:['flight','lodging']},source_id:id,summary:object(summaryFields,['name']),status:{const:'pending'},token:string}))},
+  app_mates_tidy:{inputSchema:object({p_trip:id,p_preview:unboundedArray(object({kind:{enum:['flight','lodging']},source_id:id,summary:object(summaryFields,['name']),status:{const:'pending'},token:string})),p_request:id}),outputSchema:object({item_ids:unboundedArray(id)})}
+ },
  oauth:{tokenResponse:object({access_token:{type:'string',pattern:'^[A-Za-z0-9_-]{43}$'},refresh_token:{type:'string',pattern:'^[A-Za-z0-9_-]{43}$'},token_type:{const:'Bearer'},expires_in:{const:300},scope:string}),error:object({error:string})}};
 await writeFile(new URL('../../docs/launch/SITES_V5_SCHEMAS.json',import.meta.url),JSON.stringify(schema,null,2)+'\n');
 console.log(`SITES_V5_SCHEMAS: ${Object.keys(specs).length} operations`);
+
+// The Markdown is the single handoff document; keep a complete compact schema appendix in it.
+const specPath=new URL('../../docs/launch/SITES_V5_SPEC.md',import.meta.url);
+const start='<!-- BEGIN GENERATED SCHEMAS -->',end='<!-- END GENERATED SCHEMAS -->';
+const spec=await readFile(specPath,'utf8');
+const appendix=`${start}\n\n\`\`\`json\n${JSON.stringify(schema)}\n\`\`\`\n\n${end}`;
+const a=spec.indexOf(start),b=spec.indexOf(end);
+if(a<0 || b<a)throw new Error('Missing Sites schema appendix markers');
+await writeFile(specPath,spec.slice(0,a)+appendix+spec.slice(b+end.length));

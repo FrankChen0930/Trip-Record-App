@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Travel Record Sites v5 / MCP contracts",
-  "description": "Select operations[name].inputSchema or outputSchema, with these $defs. HTTP adds requestId; MCP serializes the same envelope as text. SharedItem allows additive source-link fields from branch feat/shared-bookings. undo_action is legacy only and is not advertised after migration 07. Activity includes at most 100 events; read pages at most 50.",
+  "description": "Select operations[name].inputSchema or outputSchema, with these $defs. HTTP adds requestId; MCP serializes the same envelope as text. SharedItem includes nullable source_id from migration 08. appOnly describes App-confirmed tidy RPCs; they are neither AI operations nor OAuth scopes. undo_action is legacy only and is not advertised after migration 07. Activity includes at most 100 events; read pages at most 50.",
   "$defs": {
     "error": {
       "type": "object",
@@ -61,7 +61,7 @@
     },
     "sharedItem": {
       "type": "object",
-      "additionalProperties": true,
+      "additionalProperties": false,
       "properties": {
         "id": {
           "type": "string",
@@ -69,6 +69,13 @@
         },
         "trip_id": {
           "type": "string",
+          "format": "uuid"
+        },
+        "source_id": {
+          "type": [
+            "string",
+            "null"
+          ],
           "format": "uuid"
         },
         "kind": {
@@ -150,7 +157,7 @@
         },
         "version": {
           "type": "integer",
-          "minimum": 0
+          "minimum": 1
         }
       },
       "required": [
@@ -160,7 +167,8 @@
         "summary",
         "status",
         "assignee",
-        "version"
+        "version",
+        "source_id"
       ]
     },
     "sharedSnapshot": {
@@ -178,8 +186,7 @@
           "type": "array",
           "items": {
             "$ref": "#/$defs/participant"
-          },
-          "maxItems": 100
+          }
         },
         "planner": {
           "$ref": "#/$defs/planner"
@@ -188,8 +195,7 @@
           "type": "array",
           "items": {
             "$ref": "#/$defs/sharedItem"
-          },
-          "maxItems": 100
+          }
         }
       },
       "required": [
@@ -4491,8 +4497,7 @@
                     "type": "array",
                     "items": {
                       "$ref": "#/$defs/participant"
-                    },
-                    "maxItems": 100
+                    }
                   },
                   "planner": {
                     "$ref": "#/$defs/planner"
@@ -4501,8 +4506,7 @@
                     "type": "array",
                     "items": {
                       "$ref": "#/$defs/sharedItem"
-                    },
-                    "maxItems": 100
+                    }
                   }
                 },
                 "required": [
@@ -7552,6 +7556,238 @@
               "error"
             ]
           }
+        ]
+      }
+    }
+  },
+  "appOnly": {
+    "app_mates_tidy_preview": {
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "p_trip": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "p_trip"
+        ]
+      },
+      "outputSchema": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "flight",
+                "lodging"
+              ]
+            },
+            "source_id": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "summary": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "flight_no": {
+                  "type": "string"
+                },
+                "dep_airport": {
+                  "type": "string"
+                },
+                "arr_airport": {
+                  "type": "string"
+                },
+                "dep_terminal": {
+                  "type": "string"
+                },
+                "arr_terminal": {
+                  "type": "string"
+                },
+                "dep_local": {
+                  "type": "string"
+                },
+                "arr_local": {
+                  "type": "string"
+                },
+                "dep_tz": {
+                  "type": "string"
+                },
+                "arr_tz": {
+                  "type": "string"
+                },
+                "address": {
+                  "type": "string"
+                },
+                "description": {
+                  "type": "string"
+                },
+                "map_url": {
+                  "type": "string"
+                },
+                "website_url": {
+                  "type": "string"
+                },
+                "check_in": {
+                  "type": "string"
+                },
+                "check_out": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "name"
+              ]
+            },
+            "status": {
+              "const": "pending"
+            },
+            "token": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "source_id",
+            "summary",
+            "status",
+            "token"
+          ]
+        }
+      }
+    },
+    "app_mates_tidy": {
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "p_trip": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "p_preview": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "kind": {
+                  "enum": [
+                    "flight",
+                    "lodging"
+                  ]
+                },
+                "source_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "summary": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "flight_no": {
+                      "type": "string"
+                    },
+                    "dep_airport": {
+                      "type": "string"
+                    },
+                    "arr_airport": {
+                      "type": "string"
+                    },
+                    "dep_terminal": {
+                      "type": "string"
+                    },
+                    "arr_terminal": {
+                      "type": "string"
+                    },
+                    "dep_local": {
+                      "type": "string"
+                    },
+                    "arr_local": {
+                      "type": "string"
+                    },
+                    "dep_tz": {
+                      "type": "string"
+                    },
+                    "arr_tz": {
+                      "type": "string"
+                    },
+                    "address": {
+                      "type": "string"
+                    },
+                    "description": {
+                      "type": "string"
+                    },
+                    "map_url": {
+                      "type": "string"
+                    },
+                    "website_url": {
+                      "type": "string"
+                    },
+                    "check_in": {
+                      "type": "string"
+                    },
+                    "check_out": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "name"
+                  ]
+                },
+                "status": {
+                  "const": "pending"
+                },
+                "token": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind",
+                "source_id",
+                "summary",
+                "status",
+                "token"
+              ]
+            }
+          },
+          "p_request": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "p_trip",
+          "p_preview",
+          "p_request"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "item_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        },
+        "required": [
+          "item_ids"
         ]
       }
     }
