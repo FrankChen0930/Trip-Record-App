@@ -5,4 +5,4 @@
 - [x] Add themed mobile cards on trip home and timeline, explicit legacy sharing and planner/assignee/status controls.
 - [x] Add paste matching/ambiguity/diff/confirmation using the same versioned server operation.
 - [x] Unit, typecheck, manifest and PGlite checks.
-- [ ] Final PG17 results, review, delivery documentation and logical commits.
+- [x] Final PG17 results, review, delivery documentation and logical commits.
