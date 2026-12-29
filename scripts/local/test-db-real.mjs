@@ -13,10 +13,11 @@ export function summarizeFileResult(file, reviewed, { output, code }) {
   const count = key => Number(output.match(new RegExp(`^# ${key} (\\d+)`, 'm'))?.[1] ?? 0);
   const pass = count('pass');
   const skip = count('skipped');
-  const markers = [...output.matchAll(/^# (PG17_MATES_TWO_BACKENDS_ONE_VERSION_CONFLICT|PG17_MATES_SUSPENSION_THEN_ACCEPT_REFUSED|PG17_MATES_AI_PROPOSALS_ONE_VERSION_CONFLICT|PG17_MATES_REMOTE_ONE_VERSION_CONFLICT|PG17_AI_CREATE_TWO_BACKENDS_ONE_EXECUTION|PG17_TWO_BACKENDS_BLOCKED_LAST_SLOT_AND_EXACT_REPLAY|RESTORE_SNAPSHOT_DIFFER keys=(?:catalog\.(?:columns|constraints|policies|acl|routines|extensions|publication)|table_rows:\d+|sequences:\d+)(?:,(?:catalog\.(?:columns|constraints|policies|acl|routines|extensions|publication)|table_rows:\d+|sequences:\d+))*)\r?$/gm)].map(match => match[1]);
+  const markers = output.split(/\r?\n/).map(line=>line.replace(/^(?:# )+/, '')).filter(line=>/^(PG17_UNIFIED_TWO_BACKENDS_ONE_VERSION_CONFLICT|PG17_MATES_TWO_BACKENDS_ONE_VERSION_CONFLICT|PG17_MATES_SUSPENSION_THEN_ACCEPT_REFUSED|PG17_MATES_AI_PROPOSALS_ONE_VERSION_CONFLICT|PG17_MATES_REMOTE_ONE_VERSION_CONFLICT|PG17_AI_CREATE_TWO_BACKENDS_ONE_EXECUTION|PG17_TWO_BACKENDS_BLOCKED_LAST_SLOT_AND_EXACT_REPLAY|RESTORE_SNAPSHOT_DIFFER keys=(?:catalog\.(?:columns|constraints|policies|acl|routines|extensions|publication)|table_rows:\d+|sequences:\d+)(?:,(?:catalog\.(?:columns|constraints|policies|acl|routines|extensions|publication)|table_rows:\d+|sequences:\d+))*)$/.test(line));
   const requireCreateProof=/^ai-create.*\.test\.mjs$/.test(file);
+  const requireUnifiedProof=file==='unified-ai.test.mjs';
   const requireMatesProof=file==='travel-mates.test.mjs';
-  const fail = count('fail') || ((requireMatesProof && (skip>0 || !['PG17_MATES_TWO_BACKENDS_ONE_VERSION_CONFLICT','PG17_MATES_SUSPENSION_THEN_ACCEPT_REFUSED','PG17_MATES_AI_PROPOSALS_ONE_VERSION_CONFLICT','PG17_MATES_REMOTE_ONE_VERSION_CONFLICT'].every(m=>markers.includes(m)))) ? 1 : 0) || ((requireCreateProof && (skip>0 || !markers.includes('PG17_AI_CREATE_TWO_BACKENDS_ONE_EXECUTION'))) || code !== 0 || pass === 0 || (mustProve && proofs === 0) ? 1 : 0);
+  const fail = count('fail') || (requireUnifiedProof && (skip>0 || !markers.includes('PG17_UNIFIED_TWO_BACKENDS_ONE_VERSION_CONFLICT'))?1:0) || ((requireMatesProof && (skip>0 || !['PG17_MATES_TWO_BACKENDS_ONE_VERSION_CONFLICT','PG17_MATES_SUSPENSION_THEN_ACCEPT_REFUSED','PG17_MATES_AI_PROPOSALS_ONE_VERSION_CONFLICT','PG17_MATES_REMOTE_ONE_VERSION_CONFLICT'].every(m=>markers.includes(m)))) ? 1 : 0) || ((requireCreateProof && (skip>0 || !markers.includes('PG17_AI_CREATE_TWO_BACKENDS_ONE_EXECUTION'))) || code !== 0 || pass === 0 || (mustProve && proofs === 0) ? 1 : 0);
   const coverage = mustProve ? (file === 'import-read-perf.test.mjs' ? 'original_apply_rollback_mixed' : 'reviewed_group') : 'not_applicable_or_original_by_design';
   return { pass, fail, skip, markers, proofs, coverage };
 }
@@ -58,6 +59,7 @@ export async function main(only = process.argv.slice(2)) {
       console.log(`${fail ? 'FAIL' : 'PASS'} ${file} pass=${pass} fail=${fail} skip=${skip} reviewed_proofs=${proofs} coverage=${coverage}`);
       for (const marker of markers) console.log(marker);
       const lines = output.split('\n');
+      if(fail && file==='unified-ai.test.mjs') for(let i=0;i<lines.length;i++) if(/^not ok /.test(lines[i])) console.log(lines.slice(i,i+40).join('\n').slice(0,2400));
       lines.forEach((l, i) => { if (/^\s*not ok /.test(l)) console.log('  ' + l.trim().slice(0, 160) + ' | ' + (lines.slice(i, i + 25).find(x => /^\s*error: /.test(x)) ?? '').trim().slice(0, 200)); });
     }
   };
