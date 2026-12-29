@@ -1,4 +1,5 @@
 'use client';
+import ShareSummary from '@/features/travel-mates/ShareSummary';
 import { LodgingPanel } from './LodgingPanel';
 import { LODGING_ALLOCATION, RECYCLE_BIN } from '@/lib/featureFlags';
 import { recycleRemove } from '@/features/recycle/api';
@@ -86,6 +87,7 @@ function EnabledWallet() {
     }
   };
   const actions = (kind: Kind, row: Booking, title: string) => <div className="travel-booking-actions">
+    {(kind === 'flight' || kind === 'stay') && <ShareSummary tripId={tripId} kind={kind === 'flight' ? 'flight' : 'lodging'} row={row as import('./types').Flight | import('./types').Stay} guestIds={data?.guests.filter(g => g.stay_id === row.id).map(g => g.member_id)} />}
     <Button
       size="sm"
       variant="ghost"

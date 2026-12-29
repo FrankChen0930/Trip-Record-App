@@ -1,4 +1,5 @@
 'use client';
+import TripInviteLanding from '@/features/travel-mates/TripInviteLanding';
 import { captureSessionOperation, isSessionChangedError } from '@/features/auth/sessionBoundary';
 import { useId, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -10,6 +11,9 @@ import { membershipEnabled } from './hooks';
 import { Loading } from './ui';
 import { MODE_LABELS, TARGET_LABELS } from './model';
 export default function InviteLanding({ token }: { token: string }) {
+  return token.startsWith('m_') ? <TripInviteLanding key={token} token={token} /> : <ExistingInviteLanding token={token} />;
+}
+function ExistingInviteLanding({ token }: { token: string }) {
   const { session, loading } = useSession();
   const instance = useId();
   const client = useQueryClient();

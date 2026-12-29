@@ -11,6 +11,7 @@ import { membershipEnabled, useMembership } from '@/features/management/hooks';
 import { confirmInSession, isSessionChangedError } from '@/features/auth/sessionBoundary';
 import QueryError from '@/components/QueryError';
 import { travelEnabled } from '@/features/travel/api';
+import MatesPanel from '@/features/travel-mates/MatesPanel';
 import { FixedTimeline } from '@/features/travel/FixedTimeline';
 import { TodayCard } from '@/features/travel/TodayCard';
 import { useTravel } from '@/features/travel/hooks';
@@ -261,6 +262,7 @@ export default function TripMasterPage() {
         initializedTrip.current = tripId ?? null; setActiveDay(value); setDay(value); setHighlightedId(null);
         document.querySelector('.detail-days')?.scrollIntoView({ block: 'start', behavior: 'auto' });
       }} />}
+      {tripId && <MatesPanel tripId={tripId} />}
       <DayStrip
         timeZone={tripZone}
         days={days}
@@ -300,7 +302,7 @@ export default function TripMasterPage() {
             onTicket={updateMemberTicket}
             members={memberNicknames}
             itemRefs={itemRefs}
-            fixed={travelEnabled && tripId ? slot => <FixedTimeline tripId={tripId} date={activeDate} items={currentItems} slot={slot} /> : undefined}
+            fixed={tripId ? slot => <>{slot.first && <MatesPanel tripId={tripId} date={activeDate} />}{travelEnabled && <FixedTimeline tripId={tripId} date={activeDate} items={currentItems} slot={slot} />}</> : undefined}
             visitedIds={visitedIds}
             showVisits={membershipEnabled}
             onVisit={() => { const panel = document.getElementById('daily-record'); panel?.scrollIntoView({ block: 'start', behavior: 'auto' }); panel?.focus({ preventScroll: true }); }}

@@ -1,0 +1,20 @@
+.mates { display: grid; gap: 16px; margin: 20px auto; width: min(100% - 24px, 1080px); color: var(--color-ink); }
+.mates h2 { font-size: 21px; font-weight: 800; }
+.mates h3 { font-size: 18px; font-weight: 750; overflow-wrap: anywhere; }
+.mates p { line-height: 1.65; overflow-wrap: anywhere; }
+.mates header, .mates-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.mates header { justify-content: space-between; }
+.mates-grid { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); }
+.mates-card { display: grid; gap: 12px; border-inline-start: 4px solid var(--color-primary-strong); }
+.mates-fields { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px),1fr)); }
+.mates label { display: grid; gap: 6px; font-weight: 650; min-width: 0; }
+.mates select, .mates textarea { width: 100%; min-height: 44px; padding: 10px; background: var(--color-surface); color: var(--color-ink); border: 1px solid var(--color-border-hairline); border-radius: var(--radius-tile); }
+.mates textarea { min-height: 120px; }
+.mates select:focus-visible, .mates textarea:focus-visible { outline: 2px solid var(--color-primary-strong); outline-offset: 2px; }
+.mates-route { display: grid; gap: 10px; grid-template-columns: 1fr 1fr; padding-block: 12px; border-block: 1px solid var(--color-border-hairline); }
+.mates-route small { display: block; color: var(--color-ink-muted); }
+.mates-muted { color: var(--color-ink-muted); font-size: 14px; }
+.mates-diff { margin-block: 12px; padding: 12px; background: var(--color-surface-muted); border-radius: var(--radius-tile); }
+.mates dl { display: grid; grid-template-columns: minmax(5em,auto) 1fr; gap: 6px 12px; }
+.mates dd { overflow-wrap: anywhere; }
+.mates .ui-btn { min-height: 44px; }
