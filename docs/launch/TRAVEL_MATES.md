@@ -1,94 +1,42 @@
-# Travel mates — Stage 1
+# Travel mates — Stage 1 + Stage 2 本機交付
 
-Scope: App collaboration only; WebMCP and remote MCP presets are deferred. Reference: travel-mates-spec.md (read in full), base 1af8742, branch feat/travel-mates. No AGENTS.md exists in the worktree or its ancestor directories checked. No dotenv files, deployment or production access.
+2026-12-29，`feat/travel-mates`。已讀主工作樹 AGENTS.md、完整 travel-mates-spec.md 與 Stage 1 報告。僅此工作樹、合成帳號／資料；沒有 push、部署、讀取 dotenv、遠端遷移或正式資料操作。
 
-## Inventory and decisions (before implementation)
+| 入口（分別驗收） | 實作與本輪證據 |
+|---|---|
+| 手機直接編輯 `/trip/[id]` | 認領、改派、狀態、共享摘要預覽及復原；離線 Chromium 三主題、390px／1280px 通過。DB 測 manual 重送、取消、復原、撤銷／跨帳號；PG17 兩 backend 同版本只成功一筆。 |
+| 貼上 AI 文字 | 原項目比對、同名必選、差異預覽；不新增飯店。瀏覽器驗證套用、取消與帳號切換清除預覽；PGlite 驗證 replay／undo；PG17 另以 paste origin 執行兩 backend 版本競爭。 |
+| WebMCP（登入後旅程頁） | `get_shared_summary`、`list_assignments`、`propose_shared_update`；沿用頁面 session，提案只回 ID／App 預覽連結。5 個 fake API unit tests 涵蓋 navigator 註冊／provideContext、缺席／拋錯、清理、跨帳號及 in-flight 拒絕；App 提案另經 PGlite／PG17 驗證 replay、競爭、cancel、undo、proposer-only。沒有 ChatGPT 桌面實機驗收。 |
+| 遠端 MCP／HTTP | 同一 SharedOperations service；新 scopes、backend-ready discovery、單趟四操作預設及收合進階設定。Operations／MCP unit、真實 resolver + OAuth + MCP handler 的 PGlite／PG17 整合通過；提案不直接寫入，App 本人確認後 `source=ai`，可復原。涵蓋 replay、競爭、cancel、undo、跨帳號、撤銷、refresh 不擴權，舊 grants 不因新預設啟用而被替換。 |
 
-- `lib/authz/invitation.ts` and `policy.ts` are explicitly draft domain models. Production enforcement is manifest step 06. Group administrators can issue quick/review/email-bound invitations. A verified Google identity with a NEW email can join a quick invitation without prebinding; review needs approval. No arbitrary email claiming is allowed.
-- Ordinary organizers can only issue trip review/email-bound invitations targeting a visible existing active member. Therefore an ordinary trip creator cannot invite a NEW friend directly today. Add a separate, organizer-authorized trip quick invitation RPC, reusing invitations, receipts, trip_participants and OneTimeLink. One use per link, seven-day maximum, revocable; verified Google login plus explicit acceptance required. Creates a new ordinary member, never binds a historical member, adds no group membership. Existing invitations/Approvals remain unchanged. A GitHub/download/trip URL carries no capability; the secret invitation is intentionally a bearer admission capability and must only be sent to the intended friend.
-- InviteLanding currently uses a popup login and requires a second acceptance, then links to roster. New trip links use one “加入旅程” action, retain explicit intent in tab memory during popup login, and return to the trip. Existing invite behavior remains compatible.
-- `organizer_member_id` drives management and creation attribution; `created_by` drives private booking ownership. Neither is a planner label. The planner lives in a separate versioned row, editable by every active participant.
-- Step 14 isolates flights by passenger and wallets by creator/holder; private details require owner/explicit grants. Step 16 saves flight/wallet membership atomically and restricts their edits to creator; lodging lacks a creator column and is editable by participants. For explicit legacy lodging sharing, require an existing lodging guest as the narrowest provable association. Never infer booker or payer from guest/assignee.
-- Shared summaries are new rows, not copied automatically. Flight owner or lodging guest previews a narrow allowlist and explicitly shares. No notes, private details, original URLs or financial columns are copied. Lodging dates are dates, with no midnight rendering.
-- Public URLs: conservative HTTPS website origin only, and Google Maps public search/place paths without query, fragment, credentials, escapes or order-management paths. Users must replace private/shortened/token-bearing URLs with public ones. Free text is bounded and rejects recognizable sensitive formats; the form explicitly prohibits personal/order/payment information. As with any free-text app, intentionally disguised secrets cannot be semantically detected.
+DB/auth 修正：接受邀請先取成員鎖，再檢查邀請與邀請者資格。PG17 證明接受端等待停權交易、提交後拒絕且不消耗邀請；暫時還原舊順序時，新增測試確實失敗（14 pass / 1 fail，Missing expected rejection），已恢復修正。機場限 3–4 英文字母、航廈限 8 英數字；共享文字拒絕分隔式電話、email、護照樣式、訂單／訂位／付款與貨幣金額、長代碼。客戶端提供相同早期驗證，伺服器在保存提案／歷史前再次驗證；拒絕案例確認歷史筆數不變。
 
-## Implementation and validation plan
-
-1. Add isolated `app_mates` storage, participant RLS, fixed-search-path authenticated RPCs, safe summary validation, CAS history/idempotency/undo, limited trip invitations. Rollback drops only this feature's objects, preserving accepted memberships and private bookings. No changes to AI migrations 01–05 or expected-columns (new schema only).
-2. Add account-scoped App cards, planner/assignee/status controls, explicit creation/sharing preview, short prompt and paste diff with ambiguous match selection. Keep reusable RPC boundary for later tools.
-3. Unit tests cover parsing, redaction boundaries and identity reset; PGlite and disposable PG17 cover accounts, admission, privacy, stale updates, replay, undo and revocation. Re-run affected AI reads/proposals and typecheck.
-
-Commands: `npm run typecheck`; affected Node tests; `node --experimental-strip-types --test --test-isolation=none tests/db/travel-mates.test.mjs`; `sg docker -c 'node scripts/local/test-db-real.mjs travel-mates ai-create ai-production'`.
-
-## Delivery / entry points
-
-- `/trip/[id]`: “一起安排這趟旅程”, planner switch, claim/reassign/status/edit, invite new friend, paste AI text, personal undo history. The same shared cards appear for the selected day in the timeline; checkout day is excluded and dateline flights cover both local dates.
-- `/trip/[id]/wallet`: a flight's creator or a lodging's existing guest can choose “分享行程摘要”, edit the allowlisted preview, then explicitly confirm. Original rows, private details, passenger/holder links and payments remain intact.
-- `/invite/<single-use-token>`: new `m_` links show one “加入旅程” action. A logged-out user's explicit intent survives the popup login for five minutes using a non-bearer SHA-256 fingerprint in tab storage; no invitation token is sent to OAuth or persisted in storage. After admission a full navigation reloads the membership bridge and opens the trip.
-- Prerequisites: reviewed migration and the existing Phase 1 membership rollout (`NEXT_PUBLIC_FEATURE_PHASE1_MEMBERSHIP=1`). No new feature flag, AI Import, WebMCP or remote MCP preset is required. Nothing has been deployed/applied to a remote database in this run.
-
-## Exact verification results
-
-| Check | Result |
+| 最終檢查 | 精確結果 |
 |---|---|
 | `npm run typecheck` | exit 0 |
-| Affected Node suites (command below) | **399 passed, 0 failed, 0 skipped** |
-| `node --experimental-strip-types --test --test-isolation=none scripts/prod/upgrade.test.mjs` | **13 passed, 0 failed, 0 skipped**; sealed manifest/outer transaction checks |
-| PGlite regression command below, with migration overlay | **104 passed, 0 failed, 3 skipped** (107 total); three pre-existing PG17-only contention cases |
-| `node --experimental-strip-types --test --test-isolation=none tests/db/travel-mates.test.mjs` | **11 passed, 0 failed, 0 skipped**; PGlite uses sequential CAS and explicitly does not claim backend concurrency |
-| `sg docker -c 'node scripts/local/test-db-real.mjs travel-mates ai-create ai-production'` | **50 passed, 0 failed, 0 skipped**: travel-mates 11, ai-create 21, ai-production 12, ai-production-legacy 6 |
-| PG17 evidence | `PG17_MATES_TWO_BACKENDS_ONE_VERSION_CONFLICT`, `PG17_AI_CREATE_TWO_BACKENDS_ONE_EXECUTION`; the runner fails if proof is absent |
-| Offline Chromium command below | **PASS**: sky/postcard/aurora, 390px mobile and 1280px desktop, no horizontal overflow, 44px controls, claim/cancel/confirm, ambiguous match/diff/paste, account switch, creation preview/cancel, external requests blocked |
-| ESLint (all changed App files plus UI runner/fixture), `git diff --check` | exit 0 |
+| 受影響 Node suites + session boundary/mutations + real runner + manifest tests（下方命令） | **425 pass / 0 fail / 0 skip** |
+| PGlite travel-mates + AI 核心（下方命令） | **69 pass / 0 fail / 3 skip**（72 total；既有 PG17-only 案例） |
+| 其他 AI DB：ai-connect、ai-gateway-drafts、ai-ops-draft | **11 pass / 0 fail / 1 skip**（既有 PG17-only 案例） |
+| `sg docker -c 'node scripts/local/test-db-real.mjs travel-mates ai-create ai-production'` | **55 pass / 0 fail / 0 skip**：mates 15、create 21、production 13、legacy 6 |
+| PG17 必要競爭證據 | `PG17_MATES_TWO_BACKENDS_ONE_VERSION_CONFLICT`、`PG17_MATES_SUSPENSION_THEN_ACCEPT_REFUSED`、`PG17_MATES_AI_PROPOSALS_ONE_VERSION_CONFLICT`、`PG17_MATES_REMOTE_ONE_VERSION_CONFLICT`；runner 缺任何一項即失敗。既有 AI create 多 backend 證據亦通過。 |
+| 離線 Chromium | PASS；三主題、手機／桌面、直接編輯／貼上／AI 預覽取消確認／帳號切換、敏感文字及 normalized URL；阻擋所有外部請求。Next Link 使用 harness 替身，未啟動 Next。 |
+| 全部變更 TS／TSX／MJS 的 ESLint、`git diff --check` | exit 0，零診斷 |
 
 ```sh
-node --experimental-strip-types --test --test-isolation=none features/travel-mates/*.test.ts features/invitations/api.test.ts features/auth/sessionBoundary.test.ts features/auth/sessionMutations.test.ts lib/authz/*.test.ts lib/ai-ops/*.test.ts lib/ai-connect/*.test.ts scripts/local/test-db-real.test.mjs
-
-DB_TEST_TRAVEL_MATES=1 node --experimental-strip-types --test --test-isolation=none tests/db/travel-mates.test.mjs tests/db/ai-create.test.mjs tests/db/ai-production.test.mjs tests/db/ai-production-legacy.test.mjs tests/db/ai-ops.test.mjs tests/db/ai-ops-write.test.mjs tests/db/phase1-membership.test.mjs tests/db/travel-bookings.test.mjs tests/db/batch3-travel-money.test.mjs
-
+node --experimental-strip-types --test --test-isolation=none features/travel-mates/*.test.ts lib/ai-connect/*.test.ts lib/ai-ops/*.test.ts lib/authz/*.test.ts features/invitations/*.test.ts features/auth/sessionBoundary.test.ts features/auth/sessionMutations.test.ts scripts/local/test-db-real.test.mjs scripts/prod/upgrade.test.mjs
+DB_TEST_TRAVEL_MATES=1 node --experimental-strip-types --test --test-isolation=none tests/db/travel-mates.test.mjs tests/db/ai-create.test.mjs tests/db/ai-production.test.mjs tests/db/ai-production-legacy.test.mjs tests/db/ai-ops.test.mjs tests/db/ai-ops-write.test.mjs
+node --experimental-strip-types --test --test-isolation=none tests/db/ai-connect.test.mjs tests/db/ai-gateway-drafts.test.mjs tests/db/ai-ops-draft.test.mjs
 LD_LIBRARY_PATH=/home/frank/.local/share/trip-record-pwlibs/root/usr/lib/x86_64-linux-gnu FONTCONFIG_FILE=/home/frank/.local/share/trip-record-pwlibs/fonts.conf node scripts/local/test-travel-mates-ui.mjs
 ```
 
-The browser harness bundles actual components with a synthetic transport and cached browser/font dependencies; it does not start Next, load dotenv, or prove real Google OAuth. Screenshots: `test-results/travel-mates/{sky,postcard,aurora}-mobile.png` (ignored artifacts). SQL authorization is separately exercised under authenticated roles on PGlite and PG17. The existing five read operations and four enabled proposal operations retain their regression coverage; the opt-in fixture overlay installs 06 before those suites run, and the production legacy suite applies the complete sealed manifest.
+核心 production AI suites 安裝 01–06，既有五項讀取與四項已開放提案保留覆蓋。Prototype confirmation suites 保留原本隔離 schema，避免與 production 同名 schema 重複安裝；其原有測試另行通過。
 
-## Migration, rollback and remaining limits
+**遷移／回復**：06 尚未套用任何遠端，已直接修訂並 reseal manifest；01–05 完全未動。先有既有 membership rollout 及 AI 01–05，再安裝 `supabase/production/ai/06_travel_mates.sql`。SHA-256：`f653f578ce03186920c640f8e5fe6c53558d0d3d75f3f45d7fd3b669d0777d00`。重跑無害。06 rollback 刪除此功能摘要／歷史／提案／RPC、撤銷未用邀請與新協作 scopes、還原原 activation／discovery routine 和 grant constraint；已加入成員及原 bookings 保留。正式回復前需另行核准並備份共享資料，本輪未操作遠端。
 
-- New migration: `supabase/production/ai/06_travel_mates.sql`, appended after 05 in the sealed production manifest. SHA-256: `54806b1d1e29b843627dc8b86ab05de97f4eed32f86327208b7effe1981cc569`. Installation replay is harmless. Existing 01–05 and `expected-columns.json` are unchanged: only new schema objects and new public RPCs are added; no baseline column changes are needed.
-- Rollback: `06_travel_mates.rollback.sql` drops the new RPCs/schema, including shared summaries/history, and revokes its outstanding invitations. Accepted ordinary memberships/receipts and every original booking remain. Back up the shared feature data before an operator-approved rollback; no rollback was run on remote data.
-- Original lodging has no creator/booker field. Existing guest membership is the narrowest supported sharing authorization; the UI and server never infer payer/booker/passenger from assignment. Public website links must be HTTPS origins, map links must use the supported Google Maps paths; shortened/query/fragment/management links must be replaced.
-- Paste confirmations are one transaction per selected line. On a conflict, prior successful lines remain recorded/idempotent; the UI reports that count and asks for a fresh comparison. Cancel before confirmation makes no writes. A member can undo only their own latest unchanged entity version; creation undo marks the shared row cancelled.
-- Revocation is enforced at every RPC, including replay. Writes hold a shared membership lock until commit; an already-started write and revocation serialize. Active pages poll every five seconds and on focus, and discard content on a refused refresh. Account/trip changes remount drafts; a confirmation retains its original session operation.
-- Live Google sign-up settings and two real friends' popup-login journeys were not inspected or exercised. They remain the shortest manual check after an authorized rollout: creator sends two distinct links, each friend logs in and joins, one claims the flight, the other marks the existing shared hotel booked, then creator revokes one friend and that old tab refreshes. No real accounts, messages or invitations were used here.
-- WebMCP and the remote “only this trip” preset are deliberately unimplemented. Server RPCs and the typed App API are reusable entry points for that later work. A GitHub/source/trip URL never substitutes for authenticated participation.
+**限制**：公開網站只接受 HTTPS origin、2–4 labels；拒絕長字串／混合英數／混合大小寫／hex／UUID 樣式 labels、憑證、query、fragment 及管理路徑，確認預覽顯示 normalized link。這是保守啟發式，短而像正常名稱的 bearer host 或偽裝文字仍可能漏判，不會抓取網址驗證。Google Maps 只接受指定 public search/place 路徑。提案 24 小時過期，cancel 只更新提案狀態、不寫共享項目／歷史；只有提出者可確認，undo 不能覆蓋後續版本。離頁／帳號切換清除本地工具與草稿關聯，伺服器 pending proposal 仍受原帳號／資格及期限限制。主要安排者不改 organizer 管理權，分工不推定訂票／付款人。
 
-## Commits and exact file inventory
+**最短本人實測（另行授權 rollout 後）**：建立者發兩條不同邀請，兩位朋友用各自 Google 帳號加入；一人手機認領航班，另一人貼上原住宿狀態並確認；提出一筆 AI 共享住宿更新、在 App 預覽取消，再重提確認並復原；切換帳號確認舊預覽失效。可用遠端客戶端才選「只協作這趟旅程」，檢查僅單趟四操作；支援 WebMCP 的平台才檢查工具。真實 Google signup／朋友帳號、ChatGPT／Claude 或網站存取提示均未實測。平台草案已變更：保留題目要求的 navigator.modelContext，另偵測 [2026-12-24 draft](https://webmachinelearning.github.io/webmcp/) 的 window.toolManager；不支援時照常使用表單／貼上。
 
-Implementation commits on `feat/travel-mates`: `ac0db49` (inventory/plan), `e08d1bc` (SQL and DB regression), `25efa4d` (App/UI/unit/browser checks). A final documentation commit records this report.
+ChatGPT 同步契約、JSON Schemas、pending response、scopes 與錯誤碼：[TRAVEL_MATES_TOOLS.md](TRAVEL_MATES_TOOLS.md)。
 
-Changed files (25):
-
-- `app/trip/[id]/page.tsx`
-- `docs/launch/TRAVEL_MATES.md`
-- `features/management/InviteLanding.tsx`
-- `features/travel-mates/MatesPanel.tsx`
-- `features/travel-mates/PasteResults.tsx`
-- `features/travel-mates/ShareSummary.tsx`
-- `features/travel-mates/SummaryForm.tsx`
-- `features/travel-mates/TripInviteLanding.tsx`
-- `features/travel-mates/api.test.ts`
-- `features/travel-mates/api.ts`
-- `features/travel-mates/mates.css`
-- `features/travel-mates/model.test.ts`
-- `features/travel-mates/model.ts`
-- `features/travel/WalletPage.tsx`
-- `scripts/ai-ops/pglite.mjs`
-- `scripts/local/test-db-real.mjs`
-- `scripts/local/test-db-real.test.mjs`
-- `scripts/local/test-travel-mates-ui.mjs`
-- `supabase/production/ai/06_travel_mates.rollback.sql`
-- `supabase/production/ai/06_travel_mates.sql`
-- `supabase/production/manifest.json`
-- `tasks/plan.md`
-- `tasks/todo.md`
-- `tests/db/travel-mates.test.mjs`
-- `tests/fixtures/travel-mates-ui.tsx`
+本輪邏輯提交：`132574e` DB/auth 修正；`07ff77f` server／remote tools／OAuth；`10087ce` App／WebMCP；後續文件提交記錄本報告。所有提交僅存在本機分支。
