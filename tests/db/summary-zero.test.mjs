@@ -26,7 +26,7 @@ before(async()=>{
  await db.query("update trips set legacy_eligible=true,legacy_group_edit=true,visibility='group_shared' where id=$1",[trips[3]]);
  await db.query('delete from trip_participants where trip_id=$1',[trips[3]]);
  await db.query('insert into legacy_trip_access(trip_id,member_id) values($1,$2) on conflict do nothing',[trips[3],owner.member]);
- for(const n of ['07_unified_ai','08_shared_bookings'])await db.exec(await sql(n));
+ for(const n of ['07_unified_ai','08_shared_bookings','09_mates_tidy_fix'])await db.exec(await sql(n));
 });
 after(async()=>{await db?.close();});
 test('06-era proposal upgrade: public/unsafe URL, blank optionals, same-name sources, one/zero participants',async()=>{
@@ -89,7 +89,7 @@ test('post-08 control automatically projects three bookings and has no pending t
 
 test('real commit followed by failed read reports saved; reload-only never writes again',async()=>{
  const trip=trips[8];
- const h=tidyHarness(false,false,{preview:()=>preview(trip),submit:(rows,req)=>tidy(trip,rows,req),reload:async()=>{throw new Error('SYNTHETIC_READ_FAILURE');}});
+ const h=tidyHarness(false,false,{preview:()=>as(owner,()=>rpc('app_mates_tidy_preview_v2',[trip])),submit:(p,req)=>tidy(trip,{token:p.token},req),reload:async()=>{throw new Error('SYNTHETIC_READ_FAILURE');}});
  await h.click('整理既有航班與住宿');await h.click('確認整理全部摘要');
  assert.equal((await summary(trip)).items.length,3);
  assert.match(h.text(),/已儲存，重新載入失敗/);assert.equal(h.open(),0);

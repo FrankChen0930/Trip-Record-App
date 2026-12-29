@@ -29,7 +29,7 @@ export async function main(only = process.argv.slice(2)) {
     const i=only.indexOf('--layer');
     if(only[i+1]!=='p')throw new Error('LOCAL_PGTEST_P_ONLY');
     only=[...only.slice(0,i),...only.slice(i+2)];
-    if(!only.length || only.some(n=>!['summary-zero','shared-bookings'].includes(n)))throw new Error('LOCAL_PGTEST_P_SUITE');
+    if(!only.length || only.some(n=>!['summary-zero','shared-bookings','mates-tidy-fix'].includes(n)))throw new Error('LOCAL_PGTEST_P_SUITE');
     const s=perfTarget();let failed=false;
     for(const name of only){
       const code=await new Promise(resolve=>{

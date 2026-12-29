@@ -10,7 +10,7 @@ import OneTimeLink from '@/features/management/OneTimeLink';
 import { Button, Card, Disclosure } from '@/components/ui';
 import Modal from '@/components/Modal';
 import { installMatesTools, type ModelContext } from './webmcp';
-import { matesApi, type TidyRow } from './api';
+import { matesApi, type TidyPreview } from './api';
 import { itemValue, itemOnDate, statuses, summaryLabels, type SharedItem } from './model';
 import SummaryForm, { emptyValue } from './SummaryForm';
 import PasteResults from './PasteResults';
@@ -25,7 +25,7 @@ function Panel({tripId,account,date}:{tripId:string;account:string;date?:string}
  const query=useQuery({queryKey:['travel-mates',account,tripId],queryFn:()=>matesApi.read(tripId),retry:false,refetchInterval:5000,refetchOnWindowFocus:'always',gcTime:0});
  const [action,setAction]=useState<Action|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[token,setToken]=useState<string|null>(null);
  const [edit,setEdit]=useState<{item:SharedItem|null;kind:'flight'|'lodging'}|null>(null);
- const [tidy,setTidy]=useState<{rows:TidyRow[];operation:SessionOperation;request:string}|null>(null);
+ const [tidy,setTidy]=useState<({operation:SessionOperation;request:string} & TidyPreview)|null>(null);
  const refresh=()=>query.refetch({throwOnError:true});
  const tidyBusy=useRef(false);
  const [savedTidy,setSavedTidy]=useState<{message:string;operation:SessionOperation}|null>(null);
@@ -83,7 +83,7 @@ function Panel({tripId,account,date}:{tripId:string;account:string;date?:string}
   </Card>)}</div>
   {!date && <Card><Button variant="secondary" disabled={busy || tidyUncertain || tidyReloadFailed} onClick={async()=>{
    const operation=captureSessionOperation();setBusy(true);setError('');setSavedTidy(null);setTidyReloadFailed(false);setTidyUncertain(false);
-   try{const rows=await matesApi.tidyPreview(tripId,operation);setTidy({rows,operation,request:crypto.randomUUID()});}
+   try{const preview=await matesApi.tidyPreview(tripId,operation);setTidy({...preview,operation,request:crypto.randomUUID()});}
    catch(e){if(!isSessionChangedError(e))setError((e as Error).message);}
    finally{if(!operation.signal.aborted)setBusy(false);}
   }}>整理既有航班與住宿</Button><p className="mates-muted">先預覽公開摘要，再一次確認。私人票夾與憑證仍保密。</p></Card>}
@@ -93,11 +93,17 @@ function Panel({tripId,account,date}:{tripId:string;account:string;date?:string}
    <ul className="mates-tidy-list">{tidy.rows.map(row=><li key={row.source_id} title={sharedZoneTitle(row)}>{row.kind==='flight'?'航班':'住宿'} <strong>{sharedTitle(row)}</strong> {sharedWhen(row)}</li>)}</ul>
    <p className="mates-muted">只整理公開摘要；私人票夾與憑證仍保密。</p>
    {error && <p role="alert">{error}</p>}
+   {error && !tidyUncertain && <Button disabled={busy} onClick={async()=>{
+    setBusy(true);setError('');
+    try{const preview=await matesApi.tidyPreview(tripId,tidy.operation);setTidy({...preview,operation:tidy.operation,request:crypto.randomUUID()});}
+    catch(e){if(!isSessionChangedError(e))setError((e as Error).message);}
+    finally{if(!tidy.operation.signal.aborted)setBusy(false);}
+   }}>重新預覽</Button>}
    <div className="mates-actions"><Button disabled={busy || !tidy.rows.length} onClick={async()=>{
     if(tidyBusy.current)return;
     tidyBusy.current=true;setBusy(true);setError('');
     try{
-     const result=await matesApi.tidy(tripId,tidy.rows,tidy.request,tidy.operation);
+     const result=await matesApi.tidy(tripId,tidy,tidy.request,tidy.operation);
      if(result.item_ids.length!==tidy.rows.length || new Set(result.item_ids).size!==tidy.rows.length || result.item_ids.some(id=>!id))throw new Error('INVALID_TIDY_RECEIPT');
      const flights=tidy.rows.filter(r=>r.kind==='flight').length,lodgings=tidy.rows.length-flights;
      // Commit is acknowledged before attempting a separate read.
@@ -107,8 +113,8 @@ function Panel({tripId,account,date}:{tripId:string;account:string;date?:string}
     }
     catch(e){if(!isSessionChangedError(e)){
      const code=(e as {code?:string}).code;
-     const known=!!code && ['MATES_CONFLICT','MATES_FORBIDDEN','MATES_INVALID','MATES_REPLAY_MISMATCH','MEMBER_INACTIVE'].includes(code);
-     setTidyUncertain(!known);setError(known?(e as Error).message:'整理結果尚未確認。請以同一請求查核並重試，不會重複新增。');
+     const known=!!code && ['MATES_CONFLICT','MATES_FORBIDDEN','MATES_INVALID','MATES_REPLAY_MISMATCH','MEMBER_INACTIVE','MATES_PRIVATE_OR_INVALID','MATES_PUBLIC_URL_REQUIRED','42501','40001','40P01'].includes(code);
+     setTidyUncertain(!known);setError(known?(e as Error).message:`整理結果尚未確認。${code?(e as Error).message:'請確認連線後重試。'} 請以同一請求查核並重試，不會重複新增。`);
     }}
     finally{tidyBusy.current=false;if(!tidy.operation.signal.aborted)setBusy(false);}
    }}>{tidyUncertain?'查核並重試整理':'確認整理全部摘要'}</Button><Button variant="secondary" disabled={busy || tidyUncertain} onClick={()=>setTidy(null)}>取消</Button></div>

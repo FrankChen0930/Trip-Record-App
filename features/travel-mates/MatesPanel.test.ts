@@ -81,3 +81,17 @@ test('tidy unknown outcome retains preview and original request for receipt repl
  assert.match(h.text(),/整理結果尚未確認/);assert.equal(h.open(),1);await h.click('查核並重試整理');
  assert.equal(h.writes(),2);assert.equal(h.requests()[0],h.requests()[1]);assert.match(h.text(),/已整理 2 班航班、1 間住宿/);
 });
+
+test('known confirm rejection keeps specific cause and can preview again with a fresh request',async()=>{
+ let previews=0;
+ const h=tidyHarness(false,false,{preview:async()=>{previews++;return {rows:[{kind:'flight',source_id:'f1'}],token:'a'.repeat(64)};},submit:async()=>{throw Object.assign(new Error('資料已在預覽後變更，請重新預覽。（MATES_CONFLICT）'),{code:'MATES_CONFLICT'});},reload:async()=>{}});
+ await h.click('整理既有航班與住宿');await h.click('確認整理全部摘要');
+ assert.match(h.text(),/MATES_CONFLICT/);assert.equal(h.open(),1);
+ await h.click('重新預覽');assert.equal(previews,2);
+ await h.click('確認整理全部摘要');assert.notEqual(h.requests()[0],h.requests()[1]);
+});
+test('unacknowledged timeout exposes safe code and retains original request on retry',async()=>{
+ const h=tidyHarness(false,false,{preview:async()=>({rows:[{kind:'flight',source_id:'f1'}],token:'a'.repeat(64)}),submit:async()=>{throw Object.assign(new Error('整理等待逾時，請稍後查核並重試。（57014）'),{code:'57014'});},reload:async()=>{}});
+ await h.click('整理既有航班與住宿');await h.click('確認整理全部摘要');assert.match(h.text(),/逾時.*57014/);
+ await h.click('查核並重試整理');assert.equal(h.requests()[0],h.requests()[1]);
+});
