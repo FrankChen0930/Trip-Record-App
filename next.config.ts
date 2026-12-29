@@ -7,6 +7,9 @@ if (process.env.VERCEL_ENV || process.env.APP_ENV === 'production') assertDeploy
 
 const nextConfig: NextConfig = {
   devIndicators: false,
+  // OAuth checks the exact issuer/Host. Preserve loopback IPs in NextRequest.url
+  // instead of NextURL normalizing 127.0.0.1 to localhost.
+  skipProxyUrlNormalize: true,
   async headers() {
     return ['/oauth/authorize', '/settings/connections', '/ai-confirm/:proposalId', '/trip/:id/ai-confirm/:proposalId'].map(source => ({
       source, headers: [

@@ -341,7 +341,12 @@ begin
   if not found or original.operation='undo_operation' or exists(select 1 from ai_unified.operations where undo_of=original.id) then raise exception 'UNDO_REFUSED';end if;
   if original.result ? 'history_id' then
    v:=public.app_mates_read(tid);
-   r:=public.app_mates_undo(tid,(original.result->>'history_id')::uuid,o.id);
+   begin
+    r:=public.app_mates_undo(tid,(original.result->>'history_id')::uuid,o.id);
+   exception when serialization_failure then
+    if sqlerrm='MATES_CONFLICT' then raise exception 'UNDO_CONFLICT';end if;
+    raise;
+   end;
    r:=r||jsonb_build_object('before',v-'history'-'invites','after',public.app_mates_read(tid)-'history'-'invites');
   else
    if original.trip_revision is distinct from coalesce(rev,0) then raise exception 'UNDO_CONFLICT';end if;

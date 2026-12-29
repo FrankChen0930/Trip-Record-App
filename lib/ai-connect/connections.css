@@ -1,0 +1,16 @@
+.connection-page { margin-block: 20px; padding-bottom: max(32px, env(safe-area-inset-bottom)); color: var(--color-ink); }
+.connection-page p { line-height: 1.7; overflow-wrap: anywhere; }
+.connection-page a:not(.ui-btn) { color: var(--color-primary-strong); text-underline-offset: 3px; text-decoration: underline; }
+.connection-page label { display: flex; align-items: flex-start; flex-wrap: wrap; gap: 10px; min-height: 44px; padding-block: 10px; line-height: 1.6; }
+.connection-page label:has(input[type="checkbox"], input[type="radio"]) { flex-wrap: nowrap; }
+.connection-page input:is([type="checkbox"], [type="radio"]) { flex: none; width: 18px; height: 18px; margin-top: 3px; accent-color: var(--color-primary-strong); }
+.connection-page select, .connection-page input[type="number"] { min-width: 0; max-width: 100%; min-height: 44px; padding: 8px 10px; border: 1px solid var(--color-border-strong); border-radius: 10px; color: var(--color-ink); background: var(--color-surface); }
+.connection-page details { padding: 0 14px; border: 1px solid var(--color-border-hairline); border-radius: var(--radius-tile); background: var(--color-surface-muted); }
+.connection-page summary { min-height: 48px; padding-block: 12px; cursor: pointer; font-weight: 700; }
+.connection-page fieldset { min-width: 0; margin-block: 16px; }
+.connection-page legend { font-weight: 750; margin-bottom: 6px; }
+.connection-page .connection-entry { padding: 18px 0; border-top: 1px solid var(--color-border-hairline); }
+.connection-page .connection-entry strong { font-size: 18px; }
+.connection-page .connection-entry p { margin-block: 8px; }
+.connection-page :is(summary, input, select):focus-visible { outline: 2px solid var(--color-primary-strong); outline-offset: 3px; }
+@media (max-width: 600px) { .connection-page .connection-primary { width: 100%; } }

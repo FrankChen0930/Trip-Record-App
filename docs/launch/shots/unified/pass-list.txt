@@ -1,0 +1,23 @@
+PASS D free >= 50 GiB (66.94 GiB)
+PASS fresh p: teardown then up
+PASS AI Import disabled before production SQL 01..08
+PASS production legacy bridge installed on p with synthetic owner; Import stays disabled
+PASS install production SQL 01..08; real local Supabase Auth (owner/A/B/stranger)
+PASS real p App on 3200; discovery and PostgREST ready
+PASS 01 new DCR omitted scope -> one-click accessible/future/direct consent -> token
+PASS 01 independent Claude DCR umbrella scope -> one-click consent -> token
+PASS 02 pre-07 v4 grants: exact 9/4 operations, trips and 30-day cap; old omitted scope invalid_scope
+PASS 03 direct create_trip: 2 flights + Booking.com lodging; 3 public summaries; pending; future trip visible
+PASS 04 App RPC invite/join A; existing A connection sees joined trip without re-consent
+PASS 05 HTTP + MCP: A claims flight, assigns B lodging, planner, booked; source terminal sync preserves assignee; activity actor/client/before/after
+PASS 06 A undo succeeds; B later edit causes UNDO_CONFLICT; exact request replay; concurrent two connections yield one conflict
+PASS 07 Import disabled: direct candidates, inactive draft, itinerary add/update; tier3 expense pending then App confirm
+PASS 08 legacy zero participants: list/itinerary/shared/claim; stranger and limited spectator refused
+PASS 09 existing bookings tidy: preview no writes -> one App confirm -> exact replay; no private data
+PASS 10 propose grant writes pending; read_only grant writes refused
+PASS UI Chromium actual p App: mobile 390x844 + desktop 1280x800; consent/connections/shared/legacy/tidy/tier3
+PASS 11 revoke client 1 immediate read/refresh refusal; independent client 2 works
+PASS 11 suspend A: current token immediately refused; refresh refused
+PASS 11 refresh rotation: old-token reuse revokes entire grant and new access token
+PASS AI Import remains disabled; D free >= 50 GiB (66.97 GiB)
+PASS LOCAL_PERF_TEARDOWN_P_ONLY

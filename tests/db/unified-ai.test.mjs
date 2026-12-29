@@ -70,6 +70,17 @@ test('later mate edit refuses undo even when values are restored',async()=>{
  await db.query("update trip_bucket_list set title='合成後續編輯' where id=$1",[r.createdIds[0]]);
  await assert.rejects(undo(g,f.fixture.trip,r.operationId),/UNDO_CONFLICT/);
 });
+test('unified collaboration undo reports UNDO_CONFLICT after another mate edits the item',async()=>{
+ const g=await grant(),mate=f.fixture.actors[1],other=await grant('direct',undefined,mate);
+ const added=await op(g,'add_lodging',{scope:{tripId:f.fixture.trip,requestId:randomUUID()},lodging:lodging()});
+ const item=async()=>(await rpc('app_mates_read',{p_trip:f.fixture.trip})).items.find(x=>x.source_id===added.createdIds[0]);
+ let current=await item();
+ const change=await op(g,'set_booking_status',{scope:{tripId:f.fixture.trip,requestId:randomUUID()},itemId:current.id,expectedVersion:current.version,status:'booked'});
+ current=await item();
+ await op(other,'set_booking_status',{scope:{tripId:f.fixture.trip,requestId:randomUUID()},itemId:current.id,expectedVersion:current.version,status:'pending'},mate);
+ await assert.rejects(undo(g,f.fixture.trip,change.operationId),/UNDO_CONFLICT/);
+ assert.equal((await item()).status,'pending');
+});
 test('normal create and new trip become visible; read-only cannot write; revoke and suspension refuse replay',async()=>{
  const g=await grant(),r=await op(g,'create_trip',{requestId:randomUUID(),name:'合成新旅程',startDate:'2035-01-16',endDate:'2035-01-20',timezone:'Asia/Taipei'});
  assert.ok((await rpc('ai_connect_effective_trips',{p_grant:g})).includes(r.tripId));
@@ -170,7 +181,7 @@ test('assign/claim, booking status and planner reuse public mates history with c
  const assigned=await op(g,'assign_owner',{scope:{tripId:tid,requestId:randomUUID()},itemId:item.id,expectedVersion:item.version,memberId:f.fixture.actors[1].member});
  snapshot=await rpc('app_mates_read',{p_trip:tid});item=snapshot.items.find(i=>i.id===shared.id);
  await op(g,'set_booking_status',{scope:{tripId:tid,requestId:randomUUID()},itemId:item.id,expectedVersion:item.version,status:'booked'});
- await assert.rejects(undo(g,tid,assigned.operationId),/MATES_CONFLICT/);
+ await assert.rejects(undo(g,tid,assigned.operationId),/UNDO_CONFLICT/);
  const planner=await op(g,'set_planner',{scope:{tripId:tid,requestId:randomUUID()},expectedVersion:snapshot.planner.version,memberId:owner.member});
  await undo(g,tid,planner.operationId);
  const activity=await rpc('ai_unified_activity',{p_grant:g,p_trip:tid});assert.ok(activity.items.some(a=>a.operation==='claim_owner' && a.collaboration));

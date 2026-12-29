@@ -44,7 +44,9 @@ export async function runIsolated(args, { root = process.cwd(), appEnv = 'develo
   if (localIntegration) {
     const allowed = ['NEXT_PUBLIC_SUPABASE_URL', 'NEXT_PUBLIC_SUPABASE_ANON_KEY', 'SUPABASE_DB_URL',
       'NEXT_PUBLIC_LOCAL_AUTH', 'R2_ENDPOINT_OVERRIDE', 'R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY',
-      'R2_BUCKET', 'ALLOWED_ORIGINS', ...Object.keys(defaultFeatureFlags)];
+      'R2_BUCKET', 'ALLOWED_ORIGINS', 'AI_CONNECT_ENABLED', 'AI_CONNECT_WRITES_ENABLED',
+      'AI_CONNECT_ORIGIN', 'AI_CONNECT_ALLOWED_REDIRECT_URIS', 'AI_CONNECT_BROKER_DATABASE_URL',
+      'AI_CONNECT_SUPABASE_URL', 'AI_CONNECT_SUPABASE_ANON_KEY', 'AI_CONNECT_SUPABASE_JWT_SECRET', ...Object.keys(defaultFeatureFlags)];
     if (Object.keys(localIntegration).some(key => !allowed.includes(key))) throw new Error('Local integration environment refused');
     Object.assign(env, localIntegration, { MOCK_EXTERNAL_SERVICES: 'false', NEXT_PUBLIC_MOCK_EXTERNAL_SERVICES: 'false' });
     assertLocalEnv(env);

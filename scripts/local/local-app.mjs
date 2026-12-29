@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { runIsolated } from '../dev/with-isolated-env.mjs';
 import { defaultFeatureFlags } from '../dev/e2e-servers.mjs';
 import { entry, instance, options, status } from './common.mjs';
+import { unifiedDemoEnv } from './unified-demo-env.mjs';
 export async function app(o) {
   const s = status(o.layer);
   const ready = JSON.parse(readFileSync(join(instance(o.layer).directory, 'ready.json'), 'utf8'));
@@ -12,6 +13,7 @@ export async function app(o) {
     NEXT_PUBLIC_LOCAL_AUTH: '1', R2_BUCKET: 'trip-photos-local',
     ALLOWED_ORIGINS: `http://127.0.0.1:${o.port},http://localhost:${o.port}`,
     ...Object.fromEntries(Object.keys(defaultFeatureFlags).map(flag => [flag, o.layer !== 'b' ? '1' : '0'])),
+    ...unifiedDemoEnv(o, s),
     ...(s.S3_PROTOCOL_ACCESS_KEY_ID && s.S3_PROTOCOL_ACCESS_KEY_SECRET ? {
       R2_ENDPOINT_OVERRIDE: s.API_URL + '/storage/v1/s3',
       R2_ACCESS_KEY_ID: s.S3_PROTOCOL_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY: s.S3_PROTOCOL_ACCESS_KEY_SECRET,
