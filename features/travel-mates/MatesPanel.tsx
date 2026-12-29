@@ -21,12 +21,11 @@ interface Props { tripId: string; mode: Mode; sourceContent?: (item: SharedItem)
 export default function MatesPanel({tripId,mode,sourceContent}:Props) {
  const {session}=useSession();
  if(!membershipEnabled || !session)return null;
- return <Panel key={`${session.user.id}:${tripId}:${mode}`} tripId={tripId} mode={mode} sourceContent={sourceContent} />;
+ return <Panel key={`${session.user.id}:${tripId}:${mode}`} tripId={tripId} mode={mode} sourceContent={sourceContent} account={session.user.id} />;
 }
-function Panel({tripId,mode,sourceContent}:Props) {
+function Panel({tripId,mode,sourceContent,account}:Props & {account:string}) {
  const query=useMates()!;
- const {session}=useSession();
- const preview=useQuery({queryKey:['mates-tidy-preview',session?.user.id,tripId],queryFn:()=>matesApi.tidyPreview(tripId,captureSessionOperation()),enabled:mode==='wallet',retry:false,gcTime:0});
+ const preview=useQuery({queryKey:['mates-tidy-preview',account,tripId],queryFn:()=>matesApi.tidyPreview(tripId,captureSessionOperation()),enabled:mode==='wallet',retry:false,gcTime:0});
  const [action,setAction]=useState<Action|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[token,setToken]=useState<string|null>(null);
  const [edit,setEdit]=useState<{item:SharedItem|null;kind:'flight'|'lodging'}|null>(null);
  const [tidy,setTidy]=useState<{rows:TidyRow[];operation:SessionOperation;request:string}|null>(null);

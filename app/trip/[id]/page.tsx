@@ -252,6 +252,7 @@ export default function TripMasterPage() {
       </div>
 
       <TripHero
+        tripId={tripId ?? ''}
         timeZone={tripZone}
         trip={tripInfo}
         group={groups.find(group => group.id === tripInfo?.group_id)}

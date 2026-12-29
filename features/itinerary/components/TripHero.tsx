@@ -9,7 +9,8 @@ import { AvatarStack } from '@/components/ui';
 import { sceneFor } from '@/lib/scene';
 import type { Group, Trip } from '@/lib/types';
 import { tripProgress } from '../detail';
-export default function TripHero({ trip, group, people = [], timeZone }: {
+export default function TripHero({ tripId, trip, group, people = [], timeZone }: {
+  tripId: string;
   trip: Trip | null | undefined;
   group?: Group;
   people?: { id: string; name: string; }[];
@@ -38,7 +39,7 @@ export default function TripHero({ trip, group, people = [], timeZone }: {
             {group && `・${group.icon} ${group.name}`}
           </p>
           <div className="detail-companions">
-            <Link href={`/trip/${trip?.id}/mates`} className="detail-mates-entry" aria-label={`旅伴管理 · ${people.length} 位旅伴`}>
+            <Link href={`/trip/${tripId}/mates`} className="detail-mates-entry" aria-label={`旅伴管理 · ${people.length} 位旅伴`}>
               <AvatarStack people={people} size={28} max={4} />
               <span>{people.length ? `${people.length} 位旅伴` : '旅伴管理'}</span>
             </Link>
