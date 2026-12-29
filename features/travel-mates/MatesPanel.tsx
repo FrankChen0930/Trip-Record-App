@@ -1,5 +1,5 @@
 'use client';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useSession } from '@/features/auth/hooks/useSession';
 import { captureSessionOperation, isSessionChangedError, type SessionOperation } from '@/features/auth/sessionBoundary';
@@ -7,6 +7,7 @@ import { membershipEnabled } from '@/features/management/hooks';
 import OneTimeLink from '@/features/management/OneTimeLink';
 import { Button, Card, Disclosure } from '@/components/ui';
 import Modal from '@/components/Modal';
+import { installMatesTools, type ModelContext } from './webmcp';
 import { matesApi } from './api';
 import { itemValue, itemOnDate, statuses, summaryLabels, type SharedItem } from './model';
 import SummaryForm, { emptyValue } from './SummaryForm';
@@ -22,6 +23,13 @@ function Panel({tripId,account,date}:{tripId:string;account:string;date?:string}
  const query=useQuery({queryKey:['travel-mates',account,tripId],queryFn:()=>matesApi.read(tripId),retry:false,refetchInterval:5000,refetchOnWindowFocus:'always',gcTime:0});
  const [action,setAction]=useState<Action|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[token,setToken]=useState<string|null>(null);
  const [edit,setEdit]=useState<{item:SharedItem|null;kind:'flight'|'lodging'}|null>(null);
+ const toolsReady=!query.isError && !!query.data;
+ useEffect(()=>{
+  if(date || !toolsReady)return;
+  const cleanup=installMatesTools({get modelContext(){return (navigator as Navigator & {modelContext?:ModelContext}).modelContext;},get toolManager(){return (window as Window & {toolManager?:ModelContext}).toolManager;}},tripId,matesApi,window.location.origin);
+  window.addEventListener('pagehide',cleanup);
+  return ()=>{window.removeEventListener('pagehide',cleanup);cleanup();};
+ },[account,tripId,date,toolsReady]);
  const refresh=()=>query.refetch({throwOnError:true});
  function ask(label:string,run:Action['run']) {setError('');setAction({label,run,operation:captureSessionOperation(),request:crypto.randomUUID()});}
  async function confirm() {
@@ -64,7 +72,7 @@ function Panel({tripId,account,date}:{tripId:string;account:string;date?:string}
    {data.history.map(h=>{
     const current=h.entity_kind==='item'?data.items.find(i=>i.id===h.entity_id)?.version:data.planner.version;
     const canUndo=h.actor===data.me && current===h.after.version;
-    return <div className="mates-diff" key={h.id}><p>{person(h.actor)} · {h.origin==='paste'?'本人確認 AI 整理':h.origin==='undo'?'復原':h.origin==='share'?'分享摘要':'手動更新'} · {new Date(h.confirmed_at).toLocaleString('zh-TW')}</p>
+    return <div className="mates-diff" key={h.id}><p>{person(h.actor)} · {(h.origin==='paste' || h.origin==='ai')?'本人確認 AI 整理':h.origin==='undo'?'復原':h.origin==='share'?'分享摘要':'手動更新'} · {new Date(h.confirmed_at).toLocaleString('zh-TW')}</p>
      {h.entity_kind==='item'?<><strong>{h.after.summary?.name}</strong><p>狀態：{h.before?statuses[h.before.status]:'新增'} → {statuses[h.after.status]}</p><p>負責人：{person(h.before?.assignee??null)} → {person(h.after.assignee)}</p>{Object.entries(h.after.summary??{}).filter(([k,v])=>h.before?.summary?.[k]!==v).map(([k,v])=><p key={k}>{summaryLabels[k]??'摘要'}：{h.before?.summary?.[k]||'未填'} → {v||'未填'}</p>)}</>:<p>主要安排者：{person(h.before?.member_id??null)} → {person(h.after.member_id??null)}</p>}
      {canUndo && <Button variant="secondary" onClick={()=>ask('復原這次變更？若項目已有後續修改，會拒絕復原。',(op,request)=>matesApi.undo(tripId,h.id,request,op))}>復原我的變更</Button>}
     </div>;

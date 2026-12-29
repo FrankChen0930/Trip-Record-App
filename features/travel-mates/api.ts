@@ -1,8 +1,9 @@
 import { captureSessionOperation, type SessionOperation } from '../auth/sessionBoundary.ts';
 import { defaultMembershipClient, type MembershipRpcClient } from '../invitations/errors.ts';
-import type { ItemValue, Kind, Snapshot } from './model.ts';
+import type { ItemValue, Kind, Snapshot, SharedItem } from './model.ts';
+export interface SharedProposal {participants:Snapshot['participants'];id:string;tripId:string;status:'pending'|'applied'|'cancelled';before:SharedItem;value:ItemValue;expiresAt:string;result:unknown}
 const messages:Record<string,string> = {
- MATES_FORBIDDEN:'你已無此旅程的參與資格，請返回旅程列表。',MATES_CONFLICT:'資料已被更新，請重新整理並確認差異。',
+ MATES_PROPOSAL_EXPIRED:'提案已取消或過期，請重新提出。',MATES_FORBIDDEN:'你已無此旅程的參與資格，請返回旅程列表。',MATES_CONFLICT:'資料已被更新，請重新整理並確認差異。',
  MATES_ASSIGNEE:'負責人必須是目前旅伴。',MATES_PUBLIC_URL_REQUIRED:'請使用公開網站首頁或無參數的 Google Maps search/place 連結。',
  MATES_PRIVATE_OR_INVALID:'摘要不可包含個資、私人訂單或憑證；請只填公開行程資訊。',MATES_INVALID:'請檢查日期、時區與必填欄位。',
  MATES_REPLAY_MISMATCH:'此確認已使用，請重新預覽。',INVITE_INVALID:'邀請無效。',INVITE_REVOKED:'邀請已撤銷。',INVITE_EXPIRED:'邀請已過期。',INVITE_FULL:'此單次邀請已使用，請索取新的連結。',GOOGLE_VERIFIED_REQUIRED:'請使用已驗證的 Google 帳號登入。',MEMBER_INACTIVE:'此帳號已停用。',
@@ -14,6 +15,9 @@ export function createMatesApi(client:MembershipRpcClient) {
   return data as T;
  }
  return {
+  shared:(trip:string,op:SessionOperation)=>rpc<Pick<Snapshot,'participants'|'planner'|'items'>>('app_mates_shared_summary',{p_trip:trip},op),
+  propose:(trip:string,id:string,version:number,request:string,patch:Partial<ItemValue>,op:SessionOperation)=>rpc<{id:string;status:string}>('app_mates_propose',{p_trip:trip,p_id:id,p_version:version,p_request:request,p_patch:patch},op),
+  proposal:(trip:string,id:string,action:'read'|'confirm'|'cancel',op:SessionOperation)=>rpc<SharedProposal>('app_mates_proposal',{p_trip:trip,p_id:id,p_action:action},op),
   read:(trip:string)=>rpc<Snapshot>('app_mates_read',{p_trip:trip}),
   write:(trip:string,id:string|null,version:number,request:string,origin:'manual'|'paste',value:ItemValue,op:SessionOperation)=>rpc('app_mates_write',{p_trip:trip,p_id:id,p_version:version,p_request:request,p_origin:origin,p_value:value,p_confirm:true},op),
   share:(trip:string,kind:Kind,source:string,request:string,summary:Record<string,string>,op:SessionOperation)=>rpc('app_mates_share',{p_trip:trip,p_kind:kind,p_source:source,p_request:request,p_summary:summary},op),

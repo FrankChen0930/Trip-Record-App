@@ -14,11 +14,11 @@ const work=await mkdtemp(join(tmpdir(),'travel-mates-ui-')),fixture=join(root,'t
 let server,browser;
 try {
  const loader=join(work,'loader.cjs');
- await writeFile(loader,`const ts=require(${JSON.stringify(require.resolve('typescript'))});module.exports=function(source){return ts.transpileModule(source,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ESNext,jsx:ts.JsxEmit.ReactJSX}}).outputText;};`);
+ await writeFile(loader,`const ts=require(${JSON.stringify(require.resolve('typescript'))});module.exports=function(source){return ts.transpileModule(source,{fileName:this.resourcePath,compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ESNext,jsx:ts.JsxEmit.ReactJSX}}).outputText;};`);
  const ignoreCss=join(work,'css.cjs');await writeFile(ignoreCss,"module.exports=function(){return '';};");
  await new Promise((resolveBuild,reject)=>{
   const compiler=webpack({mode:'development',devtool:false,context:root,entry:fixture,output:{path:work,filename:'app.js'},
-   resolve:{extensions:['.tsx','.ts','.js','.mjs'],alias:{'@/features/auth/hooks/useSession':fixture,'@/features/management/hooks':fixture,'@':root}},
+   resolve:{extensions:['.tsx','.ts','.js','.mjs'],alias:{'next/link':fixture,'@/features/auth/hooks/useSession':fixture,'@/features/management/hooks':fixture,'@':root}},
    module:{rules:[{test:/\.tsx?$/,exclude:/node_modules/,use:[loader]},{test:/\.css$/,use:[ignoreCss]}]},
    plugins:[new NormalModuleReplacementPlugin(/^\.\/api$/,resource=>{if(resource.context===join(root,'features/travel-mates'))resource.request=fixture;})],
   });
@@ -31,7 +31,7 @@ try {
  const origin=`http://127.0.0.1:${server.address().port}`;
  browser=await chromium.launch({headless:true});
  const context=await browser.newContext({viewport:{width:390,height:844}});
- const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
+ const page=await context.newPage(),errors=[];page.on('pageerror',e=>{errors.push(e.message);console.error('BROWSER_ERROR',e.message);});
  await page.route('**/*',route=>route.request().url().startsWith(origin)?route.continue():route.abort());
  await page.goto(origin);await expect(page.getByRole('heading',{name:'一起安排這趟旅程'})).toBeVisible();
  const colors=[];await mkdir(join(root,'test-results/travel-mates'),{recursive:true});
@@ -62,9 +62,36 @@ try {
  await expect(page.getByRole('dialog').getByText(/僅本趟正式旅伴可見/)).toBeVisible();
  await page.getByLabel('住宿名稱',{exact:true}).fill('第三合成住宿');
  await page.getByLabel('入住日期',{exact:true}).fill('2035-01-16');await page.getByLabel('退房日期',{exact:true}).fill('2035-01-20');
+ await page.getByLabel('公開介紹',{exact:true}).fill('付款 NT$ 5000，訂位 ABCDEF');
  await page.getByRole('button',{name:'預覽共享摘要'}).click();
+ await expect(page.getByRole('alert')).toContainText('摘要不可包含');
+ assert.equal(await page.evaluate(()=>window.mutations),2);
+ await page.getByLabel('公開介紹',{exact:true}).fill('合成公開介紹');
+ await page.getByLabel('網站介紹（HTTPS 首頁）',{exact:true}).fill('https://WWW.example.test');
+ await page.getByRole('button',{name:'預覽共享摘要'}).click();
+ await expect(page.getByRole('dialog').getByText('https://www.example.test/',{exact:true})).toBeVisible();
  await expect(page.getByRole('button',{name:'確認儲存',exact:true})).toBeVisible();
  await page.getByRole('button',{name:'取消',exact:true}).click();assert.equal(await page.evaluate(()=>window.mutations),2);
+ // The actual proposal component previews changed public fields, cancels without domain writes,
+ // confirms only after an App click, and clears on account switch.
+ await page.getByRole('button',{name:'切換合成帳號'}).click();
+ await page.getByRole('button',{name:'開關合成提案'}).click();
+ await expect(page.getByRole('heading',{name:'確認 AI 共享項目提案'})).toBeVisible();
+ await expect(page.getByText('未填 → 合成新介紹',{exact:true})).toBeVisible();
+ await page.getByRole('button',{name:'取消提案',exact:true}).click();
+ await expect(page.getByRole('status')).toContainText('已取消');
+ assert.equal(await page.evaluate(()=>window.mutations),2);
+ await page.getByRole('button',{name:'開關合成提案'}).click();
+ await page.getByRole('button',{name:'開關合成提案'}).click();
+ await page.getByRole('button',{name:'確認更新既有項目'}).click();
+ await expect(page.getByRole('status')).toContainText('已執行');
+ assert.equal(await page.evaluate(()=>window.mutations),3);
+ await page.getByRole('button',{name:'開關合成提案'}).click();
+ await page.getByRole('button',{name:'開關合成提案'}).click();
+ await expect(page.getByRole('button',{name:'確認更新既有項目'})).toBeVisible();
+ await page.getByRole('button',{name:'切換合成帳號'}).click();
+ await expect(page.getByRole('button',{name:'確認更新既有項目'})).toHaveCount(0);
+ assert.equal(await page.evaluate(()=>window.mutations),3);
  await page.setViewportSize({width:1280,height:900});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
  assert.deepEqual(errors,[]);
  console.log('PASS TRAVEL_MATES_BROWSER themes=3 mobile=390 desktop=1280 claim_cancel_confirm ambiguity_diff_paste account_switch creation_preview_cancel no_external_requests');
