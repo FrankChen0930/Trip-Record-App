@@ -235,6 +235,13 @@
       "rollback": "supabase/production/ai/08_shared_bookings.rollback.sql",
       "dependsOn": "06_travel_mates",
       "sha256": "02444a2257326a1d74a91841a8317c2be13234236e4e74223cb760ce2ded1b90"
+    },
+    {
+      "id": "09_mates_tidy_fix",
+      "path": "supabase/production/ai/09_mates_tidy_fix.sql",
+      "rollback": "supabase/production/ai/09_mates_tidy_fix.rollback.sql",
+      "dependsOn": "08_shared_bookings",
+      "sha256": "83581dda6941d31841af9de5400210c82eb1d5069d9c10792bfa9e16d6ed8983"
     }
   ]
 }

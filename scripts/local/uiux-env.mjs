@@ -17,7 +17,7 @@ export function disk() {
 }
 export function uiuxArgs(args = process.argv.slice(2)) {
   const [command, ...rest] = args;
-  if (!['up','reset','app','stop','status','teardown','serve'].includes(command)) throw new Error('LOCAL_UIUX_COMMAND');
+  if (!['up','reset','app','restart','stop','status','teardown','serve'].includes(command)) throw new Error('LOCAL_UIUX_COMMAND');
   let today = '2035-01-10';
   if (rest.length) {
     if (command !== 'app' || rest.length !== 2 || rest[0] !== '--today') throw new Error('LOCAL_UIUX_ARGUMENTS');
@@ -73,8 +73,9 @@ export async function uiuxEnv({command,today}) {
     if (!existsSync(join(info.directory,'seed-complete.json'))) await seedUiux(s);
   } else {
     identity();
-    if(command==='reset') {disk();await seedUiux(status('u'));}
-    if(command==='app') {
+    if(command==='reset') {disk();const s=status('u');await installUiux(s);await seedUiux(s);}
+    if(command==='restart')await stopApp();
+    if(command==='app' || command==='restart') {
       disk();status('u');const running=appPid();
       if(running) {if(running.today!==today)throw new Error('LOCAL_UIUX_STOP_APP_TO_CHANGE_TODAY');}
       else {

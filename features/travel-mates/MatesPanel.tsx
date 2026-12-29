@@ -11,7 +11,7 @@ import { membershipEnabled } from '@/features/management/hooks';
 import OneTimeLink from '@/features/management/OneTimeLink';
 import { Button, Card, Disclosure } from '@/components/ui';
 import Modal from '@/components/Modal';
-import { matesApi, type TidyRow } from './api';
+import { matesApi, type TidyPreview } from './api';
 import { itemValue, statuses, summaryLabels, type SharedItem } from './model';
 import SummaryForm, { emptyValue } from './SummaryForm';
 import './mates.css';
@@ -28,7 +28,7 @@ function Panel({tripId,mode,sourceContent,account}:Props & {account:string}) {
  const preview=useQuery({queryKey:['mates-tidy-preview',account,tripId],queryFn:()=>matesApi.tidyPreview(tripId,captureSessionOperation()),enabled:mode==='wallet',retry:false,gcTime:0});
  const [action,setAction]=useState<Action|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[token,setToken]=useState<{id:string;value:string}|null>(null);
  const [edit,setEdit]=useState<{item:SharedItem|null;kind:'flight'|'lodging'}|null>(null);
- const [tidy,setTidy]=useState<{rows:TidyRow[];operation:SessionOperation;request:string}|null>(null);
+ const [tidy,setTidy]=useState<({operation:SessionOperation;request:string} & TidyPreview)|null>(null);
  const focusedHash=useRef('');
  const refresh=async()=>{await query.refetch({throwOnError:true});if(mode==='wallet')await preview.refetch({throwOnError:true});};
  useEffect(()=>{
@@ -42,6 +42,17 @@ function Panel({tripId,mode,sourceContent,account}:Props & {account:string}) {
   const frame=requestAnimationFrame(focus);window.addEventListener('hashchange',focus);
   return ()=>{cancelAnimationFrame(frame);window.removeEventListener('hashchange',focus);};
  },[mode,query.data,query.isError]);
+ const tidyBusy=useRef(false);
+ const [savedTidy,setSavedTidy]=useState<{message:string;operation:SessionOperation}|null>(null);
+ const [tidyReloadFailed,setTidyReloadFailed]=useState(false),[tidyUncertain,setTidyUncertain]=useState(false);
+ async function reloadTidy() {
+  if(!savedTidy || tidyBusy.current)return;
+  tidyBusy.current=true;setBusy(true);
+  try{await savedTidy.operation.run(refresh);setTidyReloadFailed(false);}
+  catch(e){if(!isSessionChangedError(e))setTidyReloadFailed(true);}
+  finally{tidyBusy.current=false;if(!savedTidy.operation.signal.aborted)setBusy(false);}
+ }
+ const tidyResult=savedTidy && <div><p role="status">{tidyReloadFailed || query.isError?'已儲存，重新載入失敗':savedTidy.message}</p>{(tidyReloadFailed || query.isError) && <Button disabled={busy} onClick={()=>void reloadTidy()}>重新載入摘要</Button>}</div>;
  function ask(label:string,run:Action['run']) {setError('');setAction({label,run,operation:captureSessionOperation(),request:crypto.randomUUID()});}
  async function confirm() {
   if(!action)return;
@@ -51,7 +62,7 @@ function Panel({tripId,mode,sourceContent,account}:Props & {account:string}) {
   finally {if(!action.operation.signal.aborted)setBusy(false);}
  }
  if(query.isPending)return <section className="mates" aria-label="共同行程"><p role="status">載入共同行程…</p></section>;
- if(query.isError)return <section className="mates" aria-label="共同行程"><Card><p role="alert">{query.error.message}</p><Button onClick={()=>void query.refetch()}>重新確認旅程資格</Button></Card></section>;
+ if(query.isError)return <section className="mates" aria-label="共同行程"><Card>{savedTidy?tidyResult:<><p role="alert">{query.error.message}</p><Button onClick={()=>void query.refetch()}>重新確認旅程資格</Button></>}</Card></section>;
  const data=query.data,person=(id:string|null)=>data.participants.find(p=>p.id===id)?.nickname??'未指派';
  const visibleItems=mode==='wallet'?data.items:[];
  return <section className="mates" aria-label={mode==='mates'?'旅伴管理':mode==='activity'?'操作紀錄':'共同訂位'}>
@@ -60,14 +71,15 @@ function Panel({tripId,mode,sourceContent,account}:Props & {account:string}) {
    <Card><label>主要安排者<select value={data.planner.member_id??''} onChange={e=>{const member=e.target.value||null;ask(`主要安排者：${person(data.planner.member_id)} → ${person(member)}。這不會更改管理權。`,(op,request)=>matesApi.planner(tripId,member,data.planner.version,request,op));}}><option value="">未指派</option>{data.participants.map(p=><option key={p.id} value={p.id}>{p.nickname}{p.id===data.me?'（我）':''}</option>)}</select></label><p className="mates-muted">只標示分工，不變更管理權、乘客、入住者或付款人。</p></Card>
    <Card><h2>分工</h2>{data.items.length?data.items.map(item=><p key={item.id}><Link className="ui-btn ui-btn-ghost" href={`/trip/${tripId}/wallet#shared-${item.id}`}>{item.summary.name} · {person(item.assignee)} · {statuses[item.status]}</Link></p>):<p>新增航班或住宿後，可在票夾指派負責人。</p>}</Card>
   </>}
-  {mode==='wallet' && preview.isPending && <p role="status">確認待整理項目中…</p>}
-  {mode==='wallet' && preview.isError && <Card><p role="alert">無法讀取待整理項目。</p><Button variant="secondary" onClick={()=>void preview.refetch()}>重試讀取待整理項目</Button></Card>}
-  {mode==='wallet' && !!preview.data?.length && <Card><Button variant="secondary" disabled={busy} onClick={async()=>{
-   const operation=captureSessionOperation();setBusy(true);setError('');
-   try{const rows=await matesApi.tidyPreview(tripId,operation);setTidy({rows,operation,request:crypto.randomUUID()});}
+  {mode==='wallet' && !savedTidy && preview.isPending && <p role="status">確認待整理項目中…</p>}
+  {mode==='wallet' && !savedTidy && preview.isError && <Card><p role="alert">無法讀取待整理項目。</p><Button variant="secondary" onClick={()=>void preview.refetch()}>重試讀取待整理項目</Button></Card>}
+  {mode==='wallet' && !savedTidy && !!preview.data?.rows.length && <Card><Button variant="secondary" disabled={busy || tidyUncertain || tidyReloadFailed} onClick={async()=>{
+   const operation=captureSessionOperation();setBusy(true);setError('');setSavedTidy(null);setTidyReloadFailed(false);setTidyUncertain(false);
+   try{const preview=await matesApi.tidyPreview(tripId,operation);setTidy({...preview,operation,request:crypto.randomUUID()});}
    catch(e){if(!isSessionChangedError(e))setError((e as Error).message);}
    finally{if(!operation.signal.aborted)setBusy(false);}
-  }}>整理既有航班與住宿（{preview.data.length} 筆）</Button><p className="mates-muted">先預覽公開摘要，再一次確認。私人票夾與憑證仍保密。</p></Card>}
+  }}>整理既有航班與住宿（{preview.data.rows.length} 筆）</Button><p className="mates-muted">先預覽公開摘要，再一次確認。私人票夾與憑證仍保密。</p></Card>}
+
 
   <div className="mates-grid">{visibleItems.map(item=><Card key={item.id} id={`shared-${item.id}`} tabIndex={-1} className="mates-card">
    {sourceContent?.(item) || <><header><h3>{item.summary.name}</h3></header>
@@ -78,17 +90,37 @@ function Panel({tripId,mode,sourceContent,account}:Props & {account:string}) {
    {(!item.source_id || item.summary.map_url || item.summary.website_url) && <div className="mates-actions">{!item.source_id && <Button variant="ghost" onClick={()=>setEdit({item,kind:item.kind})}>編輯摘要</Button>}{item.summary.map_url && <a className="ui-btn ui-btn-soft" href={item.summary.map_url} target="_blank" rel="noopener noreferrer">開地圖</a>}{item.summary.website_url && <a className="ui-btn ui-btn-ghost" href={item.summary.website_url} target="_blank" rel="noopener noreferrer">網站介紹</a>}</div>}
   </Card>)}</div>
   {mode==='wallet' && <Disclosure summary="新增獨立共同項目"><p>僅供分工；實際訂位請使用票夾的新增訂單。</p><div className="mates-actions"><Button variant="secondary" onClick={()=>setEdit({item:null,kind:'flight'})}>新增共享航班</Button><Button variant="secondary" onClick={()=>setEdit({item:null,kind:'lodging'})}>新增共享住宿</Button></div></Disclosure>}
-  <Modal isOpen={!!tidy} title="整理既有航班與住宿" onClose={()=>{if(!busy)setTidy(null);}}>{tidy && <div className="mates">
+  <Modal isOpen={!!tidy} title="整理既有航班與住宿" onClose={()=>{if(!busy && !tidyUncertain)setTidy(null);}}>{tidy && <div className="mates">
    <p>以下 {tidy.rows.length} 筆公開資訊將讓本趟旅伴看見；全部先標為待確認、未指派。</p>
+   {!tidy.rows.length && <p role="status">目前沒有待整理的航班或住宿。</p>}
    <ul className="mates-tidy-list">{tidy.rows.map(row=><li key={row.source_id} title={sharedZoneTitle(row)}>{row.kind==='flight'?'航班':'住宿'} <strong>{sharedTitle(row)}</strong> {sharedWhen(row)}</li>)}</ul>
    <p className="mates-muted">只整理公開摘要；私人票夾與憑證仍保密。</p>
    {error && <p role="alert">{error}</p>}
-   <div className="mates-actions"><Button disabled={busy || !tidy.rows.length} onClick={async()=>{
+   {error && !tidyUncertain && <Button disabled={busy} onClick={async()=>{
     setBusy(true);setError('');
-    try{await matesApi.tidy(tripId,tidy.rows,tidy.request,tidy.operation);await tidy.operation.run(refresh);setTidy(null);setNotice('已整理公開摘要。');}
+    try{const preview=await matesApi.tidyPreview(tripId,tidy.operation);setTidy({...preview,operation:tidy.operation,request:crypto.randomUUID()});}
     catch(e){if(!isSessionChangedError(e))setError((e as Error).message);}
     finally{if(!tidy.operation.signal.aborted)setBusy(false);}
-   }}>確認整理全部摘要</Button><Button variant="secondary" disabled={busy} onClick={()=>setTidy(null)}>取消</Button></div>
+   }}>重新預覽</Button>}
+   <div className="mates-actions"><Button disabled={busy || !tidy.rows.length} onClick={async()=>{
+    if(tidyBusy.current)return;
+    tidyBusy.current=true;setBusy(true);setError('');
+    try{
+     const result=await matesApi.tidy(tripId,tidy,tidy.request,tidy.operation);
+     if(result.item_ids.length!==tidy.rows.length || new Set(result.item_ids).size!==tidy.rows.length || result.item_ids.some(id=>!id))throw new Error('INVALID_TIDY_RECEIPT');
+     const flights=tidy.rows.filter(r=>r.kind==='flight').length,lodgings=tidy.rows.length-flights;
+     // Commit is acknowledged before attempting a separate read.
+     setSavedTidy({message:`已整理 ${flights} 班航班、${lodgings} 間住宿`,operation:tidy.operation});setTidy(null);setTidyUncertain(false);
+     try{await tidy.operation.run(refresh);setTidyReloadFailed(false);}
+     catch(e){if(!isSessionChangedError(e))setTidyReloadFailed(true);}
+    }
+    catch(e){if(!isSessionChangedError(e)){
+     const code=(e as {code?:string}).code;
+     const known=!!code && ['MATES_CONFLICT','MATES_FORBIDDEN','MATES_INVALID','MATES_REPLAY_MISMATCH','MEMBER_INACTIVE','MATES_PRIVATE_OR_INVALID','MATES_PUBLIC_URL_REQUIRED','42501','40001','40P01'].includes(code);
+     setTidyUncertain(!known);setError(known?(e as Error).message:`整理結果尚未確認。${code?(e as Error).message:'請確認連線後重試。'} 請以同一請求查核並重試，不會重複新增。`);
+    }}
+    finally{tidyBusy.current=false;if(!tidy.operation.signal.aborted)setBusy(false);}
+   }}>{tidyUncertain?'查核並重試整理':'確認整理全部摘要'}</Button><Button variant="secondary" disabled={busy || tidyUncertain} onClick={()=>setTidy(null)}>取消</Button></div>
   </div>}</Modal>
   {mode==='mates' && data.organizer && <Disclosure summary="邀請新旅伴">
    <p>每條連結只能加入一人，7 天後過期。請只傳給受邀朋友；朋友以自己的 Google 帳號登入後加入本趟旅程。</p>
@@ -112,6 +144,7 @@ function Panel({tripId,mode,sourceContent,account}:Props & {account:string}) {
     </div>;
    })}</article>)}
   </Disclosure>}
+  {tidyResult}
   {notice && <p role="status">{notice}</p>}{error && <p role="alert">{error}</p>}
   <Modal isOpen={!!action} title="確認分工變更" onClose={()=>{if(!busy)setAction(null);}}><div className="mates"><p>{action?.label}</p><p className="mates-muted">你確認後，所有本趟旅伴可見，並留下可復原的紀錄。</p>{error && <p role="alert">{error}</p>}<div className="mates-actions"><Button disabled={busy} onClick={()=>void confirm()}>{busy?'更新中…':'確認更新'}</Button><Button variant="secondary" disabled={busy} onClick={()=>setAction(null)}>取消</Button></div></div></Modal>
   <Modal isOpen={!!edit} title={edit?.item?'編輯共享摘要':'新增共享摘要'} onClose={()=>setEdit(null)}>{edit && <SummaryForm key={edit.item?.id??edit.kind} initial={edit.item?itemValue(edit.item):emptyValue(edit.kind)} onCancel={()=>setEdit(null)} onSave={async(value,op,request)=>{await matesApi.write(tripId,edit.item?.id??null,edit.item?.version??0,request,'manual',value,op);await op.run(refresh);setEdit(null);}} />}</Modal>

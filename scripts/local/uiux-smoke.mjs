@@ -133,7 +133,7 @@ try{
    await page.keyboard.press('Escape');await expect(page.getByRole('dialog')).toHaveCount(0);await expect(add).toBeFocused();await page.setViewportSize({width,height:844});
   }
   // Tidy read failures remain errors with a retry, never a false empty count.
-  let fail=true;await context.route('**/rpc/app_mates_tidy_preview',route=>fail?route.fulfill({status:503,contentType:'application/json',body:JSON.stringify({message:'synthetic read failure'})}):route.continue());
+  let fail=true;await context.route('**/rpc/app_mates_tidy_preview_v2',route=>fail?route.fulfill({status:503,contentType:'application/json',body:JSON.stringify({message:'synthetic read failure'})}):route.continue());
   await nav(`/trip/${tripA}/wallet`);await expect(page.getByRole('alert').filter({hasText:'無法讀取待整理項目'})).toBeVisible();fail=false;
   await page.getByRole('button',{name:'重試讀取待整理項目',exact:true}).click();await expect(page.getByRole('button',{name:'整理既有航班與住宿（3 筆）',exact:true})).toBeVisible();
   await page.getByRole('button',{name:'整理既有航班與住宿（3 筆）',exact:true}).click();await expect(page.getByRole('dialog')).toBeVisible();await page.keyboard.press('Escape');await expect(page.getByRole('dialog')).toHaveCount(0);

@@ -25,15 +25,30 @@ test('DB error details are never reflected; symbolic conflicts give actionable t
  const api=createMatesApi({rpc:async()=>({data:null,error:{message:'PRIVATE-CODE secret@example.test'}})});
  await assert.rejects(api.read('trip'),e=>!String(e).includes('PRIVATE-CODE') && !String(e).includes('@'));
  const conflict=createMatesApi({rpc:async()=>({data:null,error:{message:'MATES_CONFLICT'}})});
- await assert.rejects(conflict.read('trip'),/重新整理/);
+ await assert.rejects(conflict.read('trip'),/重新預覽/);
 });
 test('forbidden reads preserve the symbolic server code and Chinese message',async()=>{
  const api=createMatesApi({rpc:async()=>({data:null,error:{code:'P0001',message:'MATES_FORBIDDEN'}})});
  await assert.rejects(api.read('trip'),error=>{
   assert.ok(error instanceof Error);
-  assert.equal(error.message,'你已無此旅程的參與資格，請返回旅程列表。');
+  assert.equal(error.message,'你已無此旅程的參與資格，請返回旅程列表。（MATES_FORBIDDEN）');
   assert.ok('code' in error);
   assert.equal(error.code,'MATES_FORBIDDEN');
   return true;
  });
+});
+
+test('tidy sends only server token, never mutable UI row objects',async()=>{
+ const calls:{name:string;args?:Record<string,unknown>}[]=[];
+ const preview={rows:[],token:'a'.repeat(64)};
+ const api=createMatesApi({rpc:async(name,args)=>{calls.push({name,args});return {data:name.endsWith('_v2')?preview:{item_ids:[]},error:null};}});
+ const op=captureSessionOperation();const p=await api.tidyPreview('trip',op);
+ await api.tidy('trip',p,'req',op);
+ assert.deepEqual(calls,[{name:'app_mates_tidy_preview_v2',args:{p_trip:'trip'}},{name:'app_mates_tidy',args:{p_trip:'trip',p_preview:{token:preview.token},p_request:'req'}}]);
+});
+test('SQL failure causes show only de-identified code and actionable cause',async()=>{
+ for(const [code,text] of [['42501','權限不足'],['57014','逾時'],['55P03','逾時'],['40P01','重新預覽'],['23503','完整性'],['P0001','無法完成'],['PGRST202','版本尚未更新'],['PGRST301','登入已失效']]){
+  const api=createMatesApi({rpc:async()=>({data:null,error:{code,message:'PRIVATE secret@example.test https://example.test/?token=SECRET'}})});
+  await assert.rejects(api.read('trip'),e=>{assert.match(String(e),new RegExp(text));assert.match(String(e),new RegExp(code));assert.doesNotMatch(String(e),/PRIVATE|SECRET|@|https/);return true;});
+ }
 });

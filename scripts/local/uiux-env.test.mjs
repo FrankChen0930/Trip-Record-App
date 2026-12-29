@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { options,instance,configFor,parseStatus } from './common.mjs';
+import { uiuxProductionPlan } from './uiux-seed.mjs';
 import { uiuxArgs,scopedNames } from './uiux-env.mjs';
 import { localEnvInvalid } from '../../lib/env/local.mjs';
 import { validateDeployEnv } from '../../lib/env/deploy.mjs';
@@ -29,4 +30,10 @@ test('u overrides fail closed for other APIs, hosted contexts and malformed date
  const env={NEXT_PUBLIC_LOCAL_AUTH:'1',NODE_ENV:'development',NEXT_PUBLIC_LOCAL_UIUX_LAYER:'u',NEXT_PUBLIC_LOCAL_UIUX_TODAY:'2035-01-10',NEXT_PUBLIC_SUPABASE_URL:'http://127.0.0.1:55721'};
  assert.deepEqual(localEnvInvalid(env),[]);
  for(const patch of [{NEXT_PUBLIC_SUPABASE_URL:'http://127.0.0.1:55521'},{NODE_ENV:'production'},{APP_ENV:'production'},{VERCEL_ENV:'preview'},{NEXT_PUBLIC_LOCAL_UIUX_LAYER:'c'},{NEXT_PUBLIC_LOCAL_UIUX_TODAY:'2035-02-30'}])assert.ok(localEnvInvalid({...env,...patch}).length);
+});
+
+test('u production plan verifies sealed 01..09 in order, and app restart is explicit',()=>{
+ assert.equal(uiuxArgs(['restart']).command,'restart');
+ const plan=uiuxProductionPlan();
+ assert.equal(plan.length,9);assert.ok(plan[7].path.endsWith('/08_shared_bookings.sql'));assert.ok(plan[8].path.endsWith('/09_mates_tidy_fix.sql'));
 });

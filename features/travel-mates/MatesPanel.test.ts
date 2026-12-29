@@ -1,3 +1,4 @@
+import {tidyHarness} from '../../tests/helpers/mates-panel-harness.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -12,7 +13,7 @@ const source = ts.transpileModule(readFileSync(new URL('./MatesPanel.tsx', impor
 }).outputText;
 
 function renderError(error: Error, mode: 'wallet'|'mates'|'activity') {
- let registrations = 0, retries = 0;
+ let retries = 0;
  const effects: (() => unknown)[] = [];
  const dependencies: Record<string, unknown> = {
   react: { useState: () => [null, () => {}], useRef:()=>({current:''}), useEffect: (effect: () => unknown) => effects.push(effect) },
@@ -27,7 +28,6 @@ function renderError(error: Error, mode: 'wallet'|'mates'|'activity') {
   './booking-links':{},
   './MatesProvider':{useMates:()=>({isPending:false,isError:true,error,data:{},refetch:()=>{retries++;}})},
   'next/link':{},
-  './webmcp': { installMatesTools: () => { registrations++; } },
   'lucide-react': {}, './presentation': {}, './api': {}, './model': {}, './SummaryForm': {}, './PasteResults': {}, './mates.css': {},
  };
  const exports = {} as { default: ComponentType<{ tripId: string; mode: 'wallet'|'mates'|'activity' }> };
@@ -37,7 +37,6 @@ function renderError(error: Error, mode: 'wallet'|'mates'|'activity') {
  }, exports);
  const html = renderToStaticMarkup(createElement(exports.default, { tripId: 'demo-trip', mode }));
  effects.forEach(effect => effect());
- assert.equal(registrations, 0, 'errors must not register WebMCP tools, even with stale data');
  assert.equal(retries, 0, 'rendering must not retry');
  return html;
 }
@@ -62,4 +61,36 @@ test('other errors retain the alert and retry button in both panels, regardless 
    assert.match(html, /<button[^>]*>重新確認旅程資格<\/button>/);
   }
  }
+});
+test('tidy success reports committed flight/lodging counts',async()=>{
+ const h=tidyHarness();await h.click('整理既有航班與住宿');await h.click('確認整理全部摘要');
+ assert.match(h.text(),/已整理 2 班航班、1 間住宿/);assert.equal(h.writes(),1);assert.equal(h.open(),0);assert.equal(h.entry(),false);
+});
+test('tidy commit success then reload failure closes confirmation and offers reload only',async()=>{
+ const h=tidyHarness(true);await h.click('整理既有航班與住宿');await h.click('確認整理全部摘要');
+ assert.match(h.text(),/已儲存，重新載入失敗/);assert.equal(h.open(),0);assert.equal(h.entry(),false);
+ await h.click('重新載入摘要');assert.equal(h.writes(),1);assert.equal(h.reads(),2);
+});
+
+test('tidy double click sends one request before React rerenders',async()=>{
+ const h=tidyHarness();await h.click('整理既有航班與住宿');await h.clickTwice('確認整理全部摘要');assert.equal(h.writes(),1);
+});
+test('tidy unknown outcome retains preview and original request for receipt replay',async()=>{
+ const h=tidyHarness(false,true);await h.click('整理既有航班與住宿');await h.click('確認整理全部摘要');
+ assert.match(h.text(),/整理結果尚未確認/);assert.equal(h.open(),1);await h.click('查核並重試整理');
+ assert.equal(h.writes(),2);assert.equal(h.requests()[0],h.requests()[1]);assert.match(h.text(),/已整理 2 班航班、1 間住宿/);
+});
+
+test('known confirm rejection keeps specific cause and can preview again with a fresh request',async()=>{
+ let previews=0;
+ const h=tidyHarness(false,false,{preview:async()=>{previews++;return {rows:[{kind:'flight',source_id:'f1'}],token:'a'.repeat(64)};},submit:async()=>{throw Object.assign(new Error('資料已在預覽後變更，請重新預覽。（MATES_CONFLICT）'),{code:'MATES_CONFLICT'});},reload:async()=>{}});
+ await h.click('整理既有航班與住宿');await h.click('確認整理全部摘要');
+ assert.match(h.text(),/MATES_CONFLICT/);assert.equal(h.open(),1);
+ await h.click('重新預覽');assert.equal(previews,2);
+ await h.click('確認整理全部摘要');assert.notEqual(h.requests()[0],h.requests()[1]);
+});
+test('unacknowledged timeout exposes safe code and retains original request on retry',async()=>{
+ const h=tidyHarness(false,false,{preview:async()=>({rows:[{kind:'flight',source_id:'f1'}],token:'a'.repeat(64)}),submit:async()=>{throw Object.assign(new Error('整理等待逾時，請稍後查核並重試。（57014）'),{code:'57014'});},reload:async()=>{}});
+ await h.click('整理既有航班與住宿');await h.click('確認整理全部摘要');assert.match(h.text(),/逾時.*57014/);
+ await h.click('查核並重試整理');assert.equal(h.requests()[0],h.requests()[1]);
 });

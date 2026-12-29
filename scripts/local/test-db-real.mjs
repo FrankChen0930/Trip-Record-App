@@ -4,7 +4,8 @@ import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { entry, run, root } from './common.mjs';
+import { entry, run, root, toolEnv } from './common.mjs';
+import {perfTarget} from './perf-sql.mjs';
 const wait = ms => new Promise(r => setTimeout(r, ms));
 export function summarizeFileResult(file, reviewed, { output, code }) {
   const applicable = ['import-adapter.test.mjs','feature-c01.test.mjs','feature-c08.test.mjs','oracle-read.test.mjs','reviewed-concurrency.test.mjs','import-read-perf.test.mjs'].includes(file);
@@ -22,6 +23,31 @@ export function summarizeFileResult(file, reviewed, { output, code }) {
   return { pass, fail, skip, markers, proofs, coverage };
 }
 export async function main(only = process.argv.slice(2)) {
+  // Explicit opt-in: use scratch databases on the guarded disposable p server.
+  // No extra container, volume, or changes to another layer.
+  if (only.includes('--layer')) {
+    const i=only.indexOf('--layer');
+    if(only[i+1]!=='p')throw new Error('LOCAL_PGTEST_P_ONLY');
+    only=[...only.slice(0,i),...only.slice(i+2)];
+    if(!only.length || only.some(n=>!['summary-zero','shared-bookings','mates-tidy-fix','unified-ai','travel-mates'].includes(n)))throw new Error('LOCAL_PGTEST_P_SUITE');
+    const s=perfTarget();const totals={pass:0,fail:0,skip:0};
+    for(const name of only){
+      const result=await new Promise(resolve=>{
+        const child=spawn(process.execPath,['--experimental-strip-types','--test','--test-isolation=none','--test-reporter=tap',`tests/db/${name}.test.mjs`],{cwd:root,env:{...toolEnv(),DB_TEST_URL:s.DB_URL,DB_TEST_DISPOSABLE:'1',DB_TEST_CONTAINER:'supabase_db_trip-record-local-p',DB_TEST_TRAVEL_MATES:only.includes('travel-mates')?'1':''}});
+        let output='';
+        const collect=d=>{output+=d;if(output.length>1024*1024)child.kill();};
+        child.stdout.on('data',collect);child.stderr.on('data',collect);
+        child.on('error',()=>resolve({output,code:1}));child.on('close',code=>resolve({output,code}));
+      });
+      const {pass,fail,skip,markers}=summarizeFileResult(name+'.test.mjs',false,result);
+      totals.pass+=pass;totals.fail+=fail;totals.skip+=skip;
+      console.log(`${fail?'FAIL':'PASS'} ${name}.test.mjs pass=${pass} fail=${fail} skip=${skip}`);
+      for(const marker of markers)console.log(marker);
+      if(fail)console.log(result.output.slice(-12000));
+    }
+    console.log(`${totals.fail?'FAIL':'PASS'} REAL_POSTGRES_17_DISPOSABLE_P pass=${totals.pass} fail=${totals.fail} skip=${totals.skip}`);
+    if(totals.fail)process.exitCode=1;return;
+  }
   const reviewed = only.includes('--with-reviewed-sql');
   only = only.filter(arg => arg !== '--with-reviewed-sql');
   const image = run('docker', ['images', '--format', '{{.Repository}}:{{.Tag}}']).split('\n').find(i => /supabase\/postgres:17\./.test(i));

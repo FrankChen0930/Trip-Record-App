@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
-import { randomBytes } from 'node:crypto';
+import { randomBytes, createHash } from 'node:crypto';
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
+import { transactionBody, isPrefix } from './local-upgrade.mjs';
 import { instance, sql, request, root } from './common.mjs';
 import { literal as q, login, rpc } from './verify-support.mjs';
 import { writeCredentials, readCredentials } from './seed-data.mjs';
@@ -32,20 +33,46 @@ export async function accounts(s) {
   }
   return actors;
 }
+export function uiuxProductionPlan() {
+  const manifest=JSON.parse(readFileSync(join(root,'supabase/production/manifest.json'),'utf8'));
+  const steps=manifest.steps.filter(step=>step.path.startsWith('supabase/production/ai/') && /^0[1-9]_/.test(step.id));
+  assert.deepEqual(steps.map(step=>step.id.slice(0,2)),['01','02','03','04','05','06','07','08','09']);
+  for(const step of steps)assert.equal(createHash('sha256').update(readFileSync(join(root,step.path))).digest('hex'),step.sha256,'UIUX_SQL_DRIFT');
+  return steps.map(({path,sha256})=>({path,sha256}));
+}
 export async function installUiux(s) {
   assert.equal(s.API_URL,instance('u').api);
+  const target=uiuxProductionPlan();
   const state=sql(s.DB_URL,"select value from app_local.installation where key='uiux-production'",{readonly:true}).trim();
-  if(state==='complete')return;
-  if(state)throw new Error('LOCAL_UIUX_PARTIAL_INSTALL');
-  sql(s.DB_URL,"update app_import.state set enabled=false;insert into app_local.installation values('uiux-production','started')");
-  const [owner]=await accounts(s);
-  sql(s.DB_URL,`begin;select set_config('app_upgrade.owner_user_id',${q(owner.user)},true);${readFileSync(join(root,'supabase/production/legacy_bridge.sql'),'utf8')}commit;`);
-  for(const file of ['01_ai_connect','02_ai_confirmations','03_ai_drafts','04_ai_create','05_ai_expense','06_travel_mates','07_unified_ai','08_shared_bookings']) {
-    sql(s.DB_URL,readFileSync(join(root,'supabase/production/ai',file+'.sql'),'utf8'));
-    assert.equal(sql(s.DB_URL,'select enabled from app_import.state',{readonly:true}).trim(),'f');
-    console.log('PASS UIUX_INSTALL '+file);
+  if(state && state!=='complete')throw new Error('LOCAL_UIUX_PARTIAL_INSTALL');
+  let previous=[],storedPlan=null;
+  if(state==='complete') {
+    const stored=sql(s.DB_URL,"select value from app_local.installation where key='uiux-production-plan'",{readonly:true}).trim();
+    // Existing u installations completed exactly 01..08 before this receipt existed.
+    storedPlan=stored || null;
+    previous=stored?JSON.parse(stored):target.slice(0,8);
+    assert.ok(isPrefix(previous,target),'LOCAL_UIUX_PLAN_DRIFT');
+  } else {
+    sql(s.DB_URL,"update app_import.state set enabled=false;insert into app_local.installation values('uiux-production','started')");
+    const [owner]=await accounts(s);
+    sql(s.DB_URL,`begin;select set_config('app_upgrade.owner_user_id',${q(owner.user)},true);${readFileSync(join(root,'supabase/production/legacy_bridge.sql'),'utf8')}commit;`);
   }
-  sql(s.DB_URL,"update app_local.installation set value='complete' where key='uiux-production';notify pgrst,'reload schema'");
+  for(const file of target.slice(previous.length)) {
+    // Same transaction-body/advisory-lock/receipt pattern as local-upgrade, with
+    // a separate production plan because u's base installation plan is unchanged.
+    sql(s.DB_URL,`begin;
+      select pg_catalog.pg_advisory_xact_lock(19482612,4);
+      do $upgrade$ begin
+        if (select value from app_local.installation where key='uiux-production-plan' for update) is distinct from ${storedPlan===null?'null':q(storedPlan)} then raise exception 'LOCAL_UIUX_CONCURRENT_UPGRADE'; end if;
+      end $upgrade$;
+      ${transactionBody(readFileSync(join(root,file.path),'utf8'))}
+      insert into app_local.installation values('uiux-production-plan',${q(JSON.stringify([...previous,file]))}) on conflict(key) do update set value=excluded.value;
+      notify pgrst,'reload schema';commit;`);
+    previous=[...previous,file];storedPlan=JSON.stringify(previous);
+    assert.equal(sql(s.DB_URL,'select enabled from app_import.state',{readonly:true}).trim(),'f');
+    console.log('PASS UIUX_INSTALL '+file.path.split('/').at(-1));
+  }
+  sql(s.DB_URL,"update app_local.installation set value='complete' where key='uiux-production'");
 }
 export async function seedUiux(s) {
   assert.equal(s.API_URL,instance('u').api);
