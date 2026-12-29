@@ -370,12 +370,58 @@ declare url_key text; item app_mates.items; prior app_mates.proposals; next_valu
  values(p_trip,public.app_current_member_id(),auth.uid(),p_grant,p_request,p_id,p_version,req,to_jsonb(item),next_value) returning * into prior;
  return jsonb_build_object('id',prior.id,'status','pending','result',null);
 end $$;
+-- Repair data retained by earlier URL policies before source reconciliation can
+-- snapshot it. Walk all stored payloads, including replay inputs and nested
+-- proposal results. Preserve accepted URLs and every non-URL field verbatim.
+-- Empty strings keep repaired summaries valid for subsequent writes/undo.
+-- This is an in-place privacy repair: never audit the rejected values.
+create or replace function app_mates.scrub_stored_urls(v jsonb) returns jsonb
+language plpgsql immutable set search_path='' as $$
+declare k text; child jsonb; result jsonb; begin
+ if jsonb_typeof(v)='object' then
+ result:='{}'::jsonb;
+ for k,child in select * from jsonb_each(v) loop
+ if k in ('website_url','map_url') and child<>'null'::jsonb and
+ (jsonb_typeof(child)<>'string' or app_mates.clean_url(child#>>'{}',k='map_url') is null) then
+ child:='""'::jsonb;
+ else child:=app_mates.scrub_stored_urls(child); end if;
+ result:=result||jsonb_build_object(k,child);
+ end loop;
+ return result;
+ elsif jsonb_typeof(v)='array' then
+ select coalesce(jsonb_agg(app_mates.scrub_stored_urls(e.value) order by e.ordinality),'[]'::jsonb)
+ into result from jsonb_array_elements(v) with ordinality e;
+ return result;
+ end if;
+ return v;
+end $$;
+update app_mates.items set summary=app_mates.scrub_stored_urls(summary)
+ where summary is distinct from app_mates.scrub_stored_urls(summary);
+update app_mates.history set request=app_mates.scrub_stored_urls(request),
+ before_data=app_mates.scrub_stored_urls(before_data),after_data=app_mates.scrub_stored_urls(after_data)
+ where (request,before_data,after_data) is distinct from
+ (app_mates.scrub_stored_urls(request),app_mates.scrub_stored_urls(before_data),app_mates.scrub_stored_urls(after_data));
+update app_mates.proposals set input=app_mates.scrub_stored_urls(input),
+ before_data=app_mates.scrub_stored_urls(before_data),value=app_mates.scrub_stored_urls(value),result=app_mates.scrub_stored_urls(result)
+ where (input,before_data,value,result) is distinct from
+ (app_mates.scrub_stored_urls(input),app_mates.scrub_stored_urls(before_data),app_mates.scrub_stored_urls(value),app_mates.scrub_stored_urls(result));
+drop function app_mates.scrub_stored_urls(jsonb);
+
 -- Reconcile only already-linked items after a rollback or missed trigger period.
 -- sync_source preserves item-only status/assignee and never touches planners.
 select app_mates.sync_source('flight',to_jsonb(f))
  from public.flight_segments f join app_mates.items i on i.kind='flight' and i.source_id=f.id;
 select app_mates.sync_source('lodging',to_jsonb(l))
  from public.lodging_stays l join app_mates.items i on i.kind='lodging' and i.source_id=l.id;
+
+
+-- Match source DELETE semantics for rows removed while sync triggers were off.
+-- Retain the last public summary/link and collaboration fields; bump the version
+-- once so stale writes/proposals/undo cannot silently revive a deleted source.
+update app_mates.items i set status='cancelled',version=version+1
+ where source_id is not null and status<>'cancelled' and
+ ((kind='flight' and not exists(select 1 from public.flight_segments f where f.id=i.source_id))
+ or (kind='lodging' and not exists(select 1 from public.lodging_stays l where l.id=i.source_id)));
 
 revoke all on all functions in schema app_mates from public,anon,authenticated;
 revoke all on function public.app_mates_tidy_preview(uuid),public.app_mates_tidy(uuid,jsonb,uuid) from public,anon;

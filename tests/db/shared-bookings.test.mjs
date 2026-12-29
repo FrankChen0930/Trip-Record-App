@@ -226,3 +226,66 @@ test('source delete cancels shared item; rollback preserves source rows and exis
  await db.exec(await sql('08_shared_bookings'));
  assert.deepEqual((await as(owner,read)).items,snapshot.items);
 });
+
+test('PG17 apply scrubs stored rejected URLs in items, history and proposals without retaining private values',async()=>{
+ assert.ok(db.openPeer,'requires real PG17');
+ const good='https://www.booking.com/hotel/kr/synthetic.html';
+ const bad='https://example.test/?utm_source=MyBooking';
+ const unsafe={name:'合成修復住宿',address:'保留地址',check_in:'2035-01-16',check_out:'2035-01-20',website_url:bad,map_url:'https://maps.google.com/?q=Seoul%2526token%253DSTORED-SECRET'};
+ const source=await as(owner,()=>booking('stay',stay));
+ const linked=(await as(owner,read)).items.find(i=>i.source_id===source.id);
+ const standalone=(await db.query("insert into app_mates.items(trip_id,kind,summary,status,assignee) values($1,'lodging',$2,'booked',$3) returning *",[trip,JSON.stringify(unsafe),member.member])).rows[0];
+ await db.query('update app_mates.items set summary=$2 where id=$1',[linked.id,JSON.stringify(unsafe)]);
+ const before={...standalone,summary:{...unsafe,map_url:'https://maps.google.com/?q=Seoul',website_url:good}};
+ const hid=(await db.query("insert into app_mates.history(trip_id,entity_id,entity_kind,actor,request_id,origin,request,before_data,after_data) values($1,$2,'item',$3,$4,'manual',$5,$6,$7) returning id",[trip,standalone.id,owner.member,randomUUID(),JSON.stringify({value:{summary:unsafe},keep:['unchanged']}),JSON.stringify(before),JSON.stringify(standalone)])).rows[0].id;
+ const pid=(await db.query("insert into app_mates.proposals(trip_id,actor,user_id,request_id,item_id,expected_version,input,before_data,value,result) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) returning id",[trip,owner.member,owner.user,randomUUID(),standalone.id,standalone.version,JSON.stringify({patch:{summary:unsafe},keep:42}),JSON.stringify(standalone),JSON.stringify({kind:'lodging',summary:unsafe,status:'booked',assignee:member.member}),JSON.stringify({nested:[{website_url:bad}],keep:true})])).rows[0].id;
+ const sourceBefore=(await db.query('select to_jsonb(l) value from lodging_stays l where id=$1',[source.id])).rows[0].value;
+ const historyCount=(await db.query('select count(*)::int n from app_mates.history')).rows[0].n;
+ await db.query("select set_config('request.jwt.claims','{}',false)");
+ await db.exec(await sql('08_shared_bookings'));
+ const snapshot=await as(owner,()=>rpc('app_mates_read',[trip]));
+ const repaired=snapshot.items.find(i=>i.id===standalone.id);
+ assert.deepEqual(repaired,{...standalone,summary:{...unsafe,website_url:'',map_url:''}});
+ assert.equal(snapshot.items.find(i=>i.id===linked.id).summary.website_url,good);
+ const history=(await db.query('select * from app_mates.history where id=$1',[hid])).rows[0];
+ assert.deepEqual(history.before_data,before); // Valid links and all other fields survive verbatim.
+ assert.deepEqual(history.after_data,repaired);
+ assert.deepEqual(history.request,{value:{summary:repaired.summary},keep:['unchanged']});
+ const proposal=(await db.query('select * from app_mates.proposals where id=$1',[pid])).rows[0];
+ assert.deepEqual(proposal.before_data,repaired);
+ assert.deepEqual(proposal.value.summary,repaired.summary);
+ assert.deepEqual(proposal.input,{patch:{summary:repaired.summary},keep:42});
+ assert.deepEqual(proposal.result,{nested:[{website_url:''}],keep:true});
+ assert.equal(proposal.state,'pending');assert.equal(proposal.expected_version,standalone.version);
+ assert.doesNotMatch(JSON.stringify([snapshot,history,proposal]),/MyBooking|STORED-SECRET/);
+ assert.deepEqual((await db.query('select to_jsonb(l) value from lodging_stays l where id=$1',[source.id])).rows[0].value,sourceBefore);
+ assert.equal((await db.query('select count(*)::int n from app_mates.history')).rows[0].n,historyCount);
+ await db.exec(await sql('08_shared_bookings'));
+ assert.deepEqual((await as(owner,()=>rpc('app_mates_read',[trip]))).items,snapshot.items);
+ // Scrubbed history remains safe when restored by undo.
+ await as(owner,()=>rpc('app_mates_undo',[trip,hid,randomUUID()]));
+ assert.doesNotMatch(JSON.stringify(await as(owner,read)),/MyBooking|STORED-SECRET/);
+});
+
+test('PG17 reapply cancels linked flights and lodging deleted during rollback, preserving source rows',async()=>{
+ assert.ok(db.openPeer,'requires real PG17');
+ const deleted=[];
+ for(const [kind,payload] of [['flight',flight],['stay',stay]]) {
+  const source=await as(owner,()=>booking(kind,payload));
+  let item=(await as(owner,read)).items.find(i=>i.source_id===source.id);
+  await as(member,()=>write(item,{status:'booked',assignee:member.member}));
+  item=(await as(owner,read)).items.find(i=>i.id===item.id);
+  deleted.push({kind,source,item});
+ }
+ await db.exec(await sql('08_shared_bookings.rollback'));
+ for(const {kind,source} of deleted)await db.query(`delete from ${kind==='flight'?'flight_segments':'lodging_stays'} where id=$1`,[source.id]);
+ const sources=async()=> (await db.query("select (select coalesce(jsonb_agg(to_jsonb(f) order by id),'[]') from flight_segments f) flights,(select coalesce(jsonb_agg(to_jsonb(l) order by id),'[]') from lodging_stays l) stays")).rows[0];
+ const before=await sources();
+ await db.exec(await sql('08_shared_bookings'));
+ const snapshot=await as(owner,read);
+ for(const {item} of deleted)assert.deepEqual(snapshot.items.find(i=>i.id===item.id),{...item,status:'cancelled',version:item.version+1});
+ assert.deepEqual(await sources(),before);
+ await db.exec(await sql('08_shared_bookings'));
+ assert.deepEqual((await as(owner,read)).items,snapshot.items);
+ assert.deepEqual(await sources(),before);
+});
