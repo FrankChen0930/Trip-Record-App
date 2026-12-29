@@ -1,7 +1,7 @@
 'use client';
 import { experienceNow } from '@/lib/uiux-clock';
 
-import { Menu, Plus, Camera, ArrowUp } from 'lucide-react';
+import { Menu, Plus, Camera } from 'lucide-react';
 import { Landscape } from '@/components/scene/Landscape';
 import { PlaceArt } from '@/components/scene/PlaceArt';
 import { sceneFor } from '@/lib/scene';
@@ -48,7 +48,6 @@ export default function HomePage() {
   const [coverFile, setCoverFile] = useState<File | null>(null);
   const [isSidebarOpen, setSidebarOpen] = useState(false);
   const [isModalOpen, setModalOpen] = useState(false);
-  const [showBackToTop, setShowBackToTop] = useState(false);
   const [activeGroupFilter, setActiveGroupFilter] = useState<string | null>(null); // null = 全部
   const hasAutoJumped = useRef(false);
   const restored = useRef(false);
@@ -73,11 +72,6 @@ export default function HomePage() {
   const { confirm } = useConfirm();
   // 當前用戶所屬的群組
   const { myId, isAdmin } = useCurrentMember(); // p9：admin 看全部旅程/群組
-  useEffect(() => {
-    const handleScroll = () => setShowBackToTop(window.scrollY > 400);
-    window.addEventListener('scroll', handleScroll);
-    return () => window.removeEventListener('scroll', handleScroll);
-  }, []);
   // 用戶所屬群組 ID 列表
   const myGroupIds = useMemo(() => {
     if (!myId) return [];
@@ -289,13 +283,6 @@ export default function HomePage() {
       >
         <Plus aria-hidden="true" />
         <span>新增旅程</span>
-      </button>
-      <button
-        onClick={() => window.scrollTo({ top: 0, behavior: scrollBehavior() })}
-        aria-label="回到頂端"
-        className={`back-to-top ${showBackToTop ? 'visible' : ''}`}
-      >
-        <ArrowUp aria-hidden="true" />
       </button>
 
       {/* 新增/編輯 Modal */}
