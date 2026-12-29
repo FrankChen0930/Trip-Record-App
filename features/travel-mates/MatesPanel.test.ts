@@ -39,13 +39,13 @@ function renderError(error: Error, date?: string) {
  return html;
 }
 
-test('forbidden reads show one muted note across the trip and date panels', () => {
- const error = Object.assign(new Error('A different localized message'), { code: 'MATES_FORBIDDEN' });
- const html = renderError(error);
- assert.match(html, /class="mates-muted"/);
- assert.equal((html.match(/這趟旅程沒有你的參加者資料，旅伴分工不會顯示。/g) ?? []).length, 1);
- assert.doesNotMatch(html, /role="alert"|<button|A different localized message/);
- assert.equal(renderError(error, '2035-01-16'), '');
+test('forbidden reads report access errors without the obsolete legacy participant note', () => {
+ const error=Object.assign(new Error('無此旅程資格'),{code:'MATES_FORBIDDEN'});
+ for(const date of [undefined,'2035-01-16']) {
+  const html=renderError(error,date);
+  assert.match(html,/role="alert"/);
+  assert.doesNotMatch(html,/沒有你的參加者資料/);
+ }
 });
 
 test('other errors retain the alert and retry button in both panels, regardless of message', () => {

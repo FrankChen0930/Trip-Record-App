@@ -3,7 +3,7 @@ export type Kind = 'flight' | 'lodging';
 export type Status = 'pending' | 'booked' | 'cancelled';
 export const statuses: Record<Status,string> = {pending:'待確認',booked:'已預訂',cancelled:'已取消'};
 export interface ItemValue {kind:Kind;summary:Record<string,string>;status:Status;assignee:string|null}
-export interface SharedItem extends ItemValue {id:string;trip_id:string;version:number}
+export interface SharedItem extends ItemValue {id:string;trip_id:string;version:number;source_id?:string|null}
 export const summaryLabels:Record<string,string>={name:'名稱',flight_no:'航班號',dep_airport:'出發機場',arr_airport:'抵達機場',dep_terminal:'出發航廈',arr_terminal:'抵達航廈',dep_local:'出發當地時間',arr_local:'抵達當地時間',dep_tz:'出發時區',arr_tz:'抵達時區',address:'地址',description:'公開介紹',map_url:'地圖連結',website_url:'網站介紹',check_in:'入住日期',check_out:'退房日期'};
 export interface History {id:string;entity_id:string;entity_kind:'item'|'planner';actor:string;origin:string;confirmed_at:string;before:(SharedItem & {member_id?:string|null})|null;after:SharedItem & {member_id?:string|null}}
 export interface Snapshot {
@@ -51,16 +51,40 @@ export function itemOnDate(item:SharedItem,date:string) {
 /** Conservative shared-text policy. Server repeats it before retaining any payload. */
 export function normalizePublicUrl(value:string,map=false):string {
  if(!value)return '';
- const error=()=>new Error('請使用公開網站首頁或無參數的 Google Maps search/place 連結。');
- if(value.length>300)throw error();
- if(map) {
-  if(!/^https:\/\/(www\.)?google\.com\/maps\/(search|place)\/[A-Za-z一-龥][A-Za-z一-龥 _+.,-]{0,150}\/?$/.test(value))throw error();
-  return value;
+ const fail=()=>new Error('請使用公開飯店介紹或地圖連結；不可包含私人訂單或存取參數。');
+ if(value.length>300 || !/^https:\/\/[A-Za-z0-9.-]+(\/[^\s#]*)?$/.test(value) || /@|\\|[\x00-\x1f\x7f]|manage|mybooking|order|reservation|confirmation|checkout|account|login|auth|payment|secure|token|session|admin|private/i.test(value))throw fail();
+ const u=new URL(value),host=u.hostname,path=value.replace(/^https:\/\/[^/]+/,'').split('?')[0]||'/';
+ if(path.includes('%'))throw fail();
+ const mapHosts=['google.com','www.google.com','maps.google.com','maps.apple.com','map.naver.com','maps.naver.com','map.kakao.com'];
+ const mapQuery:string[]=[];
+ if(!/^[a-z0-9]+(-[a-z0-9]+)*(\.[a-z0-9]+(-[a-z0-9]+)*){1,3}$/.test(host) || host.split('.').some(label=>label.length>=24 || /^[a-f0-9]{8,}$/i.test(label) || (label.length>=12 && /[A-Za-z]/.test(label) && /[0-9]/.test(label))))throw fail();
+ // Mixed-case opaque subdomains are not public property names.
+ if(value.split('/')[2].split('.').some(label=>label.length>=12 && /[a-z]/.test(label) && /[A-Z]/.test(label)))throw fail();
+ let query=value.includes('?')?value.slice(value.indexOf('?')+1):'';
+ try {while(query.includes('%'))query=decodeURIComponent(query);} catch {throw fail();}
+ const safePart=(part:string)=>!/([a-z][a-z0-9+.-]*:\/\/|https?:|www\.|[a-z0-9-]+\.[a-z]{2,}([/:?]|$)|@|\\|[\x00-\x1f\x7f]|manage|mybooking|order|reservation|confirmation|checkout|account|login|auth|payment|secure|token|session|admin|private|sig|pin|booking_number|[A-Za-z0-9_-]{16,})/i.test(part)
+  && !part.split(/[^A-Za-z0-9]/).some(w=>w.length>=10 && /[A-Za-z]/.test(w) && /[0-9]/.test(w));
+ for(const pair of query.split('&').filter(Boolean)) {
+  const equals=pair.indexOf('='),key=(equals<0?pair:pair.slice(0,equals)).toLowerCase(),v=equals<0?'':pair.slice(equals+1);
+  if(!safePart(key) || !safePart(v))throw fail();
+  if(/^(utm_(source|medium|campaign|content|term)|label|aid|ref|source)$/.test(key))continue;
+  if(map && mapHosts.includes(host) && /^(q|query|ll|sll|lat|lon|lng|address|api)$/.test(key) && /^[A-Za-z0-9一-龥_+., -]{1,150}$/.test(v))mapQuery.push(key+'='+v.replace(/ /g,'+'));else throw fail();
  }
- if(!/^https:\/\/[a-zA-Z][a-zA-Z0-9-]*(\.[a-zA-Z0-9-]+){1,3}\/?$/.test(value) || /manage|order|reservation|account|login|auth|checkout|payment|secure|token|session|admin|private/i.test(value))throw error();
- const u=new URL(value);
- if(value.replace(/^https:\/\//,'').replace(/\/$/,'').split('.').some(label=>label.length>63 || !/^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$/.test(label) || /^[a-f0-9]{8,}$/i.test(label) || (label.length>=12 && /[A-Za-z]/.test(label) && /[0-9]/.test(label)) || (label.length>=12 && /[a-z]/.test(label) && /[A-Z]/.test(label)) || label.length>=24))throw error();
- return u.origin+'/';
+ let allowed=false;
+ if(map) {
+  allowed=(['google.com','www.google.com','maps.google.com'].includes(host) && /^\/maps\/(search|place)\/[A-Za-z一-龥][A-Za-z一-龥 _+.,/-]*$/.test(path))
+   || (['maps.apple.com','map.naver.com','maps.naver.com','map.kakao.com'].includes(host) && /^\/(p\/)?(entry\/place|place|search|link)\/[A-Za-z0-9一-龥_+.,/-]+$/.test(path))
+   || (['maps.app.goo.gl','naver.me','kko.to'].includes(host) && /^\/[A-Za-z0-9_-]{3,40}$/.test(path));
+  allowed=allowed || (mapHosts.includes(host) && ['/', '/maps','/maps/','/maps/search/'].includes(path) && mapQuery.length>0);
+ } else {
+  allowed=path==='/'
+   || (['booking.com','www.booking.com'].includes(host) && /^\/hotel\/[a-z]{2}\/[A-Za-z0-9_-]+\.html$/.test(path))
+   || (['agoda.com','www.agoda.com'].includes(host) && /^\/([a-z-]+\/)?[A-Za-z0-9_-]+\/hotel\/[A-Za-z0-9_/-]+\.html$/.test(path))
+   || (['hotels.com','www.hotels.com','expedia.com','www.expedia.com'].includes(host) && /^\/[A-Za-z0-9_.-]+\.Hotel-Information$/.test(path))
+   || (!/(booking\.com|agoda\.com|hotels\.com|expedia\.com)/.test(host) && /^\/(hotel|hotels|rooms|accommodation|location|about)(\/[A-Za-z0-9_-]+)*\/?$/.test(path));
+ }
+ if(!allowed)throw fail();
+ return u.origin+path+(mapQuery.length?'?'+mapQuery.join('&'):'');
 }
 export function validateSummary(kind:Kind,summary:Record<string,string>):Record<string,string> {
  const allowed=kind==='flight'?['name','flight_no','dep_airport','arr_airport','dep_terminal','arr_terminal','dep_local','arr_local','dep_tz','arr_tz']:['name','address','description','map_url','website_url','check_in','check_out'];
