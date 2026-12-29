@@ -54,6 +54,8 @@ export async function seedUiux(s) {
   // in bounded passes; no schema, policy, global truncate or Auth data is reset.
   sql(s.DB_URL,`begin;
     update trips set active_plan_id=null where id in (${q(tripA)},${q(tripB)});
+    delete from invitation_receipts where invitation_id in (select id from invitations where trip_id in (${q(tripA)},${q(tripB)}));
+    delete from invite_applications where invitation_id in (select id from invitations where trip_id in (${q(tripA)},${q(tripB)}));
     do $reset$ declare r record; n int; begin
       for n in 1..12 loop
         for r in select c.table_schema,c.table_name from information_schema.columns c join information_schema.tables t using(table_schema,table_name)
