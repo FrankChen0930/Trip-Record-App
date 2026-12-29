@@ -51,3 +51,14 @@ test('shared validation rejects separated phones, payments and secret origins; n
  assert.equal(normalizePublicUrl('https://WWW.example.test'),'https://www.example.test/');
  assert.equal(validateSummary('flight',{name:'DEMO101',dep_terminal:'T2',dep_airport:'TPE'}).dep_terminal,'T2');
 });
+
+test('seven-digit phones are private; structured dates, times and public flight names remain valid',async()=>{
+ const {validateSummary}=await import('./model.ts');
+ for(const key of ['name','address','description'])for(const text of ['電話 555-1234','555 1234','555.1234','(555)1234','555/1234','555+1234','5551234','12345678']) {
+  assert.throws(()=>validateSummary('lodging',{...item.summary,[key]:text}),undefined,`${key}: ${text}`);
+ }
+ assert.doesNotThrow(()=>validateSummary('lodging',{...item.summary,check_in:'2027-01-15',check_out:'2027-01-16',description:'集合 14:30，步行 500 公尺'}));
+ assert.doesNotThrow(()=>validateSummary('flight',{name:'BR 158',flight_no:'BR158',dep_local:'2027-01-15T14:30',arr_local:'2027-01-15T18:30'}));
+ const stay={name:'合成旅店',address:'合成街',check_in_local:'2027-01-15T14:30',check_out_local:'2027-01-16T11:00',total_price_minor:123456789} as Stay;
+ assert.doesNotThrow(()=>validateSummary('lodging',lodgingSummary(stay)));
+});

@@ -71,7 +71,7 @@ export function validateSummary(kind:Kind,summary:Record<string,string>):Record<
   if(!allowed.includes(key) || typeof v!=='string' || v.length>300 || /[\x00-\x1f\x7f]/.test(v))throw fail();
   if(key==='map_url' || key==='website_url') {normalized[key]=normalizePublicUrl(v,key==='map_url');continue;}
   if(/@|https?:\/\/|www\.|[0-9]{7}|[A-Z][0-9]{8}|passport|護照|訂位代碼|訂單編號|booking.?code|qr.?code|credit.?card|信用卡/i.test(v))throw fail();
-  if(['name','address','description'].includes(key) && (/([0-9][ ()+./-]*){8}|[A-Z][0-9]{7,}|booking|order|confirmation|PNR|訂位|訂單|確認碼|付款|刷卡|信用卡|NT\$|[$€£¥₩]|(USD|TWD|NTD|JPY|KRW|EUR|GBP)\s*[0-9]|[0-9]\s*(元|圓|USD|TWD|NTD|JPY|KRW|EUR|GBP)|[A-Za-z0-9_-]{16,}/i.test(v) || v.split(/[^A-Za-z0-9]/).some(w=>w.length>=10 && /[A-Za-z]/.test(w) && /[0-9]/.test(w))))throw fail();
+  if(['name','address','description'].includes(key) && (/([0-9][ ()+./-]*){7}|[A-Z][0-9]{7,}|booking|order|confirmation|PNR|訂位|訂單|確認碼|付款|刷卡|信用卡|NT\$|[$€£¥₩]|(USD|TWD|NTD|JPY|KRW|EUR|GBP)\s*[0-9]|[0-9]\s*(元|圓|USD|TWD|NTD|JPY|KRW|EUR|GBP)|[A-Za-z0-9_-]{16,}/i.test(v) || v.split(/[^A-Za-z0-9]/).some(w=>w.length>=10 && /[A-Za-z]/.test(w) && /[0-9]/.test(w))))throw fail();
   if((['dep_terminal','arr_terminal'].includes(key) && !/^[A-Za-z0-9]{0,8}$/.test(v)) || (['dep_airport','arr_airport'].includes(key) && !/^[A-Za-z]{3,4}$/.test(v)) || (key==='flight_no' && !/^[A-Za-z0-9]{2,8}$/.test(v)))throw fail();
  }
  return normalized;

@@ -71,7 +71,7 @@ language plpgsql set search_path='' as $$ declare k text; v jsonb; allowed text[
  for k,v in select * from jsonb_each(p_summary) loop
   if not k=any(allowed) or jsonb_typeof(v)<>'string' or length(v#>>'{}')>300 or
    (k in ('name','address','description') and (
-    (v#>>'{}') ~* '([0-9][ ()+./-]*){8}|[A-Z][0-9]{7,}|booking|order|confirmation|PNR|訂位|訂單|確認碼|付款|刷卡|信用卡|NT[$]|[$€£¥₩]|(USD|TWD|NTD|JPY|KRW|EUR|GBP)[[:space:]]*[0-9]|[0-9][[:space:]]*(元|圓|USD|TWD|NTD|JPY|KRW|EUR|GBP)|[A-Za-z0-9_-]{16,}'
+    (v#>>'{}') ~* '([0-9][ ()+./-]*){7}|[A-Z][0-9]{7,}|booking|order|confirmation|PNR|訂位|訂單|確認碼|付款|刷卡|信用卡|NT[$]|[$€£¥₩]|(USD|TWD|NTD|JPY|KRW|EUR|GBP)[[:space:]]*[0-9]|[0-9][[:space:]]*(元|圓|USD|TWD|NTD|JPY|KRW|EUR|GBP)|[A-Za-z0-9_-]{16,}'
     or exists(select 1 from regexp_split_to_table(v#>>'{}','[^A-Za-z0-9]') word where length(word)>=10 and word ~ '[A-Za-z]' and word ~ '[0-9]'))) or
    (v#>>'{}') ~* '(@|https?://|www[.]|[0-9]{7}|[A-Z][0-9]{8}|passport|護照|訂位代碼|訂單編號|booking.?code|qr.?code|credit.?card|信用卡)' and k not in ('map_url','website_url')
    or (v#>>'{}') ~ '[[:cntrl:]]' then raise exception 'MATES_PRIVATE_OR_INVALID'; end if;

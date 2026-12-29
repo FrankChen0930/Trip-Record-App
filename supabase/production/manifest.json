@@ -220,7 +220,7 @@
       "path": "supabase/production/ai/06_travel_mates.sql",
       "rollback": "supabase/production/ai/06_travel_mates.rollback.sql",
       "dependsOn": "05_ai_expense",
-      "sha256": "f653f578ce03186920c640f8e5fe6c53558d0d3d75f3f45d7fd3b669d0777d00"
+      "sha256": "96889e3c55ee07fbc90e1131544ed5036fd217bcbc22c5ea91ead8407b2dfd08"
     }
   ]
 }

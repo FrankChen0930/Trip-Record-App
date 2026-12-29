@@ -2,6 +2,31 @@
 
 2026-12-29，`feat/travel-mates`。已讀主工作樹 AGENTS.md、完整 travel-mates-spec.md 與 Stage 1 報告。僅此工作樹、合成帳號／資料；沒有 push、部署、讀取 dotenv、遠端遷移或正式資料操作。
 
+本輪三項修正（2026-12-29）：離線 UI fixture 明確宣告 `window.mutations`、API 參數、Snapshot 及 Link props 型別；新增以 production tsconfig 做 strict semantic checking 的回歸測試。SQL／client 的分隔式電話門檻由 8 碼改為至少 7 碼，保留連續 7 碼規則；涵蓋「電話 555-1234」、空白、點、括號、斜線及加號，且經寫入 RPC 確認拒絕時歷史不增加。日期 `2027-01-15`、當地時間 `14:30` 在結構化欄位通過，公開航班名稱 `BR 158`／既有標準航班號 `BR158` 通過；合法住宿金額仍由原資料保留、共享摘要 allowlist 不複製，介紹中的貨幣金額繼續拒絕。OAuth metadata 與 resource discovery 都以既有 `proposalsAvailable()` 的 06 capability 判斷 `get_shared_summary`，獨立於 write flag；新增測試涵蓋 migration 有／無、DB error、writes 開／關。
+
+| 本輪指定驗證 | 精確結果 |
+|---|---|
+| `npm run typecheck` | exit 0 |
+| `node --experimental-strip-types --test --test-isolation=none features/travel-mates/*.test.ts lib/ai-connect/*.test.ts lib/ai-ops/*.test.ts lib/authz/*.test.ts` | **376 pass / 0 fail / 0 skip** |
+| `DB_TEST_TRAVEL_MATES=1 node --experimental-strip-types --test --test-isolation=none tests/db/travel-mates.test.mjs` | **16 pass / 0 fail / 0 skip**；PGlite 的競爭測試保留既有順序驗證／診斷，真實競爭由下一列證明。 |
+| `sg docker -c 'node scripts/local/test-db-real.mjs travel-mates ai-create ai-production'` | **56 pass / 0 fail / 0 skip**：mates 16、create 21、production 13、legacy 6；四項 PG17 mates 競爭 marker 與 AI create marker 齊全。首次 sandbox 呼叫因 audit interface 退出，提升權限後同一命令 exit 0。 |
+| `node --experimental-strip-types --test --test-isolation=none scripts/prod/upgrade.test.mjs` | **13 pass / 0 fail / 0 skip**；manifest seal 通過，01–05 SHA 未變。 |
+| CLEAN `git archive HEAD` export → `npm ci` → placeholder-only `npm run build` | **全部 exit 0**；完整 Next TypeScript 檢查及 **19/19** 靜態頁面生成通過。獨立安裝 node_modules，無 symlink。sandbox 首次 compile 超過三分鐘無輸出，終止為 exit 143；重新乾淨匯出並提升權限後通過。匯出目錄測後移除。 |
+| 變更 TS／TSX／MJS 的 ESLint、`git diff --check` | exit 0，零診斷 |
+
+乾淨匯出建置命令（僅本機，無 dotenv 或遠端服務）：
+
+```sh
+rm -rf /tmp/claude-1000/s/158105110457/scratchpad/bx2 && mkdir -p /tmp/claude-1000/s/158105110457/scratchpad/bx2 && git archive HEAD | tar -x -C /tmp/claude-1000/s/158105110457/scratchpad/bx2
+cd /tmp/claude-1000/s/158105110457/scratchpad/bx2
+npm ci
+NEXT_PUBLIC_SUPABASE_URL=https://placeholder.supabase.co NEXT_PUBLIC_SUPABASE_ANON_KEY=placeholder npm run build
+# 回到原工作樹後移除匯出
+rm -rf /tmp/claude-1000/s/158105110457/scratchpad/bx2
+```
+
+新增測試先在舊碼重現 fixture、電話與 discovery 失敗；PGlite 舊 SQL 為 14 pass / 2 fail（7 碼電話接受及 RPC 未拒絕），修正後如上。下方 Stage 1／2 表格保留先前驗收紀錄，本輪精確結果以上表為準。
+
 | 入口（分別驗收） | 實作與本輪證據 |
 |---|---|
 | 手機直接編輯 `/trip/[id]` | 認領、改派、狀態、共享摘要預覽及復原；離線 Chromium 三主題、390px／1280px 通過。DB 測 manual 重送、取消、復原、撤銷／跨帳號；PG17 兩 backend 同版本只成功一筆。 |
@@ -11,7 +36,7 @@
 
 DB/auth 修正：接受邀請先取成員鎖，再檢查邀請與邀請者資格。PG17 證明接受端等待停權交易、提交後拒絕且不消耗邀請；暫時還原舊順序時，新增測試確實失敗（14 pass / 1 fail，Missing expected rejection），已恢復修正。機場限 3–4 英文字母、航廈限 8 英數字；共享文字拒絕分隔式電話、email、護照樣式、訂單／訂位／付款與貨幣金額、長代碼。客戶端提供相同早期驗證，伺服器在保存提案／歷史前再次驗證；拒絕案例確認歷史筆數不變。
 
-| 最終檢查 | 精確結果 |
+| 先前 Stage 1／2 檢查 | 精確結果 |
 |---|---|
 | `npm run typecheck` | exit 0 |
 | 受影響 Node suites + session boundary/mutations + real runner + manifest tests（下方命令） | **425 pass / 0 fail / 0 skip** |
@@ -31,7 +56,7 @@ LD_LIBRARY_PATH=/home/frank/.local/share/trip-record-pwlibs/root/usr/lib/x86_64-
 
 核心 production AI suites 安裝 01–06，既有五項讀取與四項已開放提案保留覆蓋。Prototype confirmation suites 保留原本隔離 schema，避免與 production 同名 schema 重複安裝；其原有測試另行通過。
 
-**遷移／回復**：06 尚未套用任何遠端，已直接修訂並 reseal manifest；01–05 完全未動。先有既有 membership rollout 及 AI 01–05，再安裝 `supabase/production/ai/06_travel_mates.sql`。SHA-256：`f653f578ce03186920c640f8e5fe6c53558d0d3d75f3f45d7fd3b669d0777d00`。重跑無害。06 rollback 刪除此功能摘要／歷史／提案／RPC、撤銷未用邀請與新協作 scopes、還原原 activation／discovery routine 和 grant constraint；已加入成員及原 bookings 保留。正式回復前需另行核准並備份共享資料，本輪未操作遠端。
+**遷移／回復**：06 尚未套用任何遠端，已直接修訂並 reseal manifest；01–05 完全未動。先有既有 membership rollout 及 AI 01–05，再安裝 `supabase/production/ai/06_travel_mates.sql`。SHA-256：`96889e3c55ee07fbc90e1131544ed5036fd217bcbc22c5ea91ead8407b2dfd08`。重跑無害。06 rollback 刪除此功能摘要／歷史／提案／RPC、撤銷未用邀請與新協作 scopes、還原原 activation／discovery routine 和 grant constraint；已加入成員及原 bookings 保留。正式回復前需另行核准並備份共享資料，本輪未操作遠端。
 
 **限制**：公開網站只接受 HTTPS origin、2–4 labels；拒絕長字串／混合英數／混合大小寫／hex／UUID 樣式 labels、憑證、query、fragment 及管理路徑，確認預覽顯示 normalized link。這是保守啟發式，短而像正常名稱的 bearer host 或偽裝文字仍可能漏判，不會抓取網址驗證。Google Maps 只接受指定 public search/place 路徑。提案 24 小時過期，cancel 只更新提案狀態、不寫共享項目／歷史；只有提出者可確認，undo 不能覆蓋後續版本。離頁／帳號切換清除本地工具與草稿關聯，伺服器 pending proposal 仍受原帳號／資格及期限限制。主要安排者不改 organizer 管理權，分工不推定訂票／付款人。
 

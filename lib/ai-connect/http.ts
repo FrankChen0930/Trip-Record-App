@@ -14,10 +14,10 @@ export async function oauthEndpoint(request: Request, action: 'metadata'|'resour
   const config = oauthConfig();checkRequest(request,config,action === 'consent' || (action === 'connections' && request.method === 'POST'));
   if (action === 'metadata' || action === 'resource') {
    const available: string[]=proposalsSupported();
-   if(available.length) {
-    try {if((await (dependencies.store??configuredStore()).proposalsAvailable()).includes('propose_shared_update'))available.push('propose_shared_update');} catch { /* Database not ready: omit the new proposal. */ }
-   }
-   const scopes=supportedScopes.filter(o=>!(writeOperations as readonly string[]).includes(o) || available.includes(o) || (o==='undo_action' && available.includes('add_candidates')));
+   let sharedReady=false;
+   try {sharedReady=(await (dependencies.store??configuredStore()).proposalsAvailable()).includes('propose_shared_update');} catch { /* Database not ready: omit shared scopes. */ }
+   if(available.length && sharedReady)available.push('propose_shared_update');
+   const scopes=supportedScopes.filter(o=>(o!=='get_shared_summary' || sharedReady) && (!(writeOperations as readonly string[]).includes(o) || available.includes(o) || (o==='undo_action' && available.includes('add_candidates'))));
    if(action==='resource') return json({resource:config.resource,authorization_servers:[config.issuer],bearer_methods_supported:['header'],scopes_supported:scopes});
    return json({issuer:config.issuer,authorization_endpoint:`${config.issuer}/oauth/authorize`,token_endpoint:`${config.issuer}/oauth/token`,registration_endpoint:`${config.issuer}/oauth/register`,revocation_endpoint:`${config.issuer}/oauth/revoke`,response_types_supported:['code'],grant_types_supported:['authorization_code','refresh_token'],token_endpoint_auth_methods_supported:['none'],code_challenge_methods_supported:['S256'],scopes_supported:scopes,trip_record_proposals_supported:available,authorization_response_iss_parameter_supported:true});
   }

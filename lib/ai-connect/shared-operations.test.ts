@@ -65,3 +65,16 @@ test('shared conflict and rejected input are stable errors with no provider deta
  assert.deepEqual(operationError(new Error('MATES_PRIVATE_OR_INVALID')),{code:'MATES_PRIVATE_OR_INVALID',status:400});
  assert.deepEqual(operationError(new Error('synthetic database internal detail')),{code:'OPERATION_REFUSED',status:503});
 });
+
+test('shared read discovery follows migration readiness independently of writes, failing closed on DB errors',()=>configured(async()=>{
+ for(const writes of [false,true])for(const ready of [false,true,'error'] as const)for(const action of ['metadata','resource'] as const) {
+  process.env.AI_CONNECT_WRITES_ENABLED=String(writes);
+  let calls=0;
+  const store=new OAuthStore({async transaction(run){calls++;if(ready==='error')throw new Error('synthetic unavailable');return run({async query(){return {rows:[{operations:ready?['propose_shared_update']:[]}]};}});}});
+  const response=await oauthEndpoint(new Request(env.AI_CONNECT_ORIGIN+'/.well-known/'+action),action,{store});
+  assert.equal(response.status,200);const body=await response.json();
+  assert.equal(body.scopes_supported.includes('get_shared_summary'),ready===true,`${action}, writes=${writes}, ready=${ready}`);
+  assert.equal(calls,1);
+  if(!writes)assert.equal(body.scopes_supported.includes('propose_shared_update'),false);
+ }
+}));

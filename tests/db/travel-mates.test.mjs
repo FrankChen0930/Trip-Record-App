@@ -120,7 +120,7 @@ test('manual creation is idempotent and undo cancels only the shared row; non-ow
 test('private fields/links rejected before requests or history are stored; direct and anon access denied',async()=>{
  const historyBefore=(await db.query('select count(*)::int n from app_mates.history')).rows[0].n;
  await as(a,async()=>{
-  for(const bad of [ {...hotel,description:'付款 NT$ 5000，訂位 ABCDEF'}, {...hotel,description:'(02) 1234-5678'}, {...hotel,description:'500 TWD'}, {...hotel,website_url:'https://abcdef123456.example.test/'}, {...hotel,website_url:'https://deadbeef.example.test/'}, {...hotel,website_url:'https://aBcDeFgHiJkLmN.example.test/'}, {...hotel,website_url:'https://a.b.c.d.example.test/'}, {...hotel,email:'secret@example.test'}, {...hotel,map_url:'https://www.google.com/maps/search/Hotel?token=secret'}, {...hotel,website_url:'https://example.test/manage/order'}, {...hotel,website_url:'https://manage.example.test/'}, {...hotel,map_url:'https://www.google.com/maps/place/Hotel#credential'}, {...hotel,website_url:'https://user:secret@example.test/'}, {...hotel,description:'passport A12345678'}, {...hotel,description:'02 1234 5678'}, {...hotel,description:'4111 1111 1111 1111'}, {...hotel,name:'secret@example.test'}, {...hotel,check_in:'2035-01-16T00:00'} ])
+  for(const bad of [ {...hotel,description:'付款 NT$ 5000，訂位 ABCDEF'}, {...hotel,description:'(02) 1234-5678'}, {...hotel,description:'電話 555-1234'}, {...hotel,description:'500 TWD'}, {...hotel,website_url:'https://abcdef123456.example.test/'}, {...hotel,website_url:'https://deadbeef.example.test/'}, {...hotel,website_url:'https://aBcDeFgHiJkLmN.example.test/'}, {...hotel,website_url:'https://a.b.c.d.example.test/'}, {...hotel,email:'secret@example.test'}, {...hotel,map_url:'https://www.google.com/maps/search/Hotel?token=secret'}, {...hotel,website_url:'https://example.test/manage/order'}, {...hotel,website_url:'https://manage.example.test/'}, {...hotel,map_url:'https://www.google.com/maps/place/Hotel#credential'}, {...hotel,website_url:'https://user:secret@example.test/'}, {...hotel,description:'passport A12345678'}, {...hotel,description:'02 1234 5678'}, {...hotel,description:'4111 1111 1111 1111'}, {...hotel,name:'secret@example.test'}, {...hotel,check_in:'2035-01-16T00:00'} ])
    await assert.rejects(write(null,0,value('lodging',bad)),/MATES_/);
   await assert.rejects(write(null,0,value('flight',{...air,dep_terminal:'02 1234 5678'})),/MATES_/);
   await assert.rejects(db.query('select * from app_mates.history'),e=>e.code==='42501');
@@ -134,6 +134,13 @@ test('private fields/links rejected before requests or history are stored; direc
  assert.ok(defs.rows.every(r=>r.proconfig.includes('search_path=""')));
  assert.ok((await db.query("select has_function_privilege('anon',oid,'execute') allowed from pg_proc where proname like 'app_mates_%'")).rows.every(r=>!r.allowed));
  assert.equal((await db.query("select has_function_privilege('authenticated','app_mates.participant(uuid,uuid)','execute') allowed")).rows[0].allowed,false);
+});
+test('seven-digit separated phones are rejected; legitimate structured travel values remain valid',async()=>{
+ for(const key of ['name','address','description'])for(const text of ['電話 555-1234','555 1234','555.1234','(555)1234','555/1234','555+1234','5551234','12345678']) {
+  await assert.rejects(db.query('select app_mates.validate($1,$2::jsonb)',['lodging',JSON.stringify({...hotel,[key]:text})]),/MATES_PRIVATE_OR_INVALID/);
+ }
+ await db.query('select app_mates.validate($1,$2::jsonb)',['lodging',JSON.stringify({...hotel,check_in:'2027-01-15',check_out:'2027-01-16',description:'集合 14:30，步行 500 公尺'})]);
+ await db.query('select app_mates.validate($1,$2::jsonb)',['flight',JSON.stringify({...air,name:'BR 158',flight_no:'BR158',dep_local:'2027-01-15T14:30',arr_local:'2027-01-15T18:30'})]);
 });
 test('PG17 independent backends race on same version: one commit, one conflict',async t=>{
  if(!db.openPeer) {t.diagnostic('PGlite validates sequential CAS; concurrent backends require PG17');return;}
