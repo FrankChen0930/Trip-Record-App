@@ -46,6 +46,7 @@ for(const viewport of [{width:390,height:844},{width:1440,height:900}].filter(v=
   await expect(page.getByRole('heading').first()).toBeVisible({timeout:60000});
   await page.waitForLoadState('networkidle',{timeout:30000});
   await expect(page.getByText('載入成員名冊中…',{exact:true})).toHaveCount(0,{timeout:60000});
+  await expect(page.getByText('確認待整理項目中…',{exact:true})).toHaveCount(0,{timeout:60000});
   await page.evaluate(()=>document.fonts.ready);
  };
  const nav=async(path)=>{await page.goto(origin+path,{waitUntil:'domcontentloaded',timeout:60000});await ready();};
@@ -71,6 +72,7 @@ for(const viewport of [{width:390,height:844},{width:1440,height:900}].filter(v=
  await expect(page.getByRole('link',{name:'進入首頁',exact:true})).toBeVisible();await page.getByRole('link',{name:'進入首頁',exact:true}).click();await page.waitForURL(origin+'/',{timeout:60000});await ready();
  await expect(page.getByText('合成首爾行（出發前）',{exact:true}).first()).toBeVisible();await shot('home');
  await trip(tripA);await expect(page.getByText('6 天後出發',{exact:true}).first()).toBeVisible();await shot('trip-a');
+ await nav('/trip/'+tripA+'/wallet');await page.locator('details.travel-bookings').scrollIntoViewIfNeeded();await shot('wallet-a-bookings');
  await trip();await expect(page.getByText('旅行中・Day 2 / 5',{exact:true})).toBeVisible();await shot('trip-b');
  for(const [which,name]of [[tripA,'a'],[tripB,'b']]) {
   await startMeasure('date-strip-first-stop-'+name,which);
@@ -84,12 +86,12 @@ for(const viewport of [{width:390,height:844},{width:1440,height:900}].filter(v=
  const details=page.getByRole('button',{name:'合成海岸展覽門票 查看詳情',exact:true});
  await details.first().click();await expect(page.getByRole('dialog')).toBeVisible();await endMeasure('open-ticket');
  await page.getByRole('dialog').getByRole('button',{name:'關閉',exact:true}).click();
- await trip();await page.getByRole('link',{name:/旅伴管理 ·/}).click();await expect(page).toHaveURL(origin+'/trip/'+tripB+'/mates');await ready();await expect(page.getByText('本趟旅伴（3）',{exact:true})).toBeVisible();await shot('mates');
+ await trip();await page.getByRole('link',{name:/旅伴管理 ·/}).click();await expect(page).toHaveURL(origin+'/trip/'+tripB+'/mates');await ready();await expect(page.getByText('本趟旅伴（3）',{exact:true})).toBeVisible();await shot('mates');await page.evaluate(()=>scrollTo(0,document.documentElement.scrollHeight));await shot('mates-bottom');
  await startMeasure('claim-item');await page.getByRole('link',{name:'開票夾',exact:true}).click();await expect(page).toHaveURL(origin+'/trip/'+tripB+'/wallet');await ready();
  const assignee=page.getByRole('combobox',{name:'ZZ302 負責人',exact:true});
  await assignee.scrollIntoViewIfNeeded();await assignee.selectOption({label:'合成旅主（我）'});
  await page.evaluate(()=>{const v=JSON.parse(sessionStorage.getItem('measure'));v.clicks++;sessionStorage.setItem('measure',JSON.stringify(v));});
- await page.getByRole('dialog').getByRole('button',{name:'確認更新',exact:true}).click();await expect(page.getByRole('dialog')).toHaveCount(0);await expect(assignee).toHaveValue((await accounts(s))[0].member);await endMeasure('claim-item');
+ await page.getByRole('dialog').getByRole('button',{name:'確認更新',exact:true}).click();await expect(page.getByRole('dialog')).toHaveCount(0);await expect(assignee).toHaveValue((await accounts(s))[0].member);await endMeasure('claim-item');await page.locator('details.travel-bookings').scrollIntoViewIfNeeded();await shot('wallet-b-bookings');
  await nav('/trip/'+tripB+'/activity');await expect(page.getByRole('button',{name:'復原我的變更'}).first()).toBeVisible();await shot('activity');
  await page.getByRole('button',{name:'復原我的變更'}).first().click();await page.getByRole('dialog').getByRole('button',{name:'確認更新',exact:true}).click();await expect(page.getByRole('dialog')).toHaveCount(0);
  await startMeasure('invite-friend');
@@ -120,6 +122,6 @@ assert.deepEqual(errors,[],'browser page errors');
 const previous=onlyWidth && existsSync(join(directory,'measurements.json'))?JSON.parse(readFileSync(join(directory,'measurements.json'),'utf8')):{metrics:[],responses:[]};
 const combined=onlyWidth?[...previous.metrics.filter(m=>!m.viewport.startsWith(String(onlyWidth)+'x')),...metrics]:metrics;
 writeFileSync(join(directory,'measurements.json'),JSON.stringify({baseline:'Stage 2 UI on synthetic u',origin,today:'2035-01-10',method:'Each task starts at trip home top with a fresh navigation. Count DOM clicks; selectOption counts as one selection. Typed characters excluded. Scroll is cumulative absolute document + inner scroll movement, including automatic focus/Playwright scroll. Ticket endpoint is the named synthetic ticket detail dialog in wallet. Navigation scroll reset excluded.',metrics:combined,responses:onlyWidth?[...previous.responses.filter(r=>r.viewport!==onlyWidth),...responses]:responses,errors},null,2));
-console.log('PASS UIUX_AFTER '+metrics.length+' measurements; '+(onlyWidth?20:40)+' PNG; 0 pageerrors');
+console.log('PASS UIUX_AFTER '+metrics.length+' measurements; '+(onlyWidth?23:46)+' PNG; 0 pageerrors');
 } catch(e) {console.error(JSON.stringify({errors,authEvents}));if(debugPage && !debugPage.isClosed())console.error(JSON.stringify(await debugPage.evaluate(async()=>({auth:Object.keys(localStorage).filter(k=>k.endsWith('-auth-token')).map(k=>({key:k,expiresAt:JSON.parse(localStorage.getItem(k)).expires_at,now:Math.floor(Date.now()/1000)})),locks:await navigator.locks?.query()}))));await debugPage?.screenshot({path:join(directory,'failure.png')});console.error('FAIL STEP '+step+': '+String(e.message).replaceAll(credentials.password,'[local password redacted]'));process.exitCode=1;}
 finally {await browser.close();await seedUiux(s);}

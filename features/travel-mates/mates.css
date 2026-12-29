@@ -41,3 +41,7 @@
 .mates-card .travel-booking-list .ui-panel { padding: 0; border: 0; box-shadow: none; border-radius: 0; }
 .mates-card .travel-booking-grid { margin: 0; }
 .mates-operation + .mates-operation { border-top: 1px solid var(--color-border-hairline); padding-top: 12px; }
+
+/* Page containers already provide the shared hero gutter. */
+:is(.travel-page, .ui-page) > .mates { width: 100%; margin: 0; min-width: 0; }
+.mates-page { padding-bottom: calc(var(--bottom-tabs-height) + 40px + env(safe-area-inset-bottom)); }

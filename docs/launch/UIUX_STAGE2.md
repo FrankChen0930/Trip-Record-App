@@ -1,13 +1,13 @@
 # UI/UX Stage 2 — trip, bookings and travel mates
 
-Implementation worktree: `feat/uiux-simplify`, based on `920385d` (Stage 1 evidence), UI baseline `d449e70`. Production SQL and travel-mates tidy API/confirm transaction logic remain owned by the separate summary worker. No production settings or b/c/p services are targets.
+Implementation worktree: `feat/uiux-simplify`, based on `920385d` (Stage 1 evidence), UI baseline `d449e70`. The summary worker's 09 SQL and tidy v2 transaction changes are now integrated in `33e72ad`; the subsequent UI acceptance fixes do not edit SQL. No production settings or b/c/p services are targets.
 
 ## Implemented navigation
 
 - Trip home: cover + linked mates/count (including an explicit empty entry), quick actions, Today, date strip, timeline/map. Removed the whole collaboration block and date-scoped shared panel; removed the redundant add row between dates and timeline. Predeparture Today uses a compact layout; the travel Today retains its existing timezone, next stop, tickets, accommodation and transport.
 - `/trip/[id]/mates`: roster, primary planner, assignment links, organizer-only invitation/revocation and member management. Existing organizer permission and session/CAS boundaries remain in force. A generated one-time link hides when its invitation is revoked or used. Trip settings retains lifecycle/visibility and links to this page for people/invitations.
 - Wallet: source identity is `(trip, kind, source_id)`, never the display name. Original booking presentation and shared assignment/status live in the same card; source-less items remain available here. Referenced personal ticket actions move inside the original booking. Personal ticket cards stay first, so the ticket opening path stays short. Booking creation, standalone shared creation and occupancy/cost tools use disclosures.
-- Tidy is mounted only in wallet. Its separate account/trip-scoped preview query renders loading, positive N, and an explicit failure/retry. Local completion refreshes shared data and pending preview so the entry disappears. The original confirm/success block is deliberately retained for the coordinator to merge the other worker's changes.
+- Tidy is mounted only in wallet. Its separate account/trip-scoped preview query renders loading, positive N, and an explicit failure/retry. Local completion refreshes shared data and pending preview so the entry disappears. The integrated confirmation uses only the v2 snapshot token and preserves committed receipts, uncertain-outcome replay and failed-reload handling.
 - `/trip/[id]/activity`: existing shared history with source, timestamp, actor, differences and original per-change undo/conflict checks. Changes with the same actor/origin/server transaction timestamp share a presentation group; IDs and undo checks remain separate. The current read contract does not expose a universal operation ID or every domain's operation stream.
 - `/trip/[id]/data`: spreadsheet import, existing JSON/receipt/undo availability, recycle/versions. Normal navigation no longer offers AI paste/prompt-copy/manual conversation round trips. `/settings` owns account appearance and the AI connection link. Required protocol/confirmation routes are retained.
 - Shared data/tool lifecycle: a small `MatesProvider` owns one query observer/poll across a trip layout. WebMCP installation runs only on trip home and cleans up on trip/account/route/unmount/pagehide. No hidden UI panel keeps tools alive.
@@ -19,7 +19,7 @@ Implementation worktree: `feat/uiux-simplify`, based on `920385d` (Stage 1 evide
 
 ## Verification and evidence
 
-Final commands, browser counts, costs and outstanding limitations are recorded in the external handoff `~/trip-record-handoffs/uiux-simplify/run-20261230/RESULT.md`. Baseline files are retained in `before/`; the same 40 names are produced in `after/`, with the original 16 operation measurements. `scripts/local/uiux-evidence.mjs` joins those measurements into the audit CSV and builds ten small comparisons.
+Final commands, browser counts, costs and outstanding limitations are recorded in the external handoff `~/trip-record-handoffs/uiux-simplify/run-20261230/RESULT.md`. Baseline files are retained in `before/`; the same 40 names plus 6 focused booking/bottom-padding shots are produced in `after/`, with the original 16 operation measurements. See `UIUX_ACCEPTANCE_FIXES.md` for the latest fixes and reruns. `scripts/local/uiux-evidence.mjs` joins those measurements into the audit CSV and builds ten small comparisons.
 
 Browser commands (u only):
 
@@ -46,7 +46,7 @@ Deep acceptance adds exact Trip B `travel_timeline_refs` as a test fixture, matc
 
 The isolated mirror previously included generated `next-env.d.ts` in its source inventory. When it was absent in the checkout, watch sync removed Next's generated mirror file. Generated Next declarations now remain owned by Next; a regression test verifies watch sync preserves them. Launch and build must use different isolation purposes: the u app uses `command`, while the clean build used `e2e-travel`. Running a sandbox build in the app's mirror can reclaim an externally launched PID that the sandbox cannot see. Only the u app launcher was restarted during recovery; the other services were left alone.
 
-No schema migration or rollout is included in this UI branch. The summary worker's 09 investigation/fixes still require coordinator integration and a fresh integrated acceptance run. A successful u tidy fixture is not proof of the original production root cause.
+The summary worker's 09 and tidy v2 fixes were merged into `feat/uiux-simplify` in `33e72ad`; see `UIUX_SUMMARY_INTEGRATION.md` for the upgrade and integrated PG17 acceptance. Deploy 09 SQL before the app; roll back the app before running the 09 rollback SQL. No production rollout was performed. The subsequent UI acceptance fixes do not modify SQL.
 
 The synthetic candidate seed now uses fixed IDs and distinct creation timestamps. Both widths therefore retain the baseline's coast candidate before the dinner candidate; random UUID tie ordering no longer changes the operation-cost target position.
 

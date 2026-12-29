@@ -17,7 +17,7 @@ for(const m of after.metrics){
  row[index.after_clicks]=m.after_clicks;row[index.after_scroll_px]=m.after_scroll_px;
  const longer=m.after_clicks>old.before_clicks || m.after_scroll_px>old.before_scroll_px;
  let note=['claim-item','invite-friend','tidy'].includes(m.task)?'依規格進入票夾／旅伴管理，增加一次頁面入口；保留確認以維持本人授權。':longer?'實測捲動含自動聚焦與頁面內移動，詳見 measurements.json。':'點擊未增加。';
- if(m.task==='claim-item' && m.viewport==='1440x900')note+='票券優先且完整訂位與分工同卡，桌面捲動 613→800px（+187px）；這是保留單一訂位入口的版面取捨。';
+ if(m.task==='claim-item' && m.viewport==='1440x900')note+=`票券優先且完整訂位與分工同卡；本次桌面捲動 ${old.before_scroll_px}→${m.after_scroll_px}px（${m.after_scroll_px-old.before_scroll_px>=0?'+':''}${m.after_scroll_px-old.before_scroll_px}px），訂位與獨立共同項目位於同一區段。`;
  row[index.test]=`新版真實 u 瀏覽器完成；after/measurements.json。${note}`;
  summaries.push({...m,before_clicks:old.before_clicks,before_scroll_px:old.before_scroll_px,note});
 }

@@ -282,16 +282,14 @@ function EnabledWallet() {
         const stay=item.kind==='lodging'?data?.stays.find(s=>s.id===item.source_id):undefined;
         if(!flight && !stay)return null;
         return <BookingCards flights={flight?[flight]:[]} data={data?{...data,stays:stay?[stay]:[],transports:[]}:undefined} tripId={tripId} actions={actions} />;
-      }} />
-      <details className="ui-disclosure travel-bookings" open>
-        <summary>航班、住宿與交通</summary>
+      }} hasBookings={!!(flights.length || data?.stays.length || data?.transports.length)} bookings={
         <BookingCards
           flights={flights.filter(f=>!bookingSharedItem(shared,tripId,'flight',f.id))}
           data={data?{...data,stays:data.stays.filter(s=>!bookingSharedItem(shared,tripId,'lodging',s.id))}:undefined}
           tripId={tripId}
           actions={actions}
         />
-      </details>
+      } />
       {LODGING_ALLOCATION && data && <Disclosure summary="入住分配與費用"><LodgingPanel tripId={tripId} data={data} /></Disclosure>}
       {!LODGING_ALLOCATION && hotelChanges(data?.stays ?? [], data?.guests ?? []).map(c => <p role="status" key={c.key}>{c.date} 換宿提醒：{c.from} → {c.to}，請安排交通與行李寄放。</p>)}
       {!!data?.preparation.length && <section className="mt-6 space-y-2">

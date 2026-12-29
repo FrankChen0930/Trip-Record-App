@@ -1,4 +1,7 @@
 import {tidyHarness} from '../../tests/helpers/mates-panel-harness.ts';
+import { historyGroups } from './booking-links.ts';
+import * as presentation from './presentation.ts';
+import * as model from './model.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -12,31 +15,31 @@ const source = ts.transpileModule(readFileSync(new URL('./MatesPanel.tsx', impor
  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
 }).outputText;
 
-function renderError(error: Error, mode: 'wallet'|'mates'|'activity') {
+function renderPanel(error: Error|null, mode: 'wallet'|'mates'|'activity', data: unknown = {}, preview: unknown = {isLoading:false,isError:false,data:{rows:[]}}, bookings = false) {
  let retries = 0;
  const effects: (() => unknown)[] = [];
  const dependencies: Record<string, unknown> = {
   react: { useState: () => [null, () => {}], useRef:()=>({current:''}), useEffect: (effect: () => unknown) => effects.push(effect) },
   'react/jsx-runtime': require('react/jsx-runtime'),
-  '@tanstack/react-query': { useQuery: () => ({ isPending: false, isError: true, error, data: {}, refetch: () => { retries++; } }) },
+  '@tanstack/react-query': { useQuery: () => preview },
   '@/features/auth/hooks/useSession': { useSession: () => ({ session: { user: { id: 'demo-user' } } }) },
   '@/features/auth/sessionBoundary': {},
   '@/features/management/hooks': { membershipEnabled: true },
   '@/features/management/OneTimeLink': {},
-  '@/components/ui': { Card: 'div', Button: 'button' },
-  '@/components/Modal': {},
-  './booking-links':{},
-  './MatesProvider':{useMates:()=>({isPending:false,isError:true,error,data:{},refetch:()=>{retries++;}})},
+  '@/components/ui': { Card: 'div', Button: 'button', Disclosure: 'div' },
+  '@/components/Modal': {default:()=>null},
+  './booking-links':{historyGroups},
+  './MatesProvider':{useMates:()=>({isPending:false,isError:!!error,error,data,refetch:()=>{retries++;}})},
   'next/link':{},
-  'lucide-react': {}, './presentation': {}, './api': {}, './model': {}, './SummaryForm': {}, './PasteResults': {}, './mates.css': {},
+  'lucide-react': {}, './presentation': presentation, './api': {}, './model': model, './SummaryForm': {}, './PasteResults': {}, './mates.css': {},
  };
  const exports = {} as { default: ComponentType<{ tripId: string; mode: 'wallet'|'mates'|'activity' }> };
  new Function('require', 'exports', source)((name: string) => {
   assert.ok(name in dependencies, `Unexpected dependency ${name}`);
   return dependencies[name];
  }, exports);
- const html = renderToStaticMarkup(createElement(exports.default, { tripId: 'demo-trip', mode }));
- effects.forEach(effect => effect());
+ const html = renderToStaticMarkup(createElement(exports.default, { tripId: 'demo-trip', mode, hasBookings:bookings, bookings:bookings?createElement('h3',null,'原訂位'):null } as never));
+ if(error)effects.forEach(effect => effect());
  assert.equal(retries, 0, 'rendering must not retry');
  return html;
 }
@@ -44,7 +47,7 @@ function renderError(error: Error, mode: 'wallet'|'mates'|'activity') {
 test('forbidden reads report access errors without the obsolete legacy participant note', () => {
  const error=Object.assign(new Error('無此旅程資格'),{code:'MATES_FORBIDDEN'});
  for(const mode of ['wallet','mates','activity'] as const) {
-  const html=renderError(error,mode);
+  const html=renderPanel(error,mode);
   assert.match(html,/role="alert"/);
   assert.doesNotMatch(html,/沒有你的參加者資料/);
  }
@@ -56,7 +59,7 @@ test('other errors retain the alert and retry button in both panels, regardless 
   new Error('你已無此旅程的參與資格，請返回旅程列表。'),
  ]) {
   for (const mode of ['wallet','mates','activity'] as const) {
-   const html = renderError(error, mode);
+   const html = renderPanel(error, mode);
    assert.ok(html.includes(`<p role="alert">${error.message}</p>`));
    assert.match(html, /<button[^>]*>重新確認旅程資格<\/button>/);
   }
@@ -93,4 +96,28 @@ test('unacknowledged timeout exposes safe code and retains original request on r
  const h=tidyHarness(false,false,{preview:async()=>({rows:[{kind:'flight',source_id:'f1'}],token:'a'.repeat(64)}),submit:async()=>{throw Object.assign(new Error('整理等待逾時，請稍後查核並重試。（57014）'),{code:'57014'});},reload:async()=>{}});
  await h.click('整理既有航班與住宿');await h.click('確認整理全部摘要');assert.match(h.text(),/逾時.*57014/);
  await h.click('查核並重試整理');assert.equal(h.requests()[0],h.requests()[1]);
+});
+
+const item:model.SharedItem={id:'shared',trip_id:'demo-trip',kind:'flight',version:2,source_id:null,status:'pending',assignee:'me',summary:{name:'ZZ101',flight_no:'ZZ101',dep_airport:'TPE',arr_airport:'PUS',dep_local:'2035-01-16T09:00:00',arr_local:'2035-01-16T12:00:00',dep_tz:'Asia/Taipei',arr_tz:'Asia/Seoul'}};
+const snapshot={me:'me',participants:[{id:'me',nickname:'旅主'}],planner:{version:0,member_id:null},items:[item],history:[],invites:[]};
+test('activity assignment edit drops unchanged status and summary fields while retaining actor/source/undo',()=>{
+ const event={id:'h',entity_id:item.id,entity_kind:'item',actor:'me',origin:'manual',confirmed_at:'2035-01-10T00:00:00Z',before:{...item,assignee:null,version:1},after:item};
+ const html=renderPanel(null,'activity',{...snapshot,history:[event]});
+ assert.match(html,/負責人：未指派 → 旅主/);assert.doesNotMatch(html,/狀態：|出發機場：|未填 →/);
+ assert.match(html,/手動更新/);assert.match(html,/2035/);assert.match(html,/復原我的變更/);
+});
+test('activity creation and share use compact route/date/status/assignee summaries in one operation',()=>{
+ const events=['tidy','share'].map((origin,n)=>({id:'h'+n,entity_id:item.id,entity_kind:'item',actor:'me',origin,confirmed_at:'2035-01-10T00:00:00Z',before:null,after:item}));
+ const html=renderPanel(null,'activity',{...snapshot,history:events});
+ assert.doesNotMatch(html,/未填 →|新增 →|未指派 →/);assert.match(html,/TPE→PUS/);assert.match(html,/1\/16/);assert.match(html,/待確認/);assert.match(html,/負責人：旅主/);
+ assert.equal((html.match(/class="mates-operation"/g)||[]).length,2);
+});
+test('wallet zero preview removes loading/tidy entry; failed preview offers retry; empty bookings have no disclosure',()=>{
+ const empty={...snapshot,items:[]};
+ const html=renderPanel(null,'wallet',empty);
+ assert.doesNotMatch(html,/確認待整理項目中|整理既有航班與住宿|航班、住宿與交通/);
+ const failed=renderPanel(null,'wallet',empty,{isLoading:false,isError:true});
+ assert.match(failed,/重試讀取待整理項目/);assert.doesNotMatch(failed,/確認待整理項目中/);
+ const loading=renderPanel(null,'wallet',empty,{isLoading:true,isError:false});assert.match(loading,/確認待整理項目中/);
+ const withBookings=renderPanel(null,'wallet',empty,undefined,true);assert.match(withBookings,/<summary>航班、住宿與交通<\/summary>.*<h3>原訂位<\/h3>/);
 });

@@ -18,7 +18,7 @@ const ready=async(settled=true)=>{
  await expect(page.getByText('確認登入狀態中…',{exact:true})).toHaveCount(0);
  await expect(page.getByRole('heading').first()).toBeVisible();
  await expect(page.getByText('載入成員名冊中…',{exact:true})).toHaveCount(0);
- if(settled){await expect(page.getByText(/^(?:載入|正在(?:載入|確認)|確認(?:登入|成員|旅程)).*(?:中|…|\.\.\.)$/)).toHaveCount(0);await page.waitForLoadState('networkidle',{timeout:30000});}
+ if(settled){await expect(page.getByText('確認待整理項目中…',{exact:true})).toHaveCount(0);await expect(page.getByText(/^(?:載入|正在(?:載入|確認)|確認(?:登入|成員|旅程)).*(?:中|…|\.\.\.)$/)).toHaveCount(0);await page.waitForLoadState('networkidle',{timeout:30000});}
  await page.evaluate(()=>document.fonts.ready);
 };
 const nav=async path=>{step=path;console.log('CHECK '+mode+' '+path);await page.goto(origin+path,{waitUntil:'domcontentloaded'});await ready();};
@@ -54,6 +54,23 @@ async function newTripFlow(width){
  }
 }
 async function layout(label){
+ if(/\/(wallet|mates)$/.test(new URL(page.url()).pathname)){
+  const gutter=await page.evaluate(()=>{
+   const hero=document.querySelector('.ui-page-head')?.getBoundingClientRect();
+   return [...document.querySelectorAll('main > .mates > :is(.ui-panel,.ui-disclosure), main.mates-page > .ui-disclosure')].map(n=>{const r=n.getBoundingClientRect();return {label:n.textContent.slice(0,30),left:Math.abs(r.left-hero.left),right:Math.abs(r.right-hero.right)};});
+  });
+  assert.deepEqual(gutter.filter(r=>r.left>1||r.right>1),[],label+' hero gutter');
+ }
+ if(new URL(page.url()).pathname.endsWith('/wallet')){
+  await expect(page.getByText('確認待整理項目中…',{exact:true})).toHaveCount(0);
+  const section=page.locator('details.travel-bookings');await expect(section).toHaveCount(1);
+  await expect(section.locator('[id^="booking-flight-"], [id^="booking-lodging-"]')).toHaveCount(3);
+  const ids=await page.locator('[id^="booking-flight-"], [id^="booking-lodging-"]').evaluateAll(nodes=>nodes.map(n=>n.id));assert.equal(new Set(ids).size,3);assert.equal(ids.length,3);
+  const sharedCards=page.locator('.mates-card');assert.equal(await section.locator('.mates-card').count(),await sharedCards.count());
+  const tidy=page.getByRole('button',{name:/整理既有航班與住宿（/});
+  if(await tidy.count())assert.ok(await section.evaluate(n=>n.previousElementSibling?.textContent.includes('整理既有航班與住宿（')),'tidy immediately above bookings');
+ }
+
  await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
  const invalid=await page.locator('input, select, textarea').evaluateAll(nodes=>nodes.filter(n=>{const r=n.getBoundingClientRect();return r.width>0&&!n.closest('details:not([open]) > :not(summary), [aria-hidden=true], [inert]')&&(r.left<0 || r.right>innerWidth+1);}).map(n=>n.getAttribute('aria-label')||n.name||n.tagName));
  assert.deepEqual(invalid,[],label+' form overflow');
@@ -67,17 +84,24 @@ async function layout(label){
   return hit && !n.contains(hit) && !hit.contains(n) ? n.textContent?.trim():null;
  });
  assert.equal(covered,null,label+' last control covered');
+ if(new URL(page.url()).pathname.endsWith('/mates')){
+  const clearance=await page.evaluate(()=>{
+   const row=[...document.querySelectorAll('main > details > summary')].at(-1)?.getBoundingClientRect();
+   const nav=document.querySelector('.btm-tabs')?.getBoundingClientRect();
+   return !row || row.bottom<=Math.min(innerHeight,nav && nav.height>0?nav.top:innerHeight);
+  });assert.ok(clearance,label+' final member management row clears bottom nav');
+ }
  results.push({label,overflow:false,lastControlCovered:false});
 }
 try{
  if(mode!=='deep')for(const width of [360,390,430,1440].filter(w=>!requestedWidth || w===requestedWidth))for(const theme of ['sky','postcard','aurora'].filter(t=>!requestedTheme || t===requestedTheme)){
   await create({width,height:width===1440?900:844},theme);await login();await expect(page.locator('html')).toHaveAttribute('data-app-theme',theme);
-  for(const path of ['/',`/trip/${tripA}`,`/trip/${tripB}`,`/trip/${tripB}/wallet`,`/trip/${tripB}/mates`,`/trip/${tripB}/activity`,`/trip/${tripB}/data`,`/trip/${tripB}/plan`,`/trip/${tripB}/expense`,`/trip/${tripB}/photos`,`/trip/${tripB}/journal`,`/trip/${tripB}/memo`,`/trip/${tripB}/recycle`,`/trip/${tripB}/settings`,'/groups','/members','/places','/manage','/settings','/settings/connections',`/trip/${tripB}/import`]){
+  for(const path of ['/',`/trip/${tripA}`,`/trip/${tripB}`,`/trip/${tripA}/wallet`,`/trip/${tripB}/wallet`,`/trip/${tripB}/mates`,`/trip/${tripB}/activity`,`/trip/${tripB}/data`,`/trip/${tripB}/plan`,`/trip/${tripB}/expense`,`/trip/${tripB}/photos`,`/trip/${tripB}/journal`,`/trip/${tripB}/memo`,`/trip/${tripB}/recycle`,`/trip/${tripB}/settings`,'/groups','/members','/places','/manage','/settings','/settings/connections',`/trip/${tripB}/import`]){
    if(mode==='home' && path!=='/')continue;
    await nav(path);await layout(`${width}/${theme}${path}`);
    if(path===`/trip/${tripA}`){await page.evaluate(()=>scrollTo(0,0));const bounds=await page.locator('.detail-days').boundingBox();assert.ok(bounds.y+bounds.height<844-64,'predeparture strip visible above bottom navigation');}
   }
-  console.log(`PASS smoke width=${width} theme=${theme} pages=${mode==='home'?1:21}`);await context.close();
+  console.log(`PASS smoke width=${width} theme=${theme} pages=${mode==='home'?1:22}`);await context.close();
  }
  if(mode==='all' || mode==='deep')for(const width of [390,1440].filter(w=>!requestedWidth || w===requestedWidth)){
   await seedUiux(s);
@@ -114,11 +138,11 @@ try{
   await assigned.selectOption(target.id);await page.getByRole('dialog').getByRole('button',{name:'確認更新',exact:true}).click();await expect(page.getByRole('dialog')).toHaveCount(0);await expect(assigned).toHaveValue(target.id);
   const state=page.getByRole('group',{name:'ZZ302 預訂狀態',exact:true});
   await state.getByRole('button',{name:'已預訂',exact:true}).click();await page.getByRole('dialog').getByRole('button',{name:'確認更新',exact:true}).click();await expect(page.getByRole('dialog')).toHaveCount(0);await expect(state.getByRole('button',{name:'已預訂',exact:true})).toHaveAttribute('aria-pressed','true');
-  await nav(`/trip/${tripB}/activity`);await page.getByRole('button',{name:'復原我的變更',exact:true}).first().click();await page.getByRole('dialog').getByRole('button',{name:'確認更新',exact:true}).click();await expect(page.getByRole('dialog')).toHaveCount(0);
+  await nav(`/trip/${tripB}/activity`);const latest=page.locator('.mates-operation').first();await expect(latest).toContainText('狀態：待確認 → 已預訂');await expect(latest).not.toContainText('負責人：');await expect(page.getByText(/未填 →/)).toHaveCount(0);await page.getByRole('button',{name:'復原我的變更',exact:true}).first().click();await page.getByRole('dialog').getByRole('button',{name:'確認更新',exact:true}).click();await expect(page.getByRole('dialog')).toHaveCount(0);
   await nav(`/trip/${tripB}/wallet#shared-${booking.id}`);await expect(page.getByRole('group',{name:'ZZ302 預訂狀態',exact:true}).getByRole('button',{name:'待確認',exact:true})).toHaveAttribute('aria-pressed','true');await expect(assigned).toHaveValue(target.id);
   await page.getByText('新增獨立共同項目',{exact:true}).click();await page.getByRole('button',{name:'新增共享住宿',exact:true}).click();
   await page.getByLabel('住宿名稱',{exact:true}).fill('合成獨立集合住宿');await page.getByLabel('入住日期',{exact:true}).fill('2035-01-10');await page.getByLabel('退房日期',{exact:true}).fill('2035-01-12');
-  await page.getByRole('button',{name:'預覽共享摘要',exact:true}).click();await page.getByRole('button',{name:'確認儲存',exact:true}).click();await expect(page.getByRole('dialog')).toHaveCount(0);await expect(page.getByRole('heading',{name:'合成獨立集合住宿',exact:true})).toBeVisible();
+  await page.getByRole('button',{name:'預覽共享摘要',exact:true}).click();await page.getByRole('button',{name:'確認儲存',exact:true}).click();await expect(page.getByRole('dialog')).toHaveCount(0);await expect(page.getByRole('heading',{name:'合成獨立集合住宿',exact:true})).toBeVisible();await expect(page.locator('details.travel-bookings').getByRole('heading',{name:'合成獨立集合住宿',exact:true})).toHaveCount(1);
   await nav(`/trip/${tripB}/wallet#shared-${booking.id}`);await page.locator(`#shared-${booking.id}`).getByRole('button',{name:'私人資料',exact:true}).click();
   await page.getByRole('dialog').getByRole('button',{name:'編輯自己的私人資料',exact:true}).click();await page.getByRole('dialog').getByLabel('訂位代碼',{exact:true}).fill('SYNTHX');await page.getByRole('dialog').getByRole('button',{name:'儲存私人資料',exact:true}).click();
   await expect(page.getByRole('button',{name:'顯示票碼',exact:true})).toBeVisible();await expect(page.getByText('SYNTHX',{exact:true})).toHaveCount(0);await page.getByRole('button',{name:'顯示票碼',exact:true}).click();await expect(page.getByText('SYNTHX',{exact:true})).toBeVisible();await page.getByRole('button',{name:'隱藏票碼',exact:true}).click();await expect(page.getByText('SYNTHX',{exact:true})).toHaveCount(0);await page.getByRole('dialog').getByRole('button',{name:'關閉',exact:true}).click();await expect(page.getByRole('dialog')).toHaveCount(0);

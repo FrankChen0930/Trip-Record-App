@@ -10,7 +10,7 @@ import MatesPanel from './MatesPanel';
 export default function MatesPage({ mode }: { mode: 'mates' | 'activity' }) {
  const {id}=useParams<{id:string}>();
  const data=useMates()?.data;
- return <main className="ui-page pb-28">
+ return <main className="ui-page mates-page">
   <PageHead scene="coast" title={mode==='mates'?'旅伴管理':'操作紀錄'} actions={<TripReturnLink tripId={id} />} />
   <MatesPanel tripId={id} mode={mode} />
   {mode==='mates' && data?.organizer && <Disclosure summary="管理同行成員與資格"><div className="mgmt"><TripControls tripId={id} memberId={data.me} peopleOnly /></div></Disclosure>}
