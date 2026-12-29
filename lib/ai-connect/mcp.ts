@@ -1,3 +1,4 @@
+import { unifiedSchemas } from './unified-input.ts';
 import { sharedReadSchema, sharedUpdateSchema } from '../ai-ops/shared.ts';
 import { proposalSchemas } from './create-input.ts';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
@@ -6,7 +7,7 @@ import { ListToolsRequestSchema, CallToolRequestSchema } from '@modelcontextprot
 import type { ConnectionResolver } from './handler.ts';
 import { authorizedConnection, runOperation, operationError } from './operations.ts';
 import { checkRequest, json } from './http-common.ts';
-import { oauthConfig, OAuthError, operations, writeOperations } from './oauth.ts';
+import { oauthConfig, OAuthError, operations, writeOperations, enabledOperations } from './oauth.ts';
 const text={type:'string'}, uuid={type:'string',format:'uuid'}, page={limit:{type:'integer',minimum:1,maximum:50},cursor:text};
 const scope={type:'object',additionalProperties:false,required:['tripId','requestId'],properties:{tripId:uuid,requestId:text,expectedVersion:text}};
 export const mcpTools=operations.map(name=>{
@@ -19,7 +20,8 @@ export const mcpTools=operations.map(name=>{
  if(name==='undo_action') {properties={scope,batchId:uuid,receiptId:uuid};required=['scope','batchId','receiptId'];}
  if(name in proposalSchemas) {const schema=proposalSchemas[name as keyof typeof proposalSchemas];properties=schema.properties;required=[...schema.required];}
  if(name==='get_shared_summary' || name==='propose_shared_update') {const schema=name==='get_shared_summary'?sharedReadSchema:sharedUpdateSchema;properties=schema.properties;required=[...schema.required];}
- return {name,description:(writeOperations as readonly string[]).includes(name)?'建立待確認提案；請本人開啟 App 確認連結後執行。':`讀取 ${name}`,inputSchema:{type:'object' as const,additionalProperties:false,properties,required},annotations:{readOnlyHint:!(writeOperations as readonly string[]).includes(name),destructiveHint:false}};
+ if(name in unifiedSchemas) {const s=unifiedSchemas[name];properties=s.properties;required=s.required;}
+ return {name,description:(writeOperations as readonly string[]).includes(name)?'依授權模式執行可復原修改或回傳 App 確認提案；費用一律需確認。':`讀取 ${name}`,inputSchema:{type:'object' as const,additionalProperties:false,properties,required},annotations:{readOnlyHint:!(writeOperations as readonly string[]).includes(name),destructiveHint:false}};
 });
 export function mcpHandler(resolver: ConnectionResolver) {
  return async(request: Request): Promise<Response>=>{
@@ -32,9 +34,11 @@ export function mcpHandler(resolver: ConnectionResolver) {
    server=new Server({name:'travel-record',version:'1.0.0'},{capabilities:{tools:{}}});
    server.setRequestHandler(ListToolsRequestSchema,async()=>{
     operationHandled=true;
-    const available=process.env.AI_CONNECT_WRITES_ENABLED==='true' && connection.client?await connection.client.rpc('ai_connect_proposals_supported'):null;
+    let available: {data?:unknown;error?:unknown}|null=null;
+    try {if(connection.client) available=await connection.client.rpc('ai_connect_proposals_supported');} catch { /* Read discovery remains available if capability lookup fails. */ }
     const usable=Array.isArray(available?.data)?available.data:[];
-    const result={tools:mcpTools.filter(t=>(connection.grant.operations??[]).includes(t.name) && (!(writeOperations as readonly string[]).includes(t.name) || (process.env.AI_CONNECT_WRITES_ENABLED==='true' && (t.name==='undo_action'?usable.includes('add_candidates'):usable.includes(t.name)))))};
+    const enabled=enabledOperations(usable,process.env.AI_CONNECT_WRITES_ENABLED==='true');
+    const result={tools:mcpTools.filter(t=>(connection.grant.operations??[]).includes(t.name) && enabled.includes(t.name) && (connection.grant.write_mode!=='read_only' || !(writeOperations as readonly string[]).includes(t.name)))};
     await connection.recheck();return result;
    });
    server.setRequestHandler(CallToolRequestSchema,async r=>{

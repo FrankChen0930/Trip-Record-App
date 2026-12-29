@@ -1,3 +1,4 @@
+import { tier2Operations } from './unified-input.ts';
 import { SharedOperations } from '../ai-ops/shared.ts';
 import { parseProposal, requiredScopes, type ProposalOperation } from './create-input.ts';
 import { authorizeTripAction } from '../server/authorization.ts';
@@ -14,7 +15,15 @@ export function operationError(error: unknown) {
  if(error instanceof OAuthError) return {code:error.code,status:error.status};
  const code=error instanceof Error?error.message:'';
  const matesStatus:Record<string,number>={MATES_CONFLICT:409,MATES_REPLAY_MISMATCH:409,MATES_PROPOSAL_EXPIRED:409,MATES_INVALID:400,MATES_PRIVATE_OR_INVALID:400,MATES_PUBLIC_URL_REQUIRED:400,MATES_ASSIGNEE:400,MATES_FORBIDDEN:403};
+ if(['VERSION_CONFLICT','UNDO_CONFLICT','UNDO_REFUSED','TRAVEL_VERSION_CONFLICT','IDEMPOTENCY_CONTENT_CONFLICT'].includes(code))return {code,status:409};
+ if(code==='CONNECTION_CHANGED' || code==='CONNECTION_REQUIRED')return {code:'invalid_token',status:401};
+ if(code==='NOT_FOUND')return {code,status:404};
+ if(['RECONFIRM_REQUIRED','PROPOSAL_CONFLICT','DRAFT_TIME_CONFLICT','PLAN_LIMIT'].includes(code))return {code,status:409};
+ if(['AUTHORIZATION_UNAVAILABLE','DATA_UNAVAILABLE'].includes(code))return {code,status:503};
  if(Object.hasOwn(matesStatus,code))return {code,status:matesStatus[code]};
+ if(['INVALID_INPUT','INVALID_ID','CANDIDATE_INVALID','DRAFT_INVALID_STOP','DATE_OUT_OF_RANGE'].includes(code))return {code,status:400};
+ if(['NO_ELIGIBLE_GROUP','TRIP_FORBIDDEN','TRAVEL_FORBIDDEN'].includes(code))return {code,status:403};
+ if(['TRAVEL_MEMBERS_REQUIRED','TRAVEL_INVALID_MEMBER','TRAVEL_INVALID_FIELDS'].includes(code))return {code,status:400};
  return safeCodes.has(code)?{code,status:403}:{code:'OPERATION_REFUSED',status:503};
 }
 export async function authorizedConnection(request: Request,resolver: ConnectionResolver) {
@@ -26,11 +35,21 @@ export async function authorizedConnection(request: Request,resolver: Connection
 async function executeOperation(connection: ReadConnection,operation: unknown,input: unknown,origin: string) {
  if (typeof operation !== 'string' || !operations.includes(operation as typeof operations[number]) || !input || typeof input !== 'object' || Array.isArray(input)) throw new OAuthError('INVALID_INPUT');
  const i = input as Record<string,unknown>;
- if (Object.keys(i).some(k=>['operation','actor','userId','memberId','channel','grant','confirmed','authorizationId'].includes(k))) throw new OAuthError('INVALID_INPUT');
+ if (Object.keys(i).some(k=>['operation','actor','userId','channel','grant','confirmed','authorizationId'].includes(k))) throw new OAuthError('INVALID_INPUT');
+ if(Object.hasOwn(i,'memberId') && !['assign_owner','set_planner'].includes(operation)) throw new OAuthError('INVALID_INPUT');
+ if (connection.grant.write_mode==='read_only' && (operation==='undo_action' || operation==='propose_shared_update' || operation==='add_expense' || (tier2Operations as readonly string[]).includes(operation))) throw new OAuthError('FORBIDDEN',403);
  if (!(connection.grant.operations ?? ['list_trips']).includes(operation)) throw new OAuthError('FORBIDDEN',403);
  const creating=operation==='create_trip';
  const tripId = operation === 'list_trips' ? undefined : typeof i.scope === 'object' && i.scope ? (i.scope as Record<string,unknown>).tripId : i.tripId;
  if (!creating && operation !== 'list_trips' && (typeof tripId !== 'string' || !connection.grant.trip_ids.includes(tripId))) throw new OAuthError('NOT_FOUND',404);
+ if(connection.grant.write_mode && ((tier2Operations as readonly string[]).includes(operation) || (operation==='list_activity' && !i.onlyOwnUndoableImportBatches))) {
+  if(!connection.client) throw new OAuthError('AUTHORIZATION_UNAVAILABLE',503);
+  if(operation==='list_activity') return {ok:true as const,data:await importRpc(connection.client,'ai_unified_activity',{p_grant:connection.grant.id,p_trip:tripId})};
+  if(process.env.AI_CONNECT_WRITES_ENABLED!=='true') throw new OAuthError('WRITE_TOOLS_DISABLED',403);
+  if(!creating) await authorizeTripAction(connection.context,tripId as string,'ai_add');
+  const r=await importRpc<Record<string,unknown>>(connection.client,'ai_unified_operation',{p_action:'execute',p_grant:connection.grant.id,p_operation:operation,p_input:i});
+  return {ok:true as const,data:{...r,...(r.status==='pending'?{confirmationUrl:creating?`${origin}/ai-confirm/${r.authorizationId}`:`${origin}/trip/${tripId}/ai-confirm/${r.authorizationId}`}:{})}};
+ }
  if(operation==='get_shared_summary' || operation==='propose_shared_update') {
   if(!connection.client)throw new OAuthError('AUTHORIZATION_UNAVAILABLE',503);
   await authorizeTripAction(connection.context,tripId as string,'read_summary');

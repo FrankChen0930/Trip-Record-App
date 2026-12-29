@@ -152,10 +152,10 @@ test('HTTP operations and MCP call/list/initialize each finish with exactly one 
     method: 'POST', headers: { authorization: `Bearer ${'a'.repeat(43)}`, 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
     body: JSON.stringify(mcp ? { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'list_trips', arguments: {} } } : { operation: 'list_trips', input: {} }),
    }));
-   assert.equal(response.status, mcp ? 200 : 503);
+   assert.equal(response.status, mcp ? 200 : 401);
    const body = await response.json();
    const error = mcp ? JSON.parse(body.result.content[0].text).error : body.error;
-   assert.deepEqual(error, { code: 'OPERATION_REFUSED', status: 503 });
+   assert.deepEqual(error, { code: 'invalid_token', status: 401 });
    assert.equal('data' in body, false);
    if (mcp) assert.equal(body.result.isError, true);
    else assert.equal('result' in body, false);

@@ -33,7 +33,7 @@ test('MCP lists/calls new tools through same service; HTTP gives the same pendin
  for(const ready of [false,true]) {
   const f=fixture(ready),handler=mcpHandler({async resolve(){return f.c;}});
   const list=await handler(new Request(env.AI_CONNECT_ORIGIN+'/api/mcp',{method:'POST',headers,body:JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/list',params:{}})}));
-  assert.deepEqual((await list.json()).result.tools.map((t:{name:string})=>t.name),ready?['get_shared_summary','propose_shared_update']:['get_shared_summary']);
+  assert.deepEqual((await list.json()).result.tools.map((t:{name:string})=>t.name),ready?['get_shared_summary','propose_shared_update']:[]);
   if(ready) {
    const call=await handler(new Request(env.AI_CONNECT_ORIGIN+'/api/mcp',{method:'POST',headers,body:JSON.stringify({jsonrpc:'2.0',id:2,method:'tools/call',params:{name:'propose_shared_update',arguments:input}})}));
    const body=await call.json();assert.equal(JSON.parse(body.result.content[0].text).data.proposalId,proposal);

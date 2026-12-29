@@ -104,7 +104,7 @@ export function brokerLookupWithPool(pool: SqlPool, oauth = false, resource?: st
     and parent.rolname<>'ai_connect_broker') as other_roles,
    has_table_privilege(current_user,'ai_connect.grants','insert') as can_insert
    from pg_roles r where r.rolname=current_user), grant_rows as (
-   select g.id,g.user_id,g.member_id,g.trip_ids,g.version,g.operations,g.grant_mode,g.excluded_trip_ids
+   select g.id,g.user_id,g.member_id,g.trip_ids,g.version,g.operations,g.grant_mode,g.excluded_trip_ids,g.write_mode
    from ai_connect.tokens t join ai_connect.grants g on g.id=t.grant_id
    join ai_connect.clients c on c.id=g.client_id
    where t.hash=$1 and t.expires_at>now() and g.expires_at>now()

@@ -16,6 +16,14 @@ async function handle(request: Request,params: Promise<{id:string}>) {
   const {id}=await params;
   const auth=await requireMember(request),ctx=await createRequestContext(request,{authenticate:async()=>auth});
   failureCode='AI_CONNECT_PROPOSAL_READ_FAILED';
+  const unified=await auth.client.rpc('ai_unified_operation',{p_action:'read',p_id:id});
+  if(!unified.error && unified.data) {
+   if(request.method==='GET') return json({...unified.data,unified:true,tripId:unified.data.operation==='create_trip'?undefined:unified.data.tripId});
+   const body=await boundedJson(request);
+   if(Object.keys(body).length) return json({error:'INVALID_INPUT'},400);
+   const result=await importRpc(auth.client,'ai_unified_operation',{p_action:'confirm',p_id:id});
+   return json({ok:true,data:result});
+  }
   const stage1=await auth.client.rpc('ai_create_proposal',{p_action:'read',p_id:id});
   if(!stage1.error && stage1.data) {
    if(request.method==='GET') return json(stage1.data);

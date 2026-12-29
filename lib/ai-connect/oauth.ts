@@ -1,12 +1,14 @@
+import { tier2Operations } from './unified-input.ts';
 import { validateResolverConfig } from './runtime.ts';
 import { createHash, randomBytes } from 'node:crypto';
-export const operations = ['list_trips','get_itinerary','list_candidates','get_vote_summary','list_drafts','list_activity','add_candidates','create_plan_draft','undo_action','create_trip','add_flight','add_lodging','add_expense','get_shared_summary','propose_shared_update'] as const;
-export const supportedScopes = operations;
+export const operations = ['list_trips','get_itinerary','list_candidates','get_vote_summary','list_drafts','list_activity','add_candidates','create_plan_draft','undo_action','create_trip','add_flight','add_lodging','add_expense','get_shared_summary','propose_shared_update',...tier2Operations.filter(o=>!['create_trip','add_flight','add_lodging','add_candidates','create_plan_draft'].includes(o))] as const;
+export const umbrellaScope = 'trip_record';
+export const supportedScopes = [umbrellaScope,...operations] as const;
 export const supportedProposals = ['create_trip','add_flight','add_lodging','add_expense','add_candidates','create_plan_draft','propose_shared_update'] as const;
-export const writeOperations = ['undo_action',...supportedProposals] as const;
+export const writeOperations = ['undo_action',...supportedProposals,...tier2Operations] as const;
 export function proposalsSupported(env: NodeJS.ProcessEnv = process.env) {
  if (env.AI_CONNECT_ENABLED!=='true' || env.AI_CONNECT_WRITES_ENABLED!=='true') return [];
- // Import-backed proposals also require database feature state; omit them from offline discovery.
+ // Legacy configuration probe only. Actual discovery intersects DB capabilities via enabledOperations.
  try {oauthConfig(env);validateResolverConfig(env);return supportedProposals.filter(op=>op!=='add_candidates' && op!=='create_plan_draft' && op!=='propose_shared_update');} catch {return [];}
 }
 export const hashToken = (value: string) => createHash('sha256').update(value).digest('hex');
@@ -33,8 +35,8 @@ export function authorizationInput(params: URLSearchParams, config: ReturnType<t
  if (get('response_type') !== 'code' || get('code_challenge_method') !== 'S256' || !/^[A-Za-z0-9_-]{43}$/.test(get('code_challenge')) ||
   !/^[0-9a-f-]{36}$/i.test(get('client_id')) || get('state').length > 2048 || get('resource') !== config.resource) throw new OAuthError('invalid_request');
  const scopes = get('scope').split(' ').filter(Boolean);
- if (!scopes.length || scopes.some(s => !(supportedScopes as readonly string[]).includes(s))) throw new OAuthError('invalid_scope');
- return {clientId:get('client_id'),redirect:validateRedirect(get('redirect_uri'),config.redirects),challenge:get('code_challenge'),state:get('state'),scopes,resource:config.resource};
+ if (scopes.some(s => !(supportedScopes as readonly string[]).includes(s))) throw new OAuthError('invalid_scope');
+ return {clientId:get('client_id'),redirect:validateRedirect(get('redirect_uri'),config.redirects),challenge:get('code_challenge'),state:get('state'),scopes:!scopes.length || scopes.includes(umbrellaScope)?[...operations]:scopes,umbrella:!scopes.length || scopes.includes(umbrellaScope),resource:config.resource};
 }
 export class OAuthStore {
  private db: OAuthDatabase;
@@ -70,21 +72,23 @@ export class OAuthStore {
    const table = kind === 'authorization_code' ? 'codes' : 'tokens';
    // Serialize replacement exchanges before locking individual grants (also avoids lock-order cycles).
    if (kind === 'authorization_code') await sql.query(`select pg_advisory_xact_lock(hashtextextended(g.user_id::text||g.client_id::text,0)) from ai_connect.codes c join ai_connect.grants g on g.id=c.grant_id where c.hash=$1`,[hashToken(value)]);
-   const row = (await sql.query(`select t.*,g.client_id,g.resource,g.operations,g.expires_at as grant_expiry,g.revoked_at,(g.revoked_at='infinity'::timestamptz) as pending,c.enabled from ai_connect.${table} t join ai_connect.grants g on g.id=t.grant_id join ai_connect.clients c on c.id=g.client_id where t.hash=$1 for update of t,g`,[hashToken(value)])).rows[0];
-   if (!row || row.client_id !== get('client_id') || row.resource !== config.resource || !row.enabled || (row.revoked_at && !(kind === 'authorization_code' && row.pending === true)) || Date.parse(String(row.expires_at)) <= Date.now() || Date.parse(String(row.grant_expiry)) <= Date.now() || (kind === 'refresh_token' && row.kind !== 'refresh')) return null;
-   if (params.has('scope')) {
-    const requested = new Set(get('scope').split(' ').filter(Boolean));
-    const granted = new Set(row.operations as string[]);
-    if ([...requested].some(s=>!granted.has(s)) || (kind === 'refresh_token' && [...granted].some(s=>!requested.has(s)))) throw new OAuthError('invalid_scope');
-   }
+   const row = (await sql.query(`select t.*,g.client_id,g.user_id,g.member_id,to_jsonb(g)->>'write_mode' as write_mode,g.resource,g.operations,g.expires_at as grant_expiry,g.revoked_at,(g.revoked_at='infinity'::timestamptz) as pending,c.enabled from ai_connect.${table} t join ai_connect.grants g on g.id=t.grant_id join ai_connect.clients c on c.id=g.client_id where t.hash=$1 for update of t,g`,[hashToken(value)])).rows[0];
+   if (!row || row.client_id !== get('client_id') || row.resource !== config.resource || !row.enabled || (row.revoked_at && !(kind === 'authorization_code' && row.pending === true)) || (kind === 'refresh_token' && row.kind !== 'refresh')) return null;
    if (row.used) {
     // Commit family revocation even though the exchange fails. Concurrent refreshes fail closed.
     await sql.query('update ai_connect.grants set revoked_at=now() where id=$1',[row.grant_id]);return null;
    }
+   if (Date.parse(String(row.expires_at)) <= Date.now() || Date.parse(String(row.grant_expiry)) <= Date.now()) return null;
+   if (row.write_mode && !(await sql.query('select public.ai_unified_member_active($1,$2) active',[row.user_id,row.member_id])).rows[0]?.active) return null;
+   if (params.has('scope')) {
+    const requested = new Set(get('scope')===umbrellaScope?row.operations as string[]:get('scope').split(' ').filter(Boolean));
+    const granted = new Set(row.operations as string[]);
+    if ([...requested].some(s=>!granted.has(s)) || (kind === 'refresh_token' && [...granted].some(s=>!requested.has(s)))) throw new OAuthError('invalid_scope');
+   }
    if (kind === 'authorization_code' && (row.redirect_uri !== get('redirect_uri') || row.challenge !== createHash('sha256').update(get('code_verifier')).digest('base64url'))) return null;
    await sql.query(`update ai_connect.${table} set used=true where hash=$1`,[hashToken(value)]);
    if (kind === 'authorization_code' && row.pending === true) await sql.query('select public.ai_connect_activate($1)',[hashToken(value)]);
-   await sql.query("insert into ai_connect.tokens(hash,grant_id,kind,expires_at) values($1,$2,'access',least(now()+interval '5 minutes',$4::timestamptz)),($3,$2,'refresh',least(now()+interval '30 days',$4::timestamptz))",[hashToken(access),row.grant_id,hashToken(refresh),row.grant_expiry]);
+   await sql.query("insert into ai_connect.tokens(hash,grant_id,kind,expires_at) values($1,$2,'access',least(now()+interval '5 minutes',$4::timestamptz)),($3,$2,'refresh',least(now()+interval '90 days',$4::timestamptz))",[hashToken(access),row.grant_id,hashToken(refresh),row.grant_expiry]);
    return {access_token:access,refresh_token:refresh,token_type:'Bearer',expires_in:300,scope:(row.operations as string[]).join(' ')};
   });
   if (!result) throw new OAuthError('invalid_grant');
@@ -94,4 +98,15 @@ export class OAuthStore {
   if (!/^[0-9a-f-]{36}$/i.test(params.get('client_id') ?? '')) throw new OAuthError('invalid_client');
   await this.db.transaction(async sql => { await sql.query('update ai_connect.grants set revoked_at=now() where client_id=$1 and id in (select grant_id from ai_connect.tokens where hash=$2)',[params.get('client_id'),hashToken(params.get('token') ?? '')]); });
  }
+}
+/** DB capabilities are the source of truth for both transports and consent. */
+export function enabledOperations(available: readonly string[], writes: boolean): string[] {
+ const unified=available.includes('undo_operation');
+ return operations.filter(op=>{
+  if (['list_trips','get_itinerary','list_candidates','get_vote_summary','list_drafts'].includes(op)) return true;
+  if (op==='get_shared_summary') return available.includes('propose_shared_update');
+  if (op==='list_activity') return unified || available.includes('add_candidates');
+  if (op==='undo_action') return writes && !unified && available.includes('add_candidates');
+  return writes && available.includes(op);
+ });
 }

@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {randomUUID,createHash} from 'node:crypto';
 import {pgliteFixture} from '../../scripts/ai-ops/pglite.mjs';
+import {executeRead} from '../../lib/ai-ops/service.ts';
+import {SupabaseReadPort} from '../../lib/ai-ops/port.ts';
+import {SupabaseRepository} from '../../lib/server/repository.ts';
 import {OAuthStore,hashToken,opaqueToken} from '../../lib/ai-connect/oauth.ts';
 let f,db,owner,client,oldGrant,oldClient,oldExpiry;
 const config={issuer:'https://synthetic.invalid',resource:'https://synthetic.invalid/api/mcp',redirects:['https://callback.example.test/oauth']};
@@ -36,6 +39,8 @@ test('new consent accessible infinite direct; Import remains off; candidate retr
  assert.equal((await db.query('select expires_at,write_mode,grant_mode from ai_connect.grants where id=$1',[g])).rows[0].expires_at,Infinity);
  assert.equal((await db.query('select enabled from app_import.state')).rows[0].enabled,false);
  assert.equal(r.status,'applied');assert.equal(r.createdIds.length,1);
+ const appClient=f.client('organizer'),ctx={userId:owner.user,memberId:owner.member,repository:new SupabaseRepository(appClient),channel:'human',now:()=>new Date().toISOString()};
+ const visible=await executeRead(ctx,new SupabaseReadPort(appClient),{operation:'list_candidates',tripId:f.fixture.trip,limit:50});assert.equal(visible.ok,true);assert.ok(visible.data.items.some(c=>c.id===r.createdIds[0]));
  assert.deepEqual(await op(g,'add_candidates',i),r);
  await assert.rejects(op(g,'add_candidates',{...i,candidates:[{clientRef:'a',name:'不同',category:'restaurant'}]}),/IDEMPOTENCY_CONTENT_CONFLICT/);
  const a=await rpc('ai_unified_activity',{p_grant:g,p_trip:f.fixture.trip});
@@ -127,6 +132,8 @@ test('direct inactive draft, itinerary add/update, stale CAS and undo preserve f
  const candidate=await op(g,'add_candidates',input(tid));
  const active=(await db.query('select active_plan_id from trips where id=$1',[tid])).rows[0].active_plan_id;
  const d=await op(g,'create_plan_draft',{scope:{tripId:tid,requestId:randomUUID()},name:'合成直接草案',active:false,placements:[{candidateId:candidate.createdIds[0],day:1,start:'12:00',end:'13:00'}]});
+ const appClient=f.client('organizer'),ctx={userId:owner.user,memberId:owner.member,repository:new SupabaseRepository(appClient),channel:'human',now:()=>new Date().toISOString()};
+ const visible=await executeRead(ctx,new SupabaseReadPort(appClient),{operation:'list_drafts',tripId:tid});assert.equal(visible.ok,true);assert.ok(visible.data.items.some(p=>p.id===d.draftId));
  assert.ok(d.draftId);assert.equal((await db.query('select active_plan_id from trips where id=$1',[tid])).rows[0].active_plan_id,active);
  await undo(g,tid,d.operationId);
  const item={name:'合成一般行程',day:1,start:'14:00',end:'15:00'};
@@ -206,6 +213,13 @@ test('new normal trip can be undone without deleting later work',async()=>{
  const g=await grant(),created=await op(g,'create_trip',{requestId:randomUUID(),name:'合成可撤銷旅程',startDate:'2035-01-16',endDate:'2035-01-20',timezone:'Asia/Taipei'});
  await undo(g,created.tripId,created.operationId);
  assert.equal((await db.query('select count(*)::int n from trips where id=$1',[created.tripId])).rows[0].n,0);
+});
+test('propose mode holds a trip snapshot and refuses confirmation after another mate edit',async()=>{
+ const g=await grant('propose'),p=await op(g,'add_candidates',input(f.fixture.trip));
+ await rpc('app_mates_planner',{p_trip:f.fixture.trip,p_member:owner.member,p_version:(await rpc('app_mates_read',{p_trip:f.fixture.trip})).planner.version,p_request:randomUUID()});
+ // A normal App candidate edit advances the trip revision even if it restores the text.
+ await db.query("update trip_bucket_list set title=title where trip_id=$1",[f.fixture.trip]);
+ await assert.rejects(rpc('ai_unified_operation',{p_action:'confirm',p_id:p.authorizationId}),/RECONFIRM_REQUIRED/);
 });
 test('rollback preserves finite old grants and restores baseline routines without leaving writer privileges',async()=>{
  const before=(await db.query('select signature,definition from ai_unified.baseline order by signature')).rows;
