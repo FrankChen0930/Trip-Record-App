@@ -319,3 +319,10 @@
   display: inline-block;
   white-space: nowrap;
 }
+
+/* With no events today, the date strip is the next useful destination. */
+.today-before.ui-panel { padding: 12px 16px; }
+.today-before > div { display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; flex: 1; }
+.today-before h2 { font-size: 17px; }
+.today-before .place-art { width: 44px; height: 44px; }
+.today-before .ui-btn { margin-left: auto; }

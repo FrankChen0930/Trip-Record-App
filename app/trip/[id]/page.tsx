@@ -1,4 +1,5 @@
 'use client';
+import { useSession } from '@/features/auth/hooks/useSession';
 import { experienceNow } from '@/lib/uiux-clock';
 
 import { useQuery } from '@tanstack/react-query';
@@ -13,7 +14,7 @@ import { membershipEnabled, useMembership } from '@/features/management/hooks';
 import { confirmInSession, isSessionChangedError } from '@/features/auth/sessionBoundary';
 import QueryError from '@/components/QueryError';
 import { travelEnabled } from '@/features/travel/api';
-import MatesPanel from '@/features/travel-mates/MatesPanel';
+import { useRouter } from 'next/navigation';
 import { FixedTimeline } from '@/features/travel/FixedTimeline';
 import { TodayCard } from '@/features/travel/TodayCard';
 import { useTravel } from '@/features/travel/hooks';
@@ -25,7 +26,6 @@ import Sidebar from '@/components/Sidebar';
 import BottomTabs from '@/components/BottomTabs';
 import TripMore from '@/components/TripMore';
 import Modal from '@/components/Modal';
-import SpreadsheetImport from '@/components/SpreadsheetImport';
 import { useToast } from '@/components/Toast';
 import { useConfirm } from '@/components/ConfirmDialog';
 import { ItinerarySkeleton } from '@/components/Skeleton';
@@ -48,6 +48,9 @@ import { useDayTravelTimes } from '@/features/map/hooks/useOsrmRoute';
 import PlaceLocateField, { type PlaceCoord } from '@/features/suggestions/components/PlaceLocateField';
 export default function TripMasterPage() {
   const params = useParams();
+  const router = useRouter();
+  const {session}=useSession();
+  const restoredPosition=useRef(false);
   const tripId = Array.isArray(params.id) ? params.id[0] : params.id;
   const destinations = useDestinations(tripId);
   const recordMember = useMembership();
@@ -63,7 +66,7 @@ export default function TripMasterPage() {
   const tripZone = fixedItineraryZone(tripInfo && 'start_timezone' in tripInfo ? tripInfo.start_timezone : undefined, experienceNow(), DESTINATIONS ? destinations.query.data?.segments : [], travel.data?.stays, travel.data?.flights);
   // p9：票券名單限定為旅程所屬身分組的成員
   const { data: members, error: rosterError, isLoading: rosterLoading } = useTripMembers(tripId);
-  const { data: itineraryBundle, isLoading: loading, isPending: itineraryPending, isError: itineraryError, refetch: refetchItinerary } = useItinerary(tripId);
+  const { data: itineraryBundle, isLoading: loading, isPending: itineraryPending, isError: itineraryError } = useItinerary(tripId);
   const data = useMemo(() => itineraryBundle?.items ?? [], [itineraryBundle]);
   const accommodations = tripInfo?.legacy_eligible === false ? [] : itineraryBundle?.accommodations ?? [];
   const saveItinerary = useSaveItinerary(tripId);
@@ -77,7 +80,6 @@ export default function TripMasterPage() {
   const [mapExpanded, setMapExpanded] = useState(false);
   const initializedTrip = useRef<string | null>(null);
   const { data: groups = [] } = useGroups();
-  const [isImportOpen, setImportOpen] = useState(false);
   const [activeDay, setActiveDay] = useState(1);
   const [legacyDayZero, setShowDayZero] = useState(false);
   const showDayZero = DESTINATIONS ? (destinations.query.data?.day_zero ?? false) : legacyDayZero;
@@ -116,6 +118,45 @@ export default function TripMasterPage() {
     });
     return () => cancelAnimationFrame(frame);
   }, [tripId, tripInfo, destinations.query.isPending, destinations.query.data?.day_zero, travel.isPending, tripZone]);
+  useEffect(() => {
+    if (!tripId || !session || !tripInfo || travel.isPending || destinations.query.isPending) return;
+    const redirect = () => {
+      if (!window.location.hash.startsWith('#shared-')) return;
+      const count=tripProgress(tripInfo.start_date,tripInfo.end_date).total;
+      const validDays=Array.from({length:count},(_,index)=>index+(showDayZero?0:1));
+      const selected=initializedTrip.current===tripId?activeDay:initialItineraryDay(new URLSearchParams(window.location.search).get('day'),tripInfo.start_date,validDays,tripZone,experienceNow(),showDayZero);
+      try{sessionStorage.setItem(`trip-return:${session.user.id}:${tripId}`,JSON.stringify({day:selected,scroll:window.scrollY}));}catch{}
+      router.replace(`/trip/${tripId}/wallet${window.location.hash}`);
+    };
+    redirect(); window.addEventListener('hashchange', redirect);
+    return () => window.removeEventListener('hashchange', redirect);
+  }, [tripId, router, session, tripInfo, travel.isPending, destinations.query.isPending, activeDay, showDayZero, tripZone]);
+  useEffect(() => {
+    if(!tripId || !session)return;
+    const remember=(event:MouseEvent)=>{
+      const link=(event.target as Element).closest('a');
+      if(!link || !new URL(link.href).pathname.startsWith(`/trip/${tripId}/`))return;
+      try{sessionStorage.setItem(`trip-return:${session.user.id}:${tripId}`,JSON.stringify({day:activeDay,scroll:window.scrollY}));}catch{}
+    };
+    document.addEventListener('click',remember,true);
+    return ()=>document.removeEventListener('click',remember,true);
+  },[tripId,session,activeDay]);
+  useEffect(()=>{
+    if(!session || !tripId || loading || itineraryPending || travel.isPending || restoredPosition.current || !new URLSearchParams(window.location.search).has('return'))return;
+    const frame=requestAnimationFrame(()=>{
+      try{
+        const saved=JSON.parse(sessionStorage.getItem(`trip-return:${session.user.id}:${tripId}`)??'null');
+        if(saved && Number.isFinite(saved.scroll))window.scrollTo({top:saved.scroll,behavior:'instant'});
+      }catch{}
+      restoredPosition.current=true;
+      const url=new URL(window.location.href);url.searchParams.delete('return');window.history.replaceState(window.history.state,'',url);
+    });
+    return ()=>cancelAnimationFrame(frame);
+  },[session,tripId,loading,itineraryPending,travel.isPending]);
+  const selectDay=(value:number)=>{
+    initializedTrip.current=tripId??null;setActiveDay(value);setDay(value);setHighlightedId(null);
+    const url=new URL(window.location.href);url.searchParams.set('day',String(value));window.history.replaceState(window.history.state,'',url);
+  };
   const memberNicknames = useMemo(() => members.map(m => m.nickname), [members]);
   const updateMemberTicket = (itinerary_id: string, member_name: string, ticket_link: string | null, is_ready: boolean) => {
     updateTicket.mutate({ itinerary_id, member_name, ticket_link, is_ready });
@@ -258,13 +299,12 @@ export default function TripMasterPage() {
             去投票
           </TransitionLink>}
         </div>
-        {tripId && <TripMore tripId={tripId} onSpreadsheet={() => setImportOpen(true)} />}
+        {tripId && <TripMore tripId={tripId} />}
       </div>
       {travelEnabled && tripInfo && <TodayCard trip={tripInfo} items={data} itemsState={itineraryPending ? 'loading' : itineraryError ? 'error' : 'ready'} onSelectDay={value => {
-        initializedTrip.current = tripId ?? null; setActiveDay(value); setDay(value); setHighlightedId(null);
+        selectDay(value);
         document.querySelector('.detail-days')?.scrollIntoView({ block: 'start', behavior: 'auto' });
       }} />}
-      {tripId && <MatesPanel tripId={tripId} />}
       <DayStrip
         timeZone={tripZone}
         days={days}
@@ -273,18 +313,8 @@ export default function TripMasterPage() {
         dayZero={showDayZero}
         items={data}
         stays={accommodations}
-        onSelect={value => { initializedTrip.current = tripId ?? null; setActiveDay(value); setDay(value); setHighlightedId(null); }}
+        onSelect={value => { selectDay(value); }}
       />
-      <div className="detail-fab right-6 z-[400] flex flex-col gap-2 items-end">
-        <button
-          disabled={expenseLocked}
-          onClick={() => { resetForm(); setDay(activeDay); setFormOpen(true); }}
-          className="w-14 h-14 bg-[var(--color-primary)] text-on-primary rounded-2xl shadow-lg flex items-center justify-center"
-          aria-label="新增行程"
-        >
-          <Plus className="w-8 h-8" /><span>新增行程</span>
-        </button>
-      </div>
       <main className="detail-body">
         <section className="trip-detail-tiles detail-main">
 
@@ -314,7 +344,7 @@ export default function TripMasterPage() {
             onTicket={updateMemberTicket}
             members={memberNicknames}
             itemRefs={itemRefs}
-            fixed={tripId ? slot => <>{slot.first && <MatesPanel tripId={tripId} date={activeDate} />}{travelEnabled && <FixedTimeline tripId={tripId} date={activeDate} items={currentItems} slot={slot} />}</> : undefined}
+            fixed={tripId ? slot => <>{travelEnabled && <FixedTimeline tripId={tripId} date={activeDate} items={currentItems} slot={slot} />}</> : undefined}
             visitedIds={visitedIds}
             showVisits={membershipEnabled}
             onVisit={() => { const panel = document.getElementById('daily-record'); panel?.scrollIntoView({ block: 'start', behavior: 'auto' }); panel?.focus({ preventScroll: true }); }}
@@ -475,16 +505,6 @@ export default function TripMasterPage() {
             <Button type="submit" busy={saveItinerary.isPending}>儲存行程</Button>
           </div>
         </form>
-      </Modal>
-
-      {/* 試算表匯入 Modal */}
-      <Modal isOpen={isImportOpen} onClose={() => setImportOpen(false)} title="匯入行程資料">
-        <SpreadsheetImport
-          tripId={tripId as string}
-          tripInfo={tripInfo ?? null}
-          onImportComplete={() => { refetchItinerary(); }}
-          onClose={() => setImportOpen(false)}
-        />
       </Modal>
 
       <BottomTabs />

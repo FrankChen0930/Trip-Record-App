@@ -1,6 +1,6 @@
 import type { Dispatch, FormEvent, KeyboardEvent, SetStateAction } from 'react';
 import { ArrowLeftRight, BedDouble, Check, CircleEllipsis, Pencil, Plane, ShoppingBag, Ticket, TrainFront, Utensils } from 'lucide-react';
-import { Avatar, Bubble } from '@/components/ui';
+import { Avatar, Bubble, Disclosure } from '@/components/ui';
 import { Button } from '@/components/ui/Button';
 import { MULTI_CURRENCY } from '@/lib/featureFlags';
 import { currencyExponents, fromDecimal, splitEqual, subtract } from '@/lib/domain/money';
@@ -84,6 +84,7 @@ export function ExpenseForm({ amount, setAmount, item, setItem, currency, setCur
         inputMode="decimal"
         min={MULTI_CURRENCY ? '0' : undefined}
         step={MULTI_CURRENCY ? amountStep(currency) : undefined}
+        required
         placeholder="0"
         value={amount}
         onChange={e => setAmount(e.target.value)}
@@ -133,45 +134,11 @@ export function ExpenseForm({ amount, setAmount, item, setItem, currency, setCur
     })()}
     <label className="ui-field">項目內容<input
       className="ui-input"
+      required
       placeholder="例如：晚餐、油錢"
       value={item}
       onChange={e => setItem(e.target.value)}
     /></label>
-    {MULTI_CURRENCY && <>
-      <fieldset>
-        <legend>支出分類</legend>
-        <div
-          className="expense-category-grid"
-          onKeyDown={moveRadio}
-          role="radiogroup"
-          aria-label="支出分類"
-        >
-          {Object.entries(categoryLabels).map(([key, label]) => {
-            const Icon = expenseIcons[key as BudgetCategory];
-            return <button
-              className="expense-category"
-              type="button"
-              role="radio"
-              aria-checked={category === key}
-              key={key}
-              onClick={() => setCategory(key as BudgetCategory)}
-            >
-              <Bubble tint={category === key ? 'c' : 'a'}>
-                <Icon />
-              </Bubble>
-              {label}
-              {category === key && <Check aria-hidden="true" size={16} className="expense-category-check" />}
-            </button>;
-          })}
-        </div>
-      </fieldset>
-      {category === 'custom' && <label className="ui-field">自訂分類名稱<input
-        className="ui-input"
-        value={customLabel}
-        onChange={e => setCustomLabel(e.target.value)}
-        required
-      /></label>}
-    </>}
     <fieldset>
       <legend>代墊成員</legend>
       <div
@@ -248,6 +215,42 @@ export function ExpenseForm({ amount, setAmount, item, setItem, currency, setCur
         <p>目前總分攤：{selectedFriends.reduce((sum, id) => sum + Number(splitDetails[id] || 0), 0)} / {amount || 0} {code}</p>
       </div>}
     </fieldset>
+    <Disclosure summary={`分類與費用類型 · ${categoryLabels[category]} · ${kindLabels[kind]}`} open={category==='custom' || kind!=='actual' || undefined}>
+    {MULTI_CURRENCY && <>
+      <fieldset>
+        <legend>支出分類</legend>
+        <div
+          className="expense-category-grid"
+          onKeyDown={moveRadio}
+          role="radiogroup"
+          aria-label="支出分類"
+        >
+          {Object.entries(categoryLabels).map(([key, label]) => {
+            const Icon = expenseIcons[key as BudgetCategory];
+            return <button
+              className="expense-category"
+              type="button"
+              role="radio"
+              aria-checked={category === key}
+              key={key}
+              onClick={() => setCategory(key as BudgetCategory)}
+            >
+              <Bubble tint={category === key ? 'c' : 'a'}>
+                <Icon />
+              </Bubble>
+              {label}
+              {category === key && <Check aria-hidden="true" size={16} className="expense-category-check" />}
+            </button>;
+          })}
+        </div>
+      </fieldset>
+      {category === 'custom' && <label className="ui-field">自訂分類名稱<input
+        className="ui-input"
+        value={customLabel}
+        onChange={e => setCustomLabel(e.target.value)}
+        required
+      /></label>}
+    </>}
     {MULTI_CURRENCY && <fieldset>
       <legend><ArrowLeftRight aria-hidden="true" size={18} />費用類型</legend>
       <div
@@ -267,6 +270,7 @@ export function ExpenseForm({ amount, setAmount, item, setItem, currency, setCur
         </button>)}
       </div>
     </fieldset>}
+    </Disclosure>
     <div className="expense-form-footer">
       <Button type="button" variant="secondary" onClick={onClose}>取消</Button>
       <Button type="submit" busy={busy} disabled={disabled}>儲存</Button>

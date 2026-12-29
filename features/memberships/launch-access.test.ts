@@ -26,6 +26,7 @@ test('actual trip layout renders the original app for frozen editors and shared 
     '@tanstack/react-query':{useQuery:()=>({data:access,isPending:false,isError:false})},
     '@/features/management/hooks':{membershipEnabled:true,useMembership:()=>({data:{id:'demo-member',status:'active'},isPending:false,isError:false})},
     'next/navigation':{usePathname:()=>'/trip/demo-trip',useParams:()=>({id:'demo-trip'})},
+    '@/features/travel-mates/MatesProvider':{MatesProvider:'provider'},
     '@/features/memberships/api':{membershipsApi:{}},'@/components/ui':{},'next/link':{},
     '@/features/trips/hooks/useTrip':{},'@/features/groups/hooks/useGroups':{},'@/features/members/hooks/useCurrentMember':{},
   };

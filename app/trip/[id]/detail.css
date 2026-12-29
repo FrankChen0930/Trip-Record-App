@@ -1140,3 +1140,6 @@
   .detail-fab button { width: auto; min-height: 44px; padding-inline: 16px; gap: 8px; }
   .detail-fab span { display: inline; font-size: 14px; font-weight: 700; }
 }
+
+.detail-mates-entry { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; text-decoration: underline; text-underline-offset: 3px; }
+.detail-mates-entry:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }

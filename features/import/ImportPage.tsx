@@ -1,9 +1,6 @@
 'use client';
-import { candidatePrompt, repairPrompt } from '@/lib/import/ai-format';
-import { aiSample } from '@/lib/import/ai-sample';
 import { candidateCategories } from '@/features/plan/pretrip';
 import { currencyExponents } from '@/lib/domain/money';
-import type { CandidateDraft } from '@/lib/import/ai-candidates';
 import { protectionLabel } from './sourceClaims';
 import { isReceiptUnselected } from './receipt';
 import { previewSelection, toggleSelection } from './selection';
@@ -63,7 +60,7 @@ function friendlyError(error: string) {
   if (/Preview invalidated|VERSION_CONFLICT/.test(error)) return '資料已變更，請返回並重新預覽後再確認。';
   if (/Permission denied|FORBIDDEN/.test(error)) return '目前沒有操作權限，請確認登入與旅程權限。';
   if (/Failed to fetch|NetworkError|Load failed|fetch failed/i.test(error)) return '未收到操作結果，請先查看匯入歷史，確認是否成功後再重試。';
-  if (/unknown_field|invalid_|expected_|_required|size_limit|row_limit/.test(error)) return '格式不符，請檢查欄位與允許值；可複製修正提示後重新整理。';
+  if (/unknown_field|invalid_|expected_|_required|size_limit|row_limit/.test(error)) return '格式不符，請檢查欄位與允許值；請重新檢查 JSON。';
   if (!/[\u3400-\u9fff]/.test(error)) return '操作未完成，請確認登入與資料後重新預覽。';
   return error;
 }
@@ -148,21 +145,7 @@ export default function ImportPage({ tripId, local = false }: { tripId: string; 
 }
 function ImportWorkspace({ tripId, local, identity }: { tripId: string; local: boolean; identity: string }) {
   const [entry, setEntry] = useState<'advanced' | 'conversation'>('advanced');
-  const [reply, setReply] = useState('');
-  const draft = useRef<CandidateDraft | undefined>(undefined);
-  const replyVersion = useRef(0);
   const running = useRef(false);
-  const promptRef = useRef<HTMLTextAreaElement>(null);
-  const [copyFallback, setCopyFallback] = useState('');
-  async function copy(value: string) {
-    try { await navigator.clipboard.writeText(value); setMessage('已複製，請貼到 AI 對話；完成後把回覆貼回這裡'); }
-    catch { setCopyFallback(value); setMessage('無法複製，請在下方文字框手動選取並複製'); }
-  }
-  function editReply(value: string) {
-    setReply(value); draft.current = undefined; replyVersion.current += 1;
-    setPreview(undefined); setSelected([]); setReceipt(undefined); setDialog(false);
-    setMessage('草稿已更新，需重新預覽；確認後才寫入');
-  }
   const [filter, setFilter] = useState<Classification | 'all'>('all');
   const [fileName, setFileName] = useState('');
   const previewHeading = useRef<HTMLHeadingElement>(null);
@@ -269,8 +252,8 @@ function ImportWorkspace({ tripId, local, identity }: { tripId: string; local: b
     <main className="import-page ui-page">
       <PageHead
         scene="coast"
-        title="AI 批次匯入"
-        actions={<Link className="ui-glass" href={`/trip/${tripId}`}>← 返回旅程</Link>}>
+        title="JSON 批次匯入"
+        actions={<Link className="ui-glass" href={`/trip/${tripId}/data`}>← 返回資料管理</Link>}>
         把旅行靈感，整理成下一趟出發。
       </PageHead>
       <ol className="import-steps" aria-label="匯入進度">
@@ -297,41 +280,6 @@ function ImportWorkspace({ tripId, local, identity }: { tripId: string; local: b
           }}>重新選擇</Button>
         </div>
       ) : <Card className="import-input">
-        <div className="import-actions" aria-label="選擇匯入方式">
-          <Button variant="secondary" disabled={busy} aria-pressed={entry === 'conversation'} onClick={() => setEntry('conversation')}>從 AI 對話加入</Button>
-          <Button variant="ghost" disabled={busy} aria-pressed={entry === 'advanced'} onClick={() => setEntry('advanced')}>選檔與進階 JSON</Button>
-        </div>
-        {entry === 'conversation' && <section className="import-conversation">
-          <h2>從 AI 對話加入</h2>
-          <p>先複製提示詞到你的 AI 對話，再把回覆貼回來。App 不會主動傳送資料，確認前不新增候選或行程。</p>
-          <label className="ui-field" htmlFor="candidate-prompt">提示詞全文</label>
-          <textarea ref={promptRef} id="candidate-prompt" className="ui-input" readOnly value={candidatePrompt()} rows={12} />
-          <div className="import-actions">
-            <Button variant="secondary" icon={<Copy aria-hidden="true" />} onClick={() => void copy(candidatePrompt())}>複製提示詞</Button>
-            <Button variant="ghost" onClick={() => { promptRef.current?.focus(); promptRef.current?.select(); }}>選取全文</Button>
-            <Button variant="secondary" onClick={() => editReply(JSON.stringify(aiSample, null, 2))}>載入合成範例</Button>
-          </div>
-          <p className="ui-muted">範例是 10 筆合成首爾候選，與真實店家無關。來源一律待查，費用只供估算。</p>
-          <label className="ui-field" htmlFor="candidate-reply">貼上 AI 回覆</label>
-          <textarea id="candidate-reply" className="ui-input" rows={12} value={reply} onChange={event => editReply(event.target.value)} />
-          <div className="import-actions">
-            <Button disabled={busy || !reply.trim()} busy={busy} onClick={() => void run(async () => {
-              if (new TextEncoder().encode(reply).length > 1048576) throw new Error('回覆超過 1 MB，請縮短內容');
-              draft.current ??= { requestId: `ai-${crypto.randomUUID()}`, pastedOn: new Date().toLocaleDateString('sv-SE') };
-              const version = replyVersion.current;
-              setSelected([]);
-              const response = await previewMock(tripId, reply, false, await token(), draft.current);
-              if (version !== replyVersion.current) return;
-              if (!response.ok) throw new Error(response.error);
-              setPreview(response.data.preview); setHistory(response.data.history);
-              setText(JSON.stringify(response.data.preview.request));
-              setSelected(previewSelection('conversation', response.data.preview.confirmableRefs)); setFilter('all'); setReceipt(undefined); setMessage('');
-            })}>預覽候選</Button>
-            <Button variant="ghost" onClick={() => void copy(repairPrompt)}>複製修正提示</Button>
-            <Button variant="ghost" disabled={busy} onClick={() => { draft.current = undefined; setPreview(undefined); setReceipt(undefined); setMessage('已建立新批次；同一內容確認後也可能再次新增，請先查匯入歷史'); }}>建立新批次</Button>
-          </div>
-          <p className="ui-muted">同一草稿重試沿用批次。修改回覆會建立新版本並要求重新預覽。重新整理後不會自動重送，請先查下方匯入歷史。</p>
-        </section>}
         <div hidden={entry !== 'advanced'}>
         <div
           onDragOver={event => event.preventDefault()}
@@ -416,10 +364,7 @@ function ImportWorkspace({ tripId, local, identity }: { tripId: string; local: b
           <pre>{error}</pre>
         </Disclosure>
       </Notice>}
-      {copyFallback && <div>
-        <label className="ui-field" htmlFor="copy-fallback">手動複製文字</label>
-        <textarea id="copy-fallback" className="ui-input" rows={8} value={copyFallback} readOnly onFocus={event => event.target.select()} />
-      </div>}
+
       {message && <Notice tone="success" role="status">{message}</Notice>}
       {preview && !receipt && (
         <section className="import-preview">

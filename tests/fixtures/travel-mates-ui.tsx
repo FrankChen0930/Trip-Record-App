@@ -2,6 +2,7 @@
 import {createRoot} from 'react-dom/client';
 import {QueryClient,QueryClientProvider} from '@tanstack/react-query';
 import ProposalPage from '../../features/travel-mates/ProposalPage';
+import { MatesProvider } from '../../features/travel-mates/MatesProvider';
 import MatesPanel from '../../features/travel-mates/MatesPanel';
 import {captureSessionOperation,createIdentityBoundary,resetSessionState} from '../../features/auth/sessionBoundary';
 import {useState,useSyncExternalStore,type ComponentProps} from 'react';
@@ -45,10 +46,12 @@ export const matesApi={
  },
  async planner(trip:string,member:string|null,version:number,request:string,op:SessionOperation){await op.run(()=>Promise.resolve());window.mutations++;data.planner={member_id:member,version:version+1};},
 };
-function App(){const [proposal,setProposal]=useState(false);return <><button style={{minHeight:44}} onClick={()=>{proposalState='pending';setProposal(v=>!v);}}>開關合成提案</button><button style={{minHeight:44}} onClick={()=>{user=user==='synthetic-a'?'synthetic-b':'synthetic-a';identity('SIGNED_IN',user);listeners.forEach(l=>l());}}>切換合成帳號</button>{proposal?<ProposalPage tripId="synthetic-trip" proposalId="synthetic-proposal"/>:<MatesPanel tripId="synthetic-trip" />}</>;}
+function App(){const [proposal,setProposal]=useState(false);return <><button style={{minHeight:44}} onClick={()=>{proposalState='pending';setProposal(v=>!v);}}>開關合成提案</button><button style={{minHeight:44}} onClick={()=>{user=user==='synthetic-a'?'synthetic-b':'synthetic-a';identity('SIGNED_IN',user);listeners.forEach(l=>l());}}>切換合成帳號</button>{proposal?<ProposalPage tripId="synthetic-trip" proposalId="synthetic-proposal"/>:<MatesProvider tripId="synthetic-trip"><MatesPanel tripId="synthetic-trip" mode="wallet" /></MatesProvider>}</>;}
 createRoot(document.getElementById('root')!).render(<QueryClientProvider client={query}><App /></QueryClientProvider>);
 // Keep the actual identity guard reachable in the fixture bundle.
 captureSessionOperation().assert();
 
 // The Next router is absent in this offline component harness.
 export default function TestLink({href,children,...props}:ComponentProps<'a'>) {return <a href={href} {...props}>{children}</a>;}
+
+export function usePathname(){return '/trip/synthetic-trip';}

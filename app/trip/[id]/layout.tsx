@@ -1,4 +1,5 @@
 'use client';
+import { MatesProvider } from '@/features/travel-mates/MatesProvider';
 import { useQuery } from '@tanstack/react-query';
 import { membershipsApi } from '@/features/memberships/api';
 import { Card, Button } from '@/components/ui';
@@ -27,7 +28,7 @@ function LegacyTripAccess({ children }: { children: React.ReactNode; }) {
     <button onClick={() => { void trip.refetch(); void groups.refetch(); }}>重試</button>
     <Link href="/">返回首頁</Link>
   </div>;
-  return <>{children}</>;
+  return <MatesProvider tripId={id}>{children}</MatesProvider>;
 }
 function Phase1TripAccess({ children }: { children: React.ReactNode; }) {
   const { id } = useParams<{ id: string; }>();
@@ -38,7 +39,7 @@ function Phase1TripAccess({ children }: { children: React.ReactNode; }) {
   });
   if (membership.isError || role.isError) return <AccessFailure retry={() => { void membership.refetch(); void role.refetch(); }} />;
   if (membership.isPending || (membership.data?.status === 'active' && role.isPending)) return <p role="status" className="p-8">確認旅程權限中…</p>;
-  if (role.data?.role === 'organizer' || role.data?.role === 'participant' || role.data?.legacyEditor) return <>{children}</>;
+  if (role.data?.role === 'organizer' || role.data?.role === 'participant' || role.data?.legacyEditor) return <MatesProvider tripId={id}>{children}</MatesProvider>;
   if (role.data?.role === 'spectator') return <SharedTrip tripId={id} />;
   return <AccessFailure retry={() => { void role.refetch(); }} />;
 }

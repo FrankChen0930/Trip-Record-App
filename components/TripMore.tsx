@@ -1,12 +1,11 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { BookOpen, Camera, DownloadCloud, Ellipsis, FileInput, History, NotebookPen, Route } from 'lucide-react';
+import { BookOpen, Camera, Ellipsis, History, NotebookPen, Route, Database } from 'lucide-react';
 import Modal from './Modal';
 import { TransitionLink } from '@/features/transitions/TransitionLink';
-import { AI_IMPORT, RECYCLE_BIN } from '@/lib/featureFlags';
 
-export default function TripMore({ tripId, onSpreadsheet }: { tripId: string; onSpreadsheet: () => void }) {
+export default function TripMore({ tripId }: { tripId: string }) {
   const [opened, setOpened] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   useEffect(() => {
@@ -26,12 +25,12 @@ export default function TripMore({ tripId, onSpreadsheet }: { tripId: string; on
     setOpened(false);
   };
   const links = [
-    { route: 'plan', label: '規劃', icon: Route },
+    { route: 'plan', label: '規劃', icon: Route, Database },
     { route: 'photos', label: '照片', icon: Camera },
     { route: 'journal', label: '日記', icon: BookOpen },
     { route: 'memo', label: '注意事項', icon: NotebookPen },
-    ...(AI_IMPORT ? [{ route: 'import', label: 'AI 匯入', icon: FileInput }] : []),
-    ...(RECYCLE_BIN ? [{ route: 'recycle', label: '回收桶與版本', icon: History }] : []),
+    { route: 'activity', label: '操作紀錄', icon: History },
+    { route: 'data', label: '進階資料管理', icon: Database },
   ];
   return <>
     <button ref={trigger} className="ui-btn ui-btn-soft trip-more-trigger" aria-haspopup="dialog" aria-expanded={opened} onClick={() => {
@@ -43,7 +42,6 @@ export default function TripMore({ tripId, onSpreadsheet }: { tripId: string; on
         {links.map(({ route, label, icon: Icon }) => <TransitionLink key={route} href={`/trip/${tripId}/${route}`} replace onClick={leave}>
           <Icon aria-hidden="true" /><span>{label}</span>
         </TransitionLink>)}
-        <button onClick={() => { close(); onSpreadsheet(); }}><DownloadCloud aria-hidden="true" /><span>匯入試算表</span></button>
       </nav>
     </Modal>
   </>;

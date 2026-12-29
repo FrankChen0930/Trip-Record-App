@@ -31,7 +31,7 @@ export function BookingCards({ flights, data, tripId, actions }: {
           hints = ['時間資料需核對'];
         }
         const days = dateDifference(f.dep_local.slice(0, 10), f.arr_local.slice(0, 10));
-        return <Card key={f.id} className="travel-boarding">
+        return <Card key={f.id} id={`booking-flight-${f.id}`} tabIndex={-1} className="travel-boarding">
           <div className="travel-booking-head">
             <h3 aria-label={`${f.flight_no ?? '航班'} ${f.dep_airport ?? ''} → ${f.arr_airport ?? ''}`}>
               {f.flight_no ?? '航班'}
@@ -74,7 +74,7 @@ export function BookingCards({ flights, data, tripId, actions }: {
       })}
     </div>
     <div className="travel-booking-grid">
-      {data?.stays.map(s => <Card key={s.id} className="travel-stay">
+      {data?.stays.map(s => <Card key={s.id} id={`booking-lodging-${s.id}`} tabIndex={-1} className="travel-stay">
         <div className="travel-stay-head">
           <PlaceArt place="stay" />
           <div>

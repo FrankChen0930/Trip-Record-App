@@ -2,9 +2,7 @@
 import { TransitionLink } from '@/features/transitions/TransitionLink';
 import { ThemeOptions } from '@/components/ThemeSwitcher';
 import { useEffect, useRef } from 'react';
-import { AI_IMPORT } from '@/lib/featureFlags';
 import { travelEnabled } from '@/features/travel/api';
-import { RecycleEntry } from '@/features/recycle/RecycleBin';
 import { useParams, usePathname } from 'next/navigation';
 import { Home, Tags, Users, Map, Book, DollarSign, Camera, LayoutDashboard, X, FileText, Compass } from 'lucide-react';
 import { TripSettingsEntry } from '@/features/management/Entry';
@@ -164,16 +162,9 @@ export default function Sidebar({ isOpen, onClose, currentPage }: SidebarProps) 
                 active={currentPage === 'wallet'}
               />}
               <p className="px-4 pt-4 text-sm font-bold">更多</p>
-              {AI_IMPORT && <NavLink
-                href={`/trip/${tripId}/import`}
-                onClick={onClose}
-                icon={<FileText className="w-5 h-5" />}
-                label="AI 匯入"
-                active={currentPage === 'import'}
-              />}
-              <div onClick={onClose}>
-                <RecycleEntry tripId={String(tripId)} />
-              </div>
+              <NavLink href={`/trip/${tripId}/mates`} onClick={onClose} icon={<Users className="w-5 h-5" />} active={false} label="旅伴管理" />
+              <NavLink href={`/trip/${tripId}/activity`} onClick={onClose} icon={<FileText className="w-5 h-5" />} active={false} label="操作紀錄" />
+              <NavLink href={`/trip/${tripId}/data`} onClick={onClose} icon={<FileText className="w-5 h-5" />} active={false} label="進階資料管理" />
               <TripSettingsEntry tripId={String(tripId)} />
             </div>
           )}
@@ -185,6 +176,7 @@ export default function Sidebar({ isOpen, onClose, currentPage }: SidebarProps) 
         </div>
 
         <div className="px-4 py-3 border-t border-[var(--color-border)]">
+          <NavLink href="/settings" onClick={onClose} icon={<Users className="w-5 h-5" />} active={false} label="帳號設定" />
           <AuthStatus onNavigate={onClose} />
         </div>
 

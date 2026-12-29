@@ -1,6 +1,7 @@
 'use client';
 import { experienceNow } from '@/lib/uiux-clock';
 
+import Link from 'next/link';
 import { useState } from 'react';
 import { useCoverUrl } from '@/features/trips/hooks/useCoverUrl';
 import { Landscape } from '@/components/scene/Landscape';
@@ -37,8 +38,10 @@ export default function TripHero({ trip, group, people = [], timeZone }: {
             {group && `・${group.icon} ${group.name}`}
           </p>
           <div className="detail-companions">
-            <AvatarStack people={people} size={28} max={4} />
-            {people.length > 0 && <span>{people.length} 位旅伴</span>}
+            <Link href={`/trip/${trip?.id}/mates`} className="detail-mates-entry" aria-label={`旅伴管理 · ${people.length} 位旅伴`}>
+              <AvatarStack people={people} size={28} max={4} />
+              <span>{people.length ? `${people.length} 位旅伴` : '旅伴管理'}</span>
+            </Link>
             {progress && <span>{progress.label}</span>}
           </div>
           {progress && <div

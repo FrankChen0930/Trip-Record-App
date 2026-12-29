@@ -23,7 +23,7 @@ export default function TripSettings({ tripId }: { tripId: string }) {
   if (!active || role.data !== 'organizer') return <ManagementShell title="旅程設定" backHref={`/trip/${tripId}`}><p role="alert">僅旅程主辦人可以管理同行名單與公開範圍。</p></ManagementShell>;
   return <ManagementShell title="旅程設定" backHref={`/trip/${tripId}`}><TripControls tripId={tripId} memberId={membership.data!.id} /></ManagementShell>;
 }
-function TripControls({ tripId, memberId }: { tripId: string; memberId: string }) {
+export function TripControls({ tripId, memberId, peopleOnly=false }: { tripId: string; memberId: string; peopleOnly?: boolean }) {
   const client = useQueryClient();
   const [selected, setSelected] = useState('');
   const [action, setAction] = useState<{ message: string; run: () => Promise<unknown> } | null>(null);
@@ -37,7 +37,7 @@ function TripControls({ tripId, memberId }: { tripId: string; memberId: string }
       return { trip, participants, members: await operation.run(() => managementApi.members()), relations: await operation.run(() => managementApi.relations()) };
     }, retry: false
   });
-  const mutation = useMutation({ mutationFn: async () => action?.run(), onSuccess: async () => { setAction(null); setSelected(''); setNotice('已更新。'); await client.invalidateQueries({ queryKey: ['phase1'] }); } });
+  const mutation = useMutation({ mutationFn: async () => action?.run(), onSuccess: async () => { setAction(null); setSelected(''); setNotice('已更新。'); await client.invalidateQueries({ queryKey: ['phase1'] }); await client.invalidateQueries({queryKey:['travel-mates']}); } });
   function ask(message: string, run: () => Promise<unknown>) { const operation = captureSessionOperation(); mutation.reset(); setAction({ message, run: () => operation.run(run) }); }
   if (query.isPending) return <Loading />;
   if (query.isError) return <Failure retry={query.refetch} />;
@@ -46,18 +46,18 @@ function TripControls({ tripId, memberId }: { tripId: string; memberId: string }
   return (
     <>
       <div className="settings-layout">
-        <nav className="settings-nav ui-chips" aria-label="旅程設定區塊">
+        {!peopleOnly && <nav className="settings-nav ui-chips" aria-label="旅程設定區塊">
           <a className="ui-chip" href="#trip-state">旅程狀態</a>
           <a className="ui-chip" href="#trip-visibility">公開範圍</a>
-          <a className="ui-chip" href="#trip-people">旅伴</a>
-          <a className="ui-chip" href="#trip-invite">邀請</a>
-        </nav>
+          <a className="ui-chip" href={`/trip/${tripId}/mates`}>旅伴與邀請</a>
+        </nav>}
         <div className="mgmt-list min-w-0">
-          <section id="trip-state">
+          {!peopleOnly && <section id="trip-state">
             <LifecycleControls tripId={tripId} />
-          </section>
+          </section>}
           {mutation.isError && <p role="alert">{mutation.error.message}</p>}
           {notice && <p role="status">{notice}</p>}
+          {!peopleOnly && <>
           <Card id="trip-visibility">
             <h2>公開範圍</h2>
             <label>旅程可見性
@@ -73,6 +73,8 @@ function TripControls({ tripId, memberId }: { tripId: string; memberId: string }
               </select>
             </label>
           </Card>
+          </>}
+          {peopleOnly ? <>
           <Card id="trip-people" className="settings-participants">
             <h2>旅程參與者</h2>
             <div className="settings-participant-list">
@@ -114,6 +116,8 @@ function TripControls({ tripId, memberId }: { tripId: string; memberId: string }
               groupId={trip.group_id}
               members={members.filter(m => !!m.user_id && m.id !== memberId && !participants.some(p => p.member_id === m.id) && !relations.some(r => r.group_id === trip.group_id && r.member_id === m.id))} />}
           </section>
+          </> : <a className="ui-btn ui-btn-soft" href={`/trip/${tripId}/mates`}>管理本趟旅伴與邀請</a>}
+
         </div>
       </div>
       {action && <Confirmation
