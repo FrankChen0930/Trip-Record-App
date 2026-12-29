@@ -1,3 +1,4 @@
+import { SharedOperations } from '../ai-ops/shared.ts';
 import { parseProposal, requiredScopes, type ProposalOperation } from './create-input.ts';
 import { authorizeTripAction } from '../server/authorization.ts';
 import { randomUUID } from 'node:crypto';
@@ -8,10 +9,12 @@ import type { ConnectionResolver, ReadConnection } from './handler.ts';
 import { boundedJson, checkRequest, json } from './http-common.ts';
 import { OAuthError, oauthConfig, operations, supportedProposals } from './oauth.ts';
 import { importRpc } from '../import/supabase.ts';
-const safeCodes=new Set(['LEGACY_DRAFT_UNAVAILABLE','RECONFIRM_REQUIRED','CONFIRMATION_REQUIRED','CONFIRMATION_SCOPE_CHANGED','IDEMPOTENCY_CONTENT_CONFLICT','PROPOSAL_REFUSED','PROPOSAL_CONFLICT','PLAN_LIMIT','DATE_OUT_OF_RANGE','DRAFT_INVALID_STOP','DRAFT_TIME_CONFLICT','DRAFT_CANDIDATE_FORBIDDEN','DRAFT_SETTINGS_UNAVAILABLE','CANDIDATE_INVALID','CANDIDATE_UPDATE_UNSUPPORTED','DRAFT_IMPORT_UNSUPPORTED','INVALID_INPUT','INVALID_ID','INVALID_RECEIPT','BATCH_FORBIDDEN','RECEIPT_CHANGED','FORBIDDEN','NOT_FOUND','MEMBER_REQUIRED','AUTHORIZATION_UNAVAILABLE']);
+const safeCodes=new Set(['WRITE_TOOLS_DISABLED','MATES_INVALID','MATES_FORBIDDEN','MATES_CONFLICT','MATES_ASSIGNEE','MATES_PRIVATE_OR_INVALID','MATES_PUBLIC_URL_REQUIRED','MATES_REPLAY_MISMATCH','MATES_PROPOSAL_EXPIRED','LEGACY_DRAFT_UNAVAILABLE','RECONFIRM_REQUIRED','CONFIRMATION_REQUIRED','CONFIRMATION_SCOPE_CHANGED','IDEMPOTENCY_CONTENT_CONFLICT','PROPOSAL_REFUSED','PROPOSAL_CONFLICT','PLAN_LIMIT','DATE_OUT_OF_RANGE','DRAFT_INVALID_STOP','DRAFT_TIME_CONFLICT','DRAFT_CANDIDATE_FORBIDDEN','DRAFT_SETTINGS_UNAVAILABLE','CANDIDATE_INVALID','CANDIDATE_UPDATE_UNSUPPORTED','DRAFT_IMPORT_UNSUPPORTED','INVALID_INPUT','INVALID_ID','INVALID_RECEIPT','BATCH_FORBIDDEN','RECEIPT_CHANGED','FORBIDDEN','NOT_FOUND','MEMBER_REQUIRED','AUTHORIZATION_UNAVAILABLE']);
 export function operationError(error: unknown) {
  if(error instanceof OAuthError) return {code:error.code,status:error.status};
  const code=error instanceof Error?error.message:'';
+ const matesStatus:Record<string,number>={MATES_CONFLICT:409,MATES_REPLAY_MISMATCH:409,MATES_PROPOSAL_EXPIRED:409,MATES_INVALID:400,MATES_PRIVATE_OR_INVALID:400,MATES_PUBLIC_URL_REQUIRED:400,MATES_ASSIGNEE:400,MATES_FORBIDDEN:403};
+ if(Object.hasOwn(matesStatus,code))return {code,status:matesStatus[code]};
  return safeCodes.has(code)?{code,status:403}:{code:'OPERATION_REFUSED',status:503};
 }
 export async function authorizedConnection(request: Request,resolver: ConnectionResolver) {
@@ -28,6 +31,15 @@ async function executeOperation(connection: ReadConnection,operation: unknown,in
  const creating=operation==='create_trip';
  const tripId = operation === 'list_trips' ? undefined : typeof i.scope === 'object' && i.scope ? (i.scope as Record<string,unknown>).tripId : i.tripId;
  if (!creating && operation !== 'list_trips' && (typeof tripId !== 'string' || !connection.grant.trip_ids.includes(tripId))) throw new OAuthError('NOT_FOUND',404);
+ if(operation==='get_shared_summary' || operation==='propose_shared_update') {
+  if(!connection.client)throw new OAuthError('AUTHORIZATION_UNAVAILABLE',503);
+  await authorizeTripAction(connection.context,tripId as string,'read_summary');
+  const shared=new SharedOperations(connection.client,connection.grant.id);
+  if(operation==='get_shared_summary')return {ok:true as const,data:await shared.read(i)};
+  if(process.env.AI_CONNECT_WRITES_ENABLED!=='true')throw new OAuthError('WRITE_TOOLS_DISABLED',403);
+  const p=await shared.propose(i);
+  return {ok:true as const,data:{status:p.status,proposalId:p.id,confirmationUrl:`${origin}/trip/${tripId}/shared-proposals/${p.id}`,...(p.result?{receipt:p.result}:{})}};
+ }
  let result: unknown;
  if((supportedProposals as readonly string[]).includes(operation) && !['add_candidates','create_plan_draft'].includes(operation)) {
   if(process.env.AI_CONNECT_WRITES_ENABLED!=='true' || !connection.client) throw new OAuthError('WRITE_TOOLS_DISABLED',403);

@@ -64,7 +64,7 @@ async function grant({ops=['list_trips','get_itinerary','create_trip','add_fligh
 const prepare=(g,i=input(),op='create_trip')=>rpc('ai_create_proposal',{p_action:'prepare',p_grant:g,p_operation:op,p_input:i});
 const confirm=(p,group=f.fixture.group,more={})=>rpc('ai_create_proposal',{p_action:'confirm',p_id:p.id,p_hash:p.hash,p_version:p.version,p_group:group,...more});
 before(async()=>{
- f=await pgliteFixture({disposableReal:true});db=f.db;owner=f.fixture.actors[0];
+ f=await pgliteFixture({disposableReal:true,mates:false});db=f.db;owner=f.fixture.actors[0];
  migrationRole=(await db.query('select current_user name')).rows[0].name;
  if(!process.env.DB_TEST_URL) {
   await db.exec(`create role synthetic_create_migration_owner nosuperuser nobypassrls createrole inherit;grant "${migrationRole}" to synthetic_create_migration_owner with inherit true,set false;grant app_import_adapter to synthetic_create_migration_owner with admin true,inherit false,set false`);
@@ -89,6 +89,7 @@ before(async()=>{
  assert.deepEqual(await memberships(),stage4Memberships);
  await db.query("update trip_members set nickname='合成付款人' where id=$1",[owner.member]);
  await db.query("update trip_members set nickname='合成分帳人' where id=$1",[f.fixture.actors[1].member]);
+ if(process.env.DB_TEST_TRAVEL_MATES==='1')await migrate('06_travel_mates');
  clientId=(await db.query("insert into ai_connect.clients(name,redirect_uris) values('合成連線',array['https://callback.example.test/oauth']) returning id")).rows[0].id;
 });
 after(async()=>db?.close());
@@ -243,6 +244,7 @@ test('mid-transaction booking failure rolls back trip and all bookings',async()=
  assert.equal((await rpc('ai_create_proposal',{p_action:'read',p_id:p.id})).result,null);
 });
 test('rollback, repeated rollback and reapply preserve business rows',async()=>{
+ if(process.env.DB_TEST_TRAVEL_MATES==='1')await migrate('06_travel_mates.rollback');
  const before=(await db.query('select count(*)::int n from trips')).rows[0].n;
  for(let n=0;n<2;n++) {try {
   await migrate('05_ai_expense.rollback');
@@ -261,6 +263,7 @@ test('rollback, repeated rollback and reapply preserve business rows',async()=>{
   const receipt=await confirm(p);const c=await grant();assert.deepEqual((await prepare(c,i,op)).result,receipt.result);
  }
  await migrate('05_ai_expense');
+ if(process.env.DB_TEST_TRAVEL_MATES==='1')await migrate('06_travel_mates');
 });
 
 test('broker LOGIN retains exactly one membership and no App or writer authority',async()=>{
@@ -324,7 +327,7 @@ test('PG17 two backends: concurrent first confirms block, then return one execut
 test('discovery capability RPC works for broker with Import disabled; no App data access',async()=>{
  await db.exec('set role ai_connect_broker');
  try {
-  assert.deepEqual((await db.query('select public.ai_connect_proposals_supported() ops')).rows[0].ops,['create_trip','add_flight','add_lodging','add_expense']);
+  assert.deepEqual((await db.query('select public.ai_connect_proposals_supported() ops')).rows[0].ops,['create_trip','add_flight','add_lodging','add_expense',...(process.env.DB_TEST_TRAVEL_MATES==='1'?['propose_shared_update']:[])]);
   await assert.rejects(db.query('select * from app_import.state'));
   await assert.rejects(db.query('select * from trip_expenses'));
  }finally {await db.exec('reset role');}

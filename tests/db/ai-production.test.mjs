@@ -14,7 +14,7 @@ import {oauthEndpoint,consentPreview} from '../../lib/ai-connect/http.ts';
 import {requireMember} from '../../lib/serverAuth.ts';
 import {runOperation} from '../../lib/ai-connect/operations.ts';
 let f,db,store,client,owner,config,registered,migrationRole;
-const files=['01_ai_connect','02_ai_confirmations','03_ai_drafts','04_ai_create','05_ai_expense'];
+const files=['01_ai_connect','02_ai_confirmations','03_ai_drafts','04_ai_create','05_ai_expense',...(process.env.DB_TEST_TRAVEL_MATES==='1'?['06_travel_mates']:[])];
 const source=n=>readFile(new URL(`../../supabase/production/ai/${n}.sql`,import.meta.url),'utf8');
 const quoteRole=role=>'"'+role.replaceAll('"','""')+'"';
 // Preserve the first SQL error before a failed transaction can hide it behind 25P02.
@@ -49,7 +49,7 @@ async function asRole(role,fn,actor=owner) {
 function rpcClient(actor) {
  const base=importTestClient(db,f.client(actor===owner?'organizer':'member'),actor);
  return {...base,rpc(name,args={}) {
-  if(!name.startsWith('ai_connect_')) return base.rpc(name,args);
+  if(!name.startsWith('ai_connect_') && !name.startsWith('app_mates_')) return base.rpc(name,args);
   return asRole('authenticated',async()=>{try {
    const result=await db.query(`select public.${name}(${Object.keys(args).map((k,i)=>`${k}=>$${i+1}`).join(',')}) value`,Object.values(args).map(v=>v && typeof v==='object' && !Array.isArray(v)?JSON.stringify(v):v));
    return {data:result.rows[0].value,error:null};
@@ -79,7 +79,7 @@ async function authorize(ops=['list_trips'],trip=f.fixture.trip) {
 const exchange=(a,more={})=>store.exchange(new URLSearchParams({grant_type:'authorization_code',client_id:registered.client_id,resource:config.resource,redirect_uri:'https://callback.example.test/oauth',code:a.code,code_verifier:a.verifier,...more}),config);
 const refresh=(token)=>store.exchange(new URLSearchParams({grant_type:'refresh_token',client_id:registered.client_id,resource:config.resource,refresh_token:token}),config);
 before(async()=>{
- f=await pgliteFixture({disposableReal:true});db=f.db;owner=f.fixture.actors[0];
+ f=await pgliteFixture({disposableReal:true,mates:false});db=f.db;owner=f.fixture.actors[0];
  migrationRole=(await db.query('select current_user name')).rows[0].name;
  if(!process.env.DB_TEST_URL) {
   // PGlite connects as superuser. Exercise AI migrations as a non-superuser owner,
@@ -302,6 +302,41 @@ test('Sites candidate/draft input binds server snapshot; pending and committed r
    await assert.rejects(invoke(op,changed),/IDEMPOTENCY_CONTENT_CONFLICT|INVALID_INPUT/);
   }
  }finally {if(before===undefined) delete process.env.AI_CONNECT_WRITES_ENABLED;else process.env.AI_CONNECT_WRITES_ENABLED=before;}
+});
+
+
+test('remote shared MCP: real resolver/OAuth grant, scoped discovery, App confirm, replay, cancel and undo',async t=>{
+ if(process.env.DB_TEST_TRAVEL_MATES!=='1') {t.skip('run with DB_TEST_TRAVEL_MATES=1 for 06 integration');return;}
+ const previous={AI_CONNECT_ENABLED:process.env.AI_CONNECT_ENABLED,AI_CONNECT_ORIGIN:process.env.AI_CONNECT_ORIGIN,AI_CONNECT_WRITES_ENABLED:process.env.AI_CONNECT_WRITES_ENABLED};
+ Object.assign(process.env,{AI_CONNECT_ENABLED:'true',AI_CONNECT_ORIGIN:config.issuer,AI_CONNECT_WRITES_ENABLED:'true'});
+ try {
+  const {trip}=await freshDraftTrip();
+  const created=await client.rpc('app_mates_write',{p_trip:trip,p_id:null,p_version:0,p_request:randomUUID(),p_origin:'manual',p_value:{kind:'lodging',summary:{name:'合成共享住宿',check_in:'2035-01-16',check_out:'2035-01-20'},status:'pending',assignee:null},p_confirm:true});
+  assert.equal(created.error,null);
+  const old=await authorize(['list_trips','add_lodging'],trip);await exchange(old);
+  const a=await authorize(['list_trips','get_itinerary','get_shared_summary','propose_shared_update'],trip),tokens=await exchange(a);
+  assert.equal((await db.query('select revoked_at from ai_connect.grants where id=$1',[old.grant])).rows[0].revoked_at,null);
+  const lookup={async lookup(hash){return asRole('ai_connect_broker',async()=>(await db.query("select g.id,g.user_id,g.member_id,g.trip_ids,g.operations,g.version from ai_connect.tokens t join ai_connect.grants g on g.id=t.grant_id where t.hash=$1 and not t.used and t.expires_at>now() and g.revoked_at is null",[hash])).rows[0]??null);}};
+  const resolver=connectionResolver(lookup,{async issue(){return 'offline-'+owner.user;}},()=>client),handler=mcpHandler(resolver);
+  const call=async(method,params)=>{const r=await handler(new Request(config.issuer+'/api/mcp',{method:'POST',headers:{authorization:'Bearer '+tokens.access_token,'content-type':'application/json',accept:'application/json, text/event-stream'},body:JSON.stringify({jsonrpc:'2.0',id:1,method,params})}));assert.equal(r.status,200);return (await r.json()).result;};
+  assert.deepEqual((await call('tools/list',{})).tools.map(t=>t.name),['list_trips','get_itinerary','get_shared_summary','propose_shared_update']);
+  const invoke=async(name,input)=>{const r=await call('tools/call',{name,arguments:input});assert.equal(r.isError,false);return JSON.parse(r.content[0].text).data;};
+  const summary=await invoke('get_shared_summary',{tripId:trip});assert.equal(summary.items.length,1);assert.ok(!('history' in summary));
+  const before=(await db.query('select count(*)::int n from lodging_stays')).rows[0].n;
+  const input={tripId:trip,itemId:created.data.id,expectedVersion:1,requestId:randomUUID(),patch:{status:'booked'}};
+  const pending=await invoke('propose_shared_update',input);
+  assert.equal(pending.status,'pending');assert.equal((await invoke('propose_shared_update',input)).proposalId,pending.proposalId);
+  assert.equal((await db.query('select count(*)::int n from lodging_stays')).rows[0].n,before);
+  const preview=await client.rpc('app_mates_proposal',{p_trip:trip,p_id:pending.proposalId,p_action:'read'});assert.equal(preview.data.value.status,'booked');
+  const applied=await client.rpc('app_mates_proposal',{p_trip:trip,p_id:pending.proposalId,p_action:'confirm'});assert.equal(applied.error,null);
+  assert.equal((await invoke('propose_shared_update',input)).receipt.history_id,applied.data.result.history_id);
+  const undone=await client.rpc('app_mates_undo',{p_trip:trip,p_history:applied.data.result.history_id,p_request:randomUUID()});assert.equal(undone.error,null);
+  const next=(await invoke('get_shared_summary',{tripId:trip})).items[0];assert.equal(next.status,'pending');
+  const cancel=await invoke('propose_shared_update',{...input,requestId:randomUUID(),expectedVersion:next.version});
+  assert.equal((await client.rpc('app_mates_proposal',{p_trip:trip,p_id:cancel.proposalId,p_action:'cancel'})).data.status,'cancelled');
+  assert.equal((await invoke('get_shared_summary',{tripId:trip})).items[0].version,next.version);
+  t.diagnostic('MATES_REMOTE_MCP_REAL_RESOLVER_APP_CONFIRM_REPLAY_CANCEL_UNDO');
+ }finally {for(const [k,v] of Object.entries(previous))if(v===undefined)delete process.env[k];else process.env[k]=v;}
 });
 
 test('reverse rollback preserves business rows; repeated rollback; forward reapply',async()=>checkedStep('reverse rollback/reapply',async()=>{

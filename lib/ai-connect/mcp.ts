@@ -1,3 +1,4 @@
+import { sharedReadSchema, sharedUpdateSchema } from '../ai-ops/shared.ts';
 import { proposalSchemas } from './create-input.ts';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
@@ -17,6 +18,7 @@ export const mcpTools=operations.map(name=>{
  if(name==='create_plan_draft') {properties={scope,name:text,active:{type:'boolean',const:false},placements:{type:'array',minItems:1,maxItems:100,items:{type:'object',additionalProperties:false,required:['candidateId','day','start','end'],properties:{candidateId:uuid,day:{type:'integer',minimum:0},start:text,end:text}}}};required=['scope','name','active','placements'];}
  if(name==='undo_action') {properties={scope,batchId:uuid,receiptId:uuid};required=['scope','batchId','receiptId'];}
  if(name in proposalSchemas) {const schema=proposalSchemas[name as keyof typeof proposalSchemas];properties=schema.properties;required=[...schema.required];}
+ if(name==='get_shared_summary' || name==='propose_shared_update') {const schema=name==='get_shared_summary'?sharedReadSchema:sharedUpdateSchema;properties=schema.properties;required=[...schema.required];}
  return {name,description:(writeOperations as readonly string[]).includes(name)?'建立待確認提案；請本人開啟 App 確認連結後執行。':`讀取 ${name}`,inputSchema:{type:'object' as const,additionalProperties:false,properties,required},annotations:{readOnlyHint:!(writeOperations as readonly string[]).includes(name),destructiveHint:false}};
 });
 export function mcpHandler(resolver: ConnectionResolver) {

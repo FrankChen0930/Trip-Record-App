@@ -1,4 +1,4 @@
--- Additive App collaboration. No existing booking, authorization or AI routines replaced.
+-- Shared App collaboration and proposals. Original bookings and migrations 01–05 stay intact.
 begin;
 do $migration$ begin
  if to_regclass('app_mates.production_v1') is not null then return; end if;
@@ -22,7 +22,7 @@ create table if not exists app_mates.history (
  id uuid primary key default gen_random_uuid(), trip_id uuid not null references public.trips(id),
  entity_id uuid not null, entity_kind text not null check(entity_kind in ('item','planner')),
  actor uuid not null references public.trip_members(id), request_id uuid not null,
- origin text not null check(origin in ('manual','paste','share','undo')), confirmed_at timestamptz not null default clock_timestamp(),
+ origin text not null check(origin in ('manual','paste','share','undo','ai')), confirmed_at timestamptz not null default clock_timestamp(),
  request jsonb not null, before_data jsonb, after_data jsonb not null,
  unique(trip_id,actor,request_id)
 );
@@ -58,6 +58,7 @@ language sql immutable set search_path='' as $$
  where length(label)>63 or label !~ '^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$'
  or label ~* '^[a-f0-9]{8,}$'
  or (length(label)>=12 and label ~ '[A-Za-z]' and label ~ '[0-9]')
+ or (length(label)>=12 and label ~ '[a-z]' and label ~ '[A-Z]')
  or length(label)>=24)
  and p_url !~* '(manage|order|reservation|account|login|auth|checkout|payment|secure|token|session|admin|private)' end)
 $$;
@@ -70,7 +71,7 @@ language plpgsql set search_path='' as $$ declare k text; v jsonb; allowed text[
  for k,v in select * from jsonb_each(p_summary) loop
   if not k=any(allowed) or jsonb_typeof(v)<>'string' or length(v#>>'{}')>300 or
    (k in ('name','address','description') and (
-    (v#>>'{}') ~* '([0-9][ ()+./-]*){8}|[A-Z][0-9]{7,}|booking|order|confirmation|PNR|訂位|訂單|確認碼|付款|刷卡|信用卡|NT[$]|[$€£¥₩]|(USD|TWD|NTD|JPY|KRW|EUR|GBP)[[:space:]]*[0-9]|[0-9][[:space:]]*(元|圓)|[A-Za-z0-9_-]{16,}'
+    (v#>>'{}') ~* '([0-9][ ()+./-]*){8}|[A-Z][0-9]{7,}|booking|order|confirmation|PNR|訂位|訂單|確認碼|付款|刷卡|信用卡|NT[$]|[$€£¥₩]|(USD|TWD|NTD|JPY|KRW|EUR|GBP)[[:space:]]*[0-9]|[0-9][[:space:]]*(元|圓|USD|TWD|NTD|JPY|KRW|EUR|GBP)|[A-Za-z0-9_-]{16,}'
     or exists(select 1 from regexp_split_to_table(v#>>'{}','[^A-Za-z0-9]') word where length(word)>=10 and word ~ '[A-Za-z]' and word ~ '[0-9]'))) or
    (v#>>'{}') ~* '(@|https?://|www[.]|[0-9]{7}|[A-Z][0-9]{8}|passport|護照|訂位代碼|訂單編號|booking.?code|qr.?code|credit.?card|信用卡)' and k not in ('map_url','website_url')
    or (v#>>'{}') ~ '[[:cntrl:]]' then raise exception 'MATES_PRIVATE_OR_INVALID'; end if;
@@ -111,18 +112,21 @@ language plpgsql security definer set search_path='' as $$ begin
  'participants',(select coalesce(jsonb_agg(jsonb_build_object('id',m.id,'nickname',case when m.nickname ~ '(@|[[:cntrl:]])' or length(regexp_replace(m.nickname,'[^0-9]','','g'))>=7 then '旅伴' else left(m.nickname,60) end) order by m.id),'[]') from public.trip_participants p join public.trip_members m on m.id=p.member_id where p.trip_id=p_trip and app_mates.participant(p_trip,m.id)),
  'planner',coalesce((select jsonb_build_object('member_id',case when app_mates.participant(p_trip,member_id) then member_id end,'version',version) from app_mates.planners where trip_id=p_trip),'{"member_id":null,"version":0}'::jsonb),
  'items',(select coalesce(jsonb_agg(to_jsonb(i)||jsonb_build_object('assignee',case when app_mates.participant(p_trip,i.assignee) then i.assignee end) order by i.id),'[]') from app_mates.items i where trip_id=p_trip),
- 'history',(select coalesce(jsonb_agg(jsonb_build_object('id',h.id,'entity_id',h.entity_id,'entity_kind',h.entity_kind,'actor',h.actor,'origin',h.origin,'confirmed_at',h.confirmed_at,'before',h.before_data,'after',h.after_data) order by h.confirmed_at desc),'[]') from app_mates.history h where h.trip_id=p_trip),
+ 'history',(select coalesce(jsonb_agg(jsonb_build_object('id',h.id,'entity_id',h.entity_id,'entity_kind',h.entity_kind,'actor',h.actor,'origin',h.origin,'source',h.origin,'confirmed_at',h.confirmed_at,'before',h.before_data,'after',h.after_data) order by h.confirmed_at desc),'[]') from app_mates.history h where h.trip_id=p_trip),
  'invites',(select coalesce(jsonb_agg(jsonb_build_object('id',i.id,'expires_at',i.expires_at,'used_count',i.used_count,'revoked_at',i.revoked_at)),'[]') from app_mates.invites m join public.invitations i on i.id=m.id where m.trip_id=p_trip and public.app_can_manage_trip(p_trip)));
 end $$;
 
 -- One transaction, identical participant/version checks for manual and pasted proposals.
-create or replace function public.app_mates_write(p_trip uuid,p_id uuid,p_version integer,p_request uuid,p_origin text,p_value jsonb,p_confirm boolean) returns jsonb
+create or replace function app_mates.apply_write(p_trip uuid,p_id uuid,p_version integer,p_request uuid,p_origin text,p_value jsonb,p_confirm boolean) returns jsonb
 language plpgsql security definer set search_path='' as $$
 declare v_actor uuid:=public.app_current_member_id(); old app_mates.items; next app_mates.items; h app_mates.history; request jsonb; begin
  perform app_mates.assert_participant(p_trip,true);
- if p_confirm is distinct from true or p_request is null or p_origin is null or p_origin not in ('manual','paste','share') or p_version is null or p_value is null or jsonb_typeof(p_value)<>'object' or exists(select 1 from jsonb_object_keys(p_value) k where k not in ('kind','summary','status','assignee')) then raise exception 'MATES_INVALID'; end if;
+ if p_confirm is distinct from true or p_request is null or p_origin is null or p_origin not in ('manual','paste','share','ai') or p_version is null or p_value is null or jsonb_typeof(p_value)<>'object' or exists(select 1 from jsonb_object_keys(p_value) k where k not in ('kind','summary','status','assignee')) then raise exception 'MATES_INVALID'; end if;
  -- Validate before retaining any request in history.
  perform app_mates.validate(p_value->>'kind',p_value->'summary');
+ if coalesce(p_value#>>'{summary,website_url}','')<>'' then
+  p_value:=jsonb_set(p_value,'{summary,website_url}',to_jsonb(lower(rtrim(p_value#>>'{summary,website_url}','/'))||'/'));
+ end if;
  if p_value->>'status' is null or p_value->>'status' not in ('pending','booked','cancelled') then raise exception 'MATES_INVALID'; end if;
  if nullif(p_value->>'assignee','') is not null and not app_mates.participant(p_trip,(p_value->>'assignee')::uuid) then raise exception 'MATES_ASSIGNEE'; end if;
  request:=jsonb_build_object('id',p_id,'version',p_version,'origin',p_origin,'value',p_value);
@@ -145,6 +149,11 @@ declare v_actor uuid:=public.app_current_member_id(); old app_mates.items; next 
  insert into app_mates.history(trip_id,entity_id,entity_kind,actor,request_id,origin,request,before_data,after_data)
  values(p_trip,next.id,'item',v_actor,p_request,p_origin,request,case when old.id is not null then to_jsonb(old) end,to_jsonb(next)) returning * into h;
  return jsonb_build_object('id',next.id,'version',next.version,'history_id',h.id);
+end $$;
+create function public.app_mates_write(p_trip uuid,p_id uuid,p_version integer,p_request uuid,p_origin text,p_value jsonb,p_confirm boolean) returns jsonb
+language plpgsql security definer set search_path='' as $$ begin
+ if p_origin is null or p_origin not in ('manual','paste','share') then raise exception 'MATES_INVALID'; end if;
+ return app_mates.apply_write(p_trip,p_id,p_version,p_request,p_origin,p_value,p_confirm);
 end $$;
 create or replace function public.app_mates_planner(p_trip uuid,p_member uuid,p_version integer,p_request uuid) returns jsonb
 language plpgsql security definer set search_path='' as $$
@@ -259,6 +268,104 @@ declare i public.invitations; mid uuid; receipt boolean; begin
  perform app_phase1.audit('mates.invitation.joined','invitation',i.id);
  return jsonb_build_object('status','joined','memberId',mid,'tripId',i.trip_id);
 end $$;
+
+-- Existing-item proposals shared by App WebMCP and remote operations.
+create table app_mates.proposals (
+ id uuid primary key default gen_random_uuid(), trip_id uuid not null references public.trips,
+ actor uuid not null references public.trip_members, user_id uuid not null,
+ grant_id uuid references ai_connect.grants, request_id uuid not null,
+ item_id uuid not null references app_mates.items, expected_version integer not null,
+ input jsonb not null, before_data jsonb not null, value jsonb not null,
+ state text not null default 'pending' check(state in ('pending','cancelled','applied')),
+ result jsonb, expires_at timestamptz not null default clock_timestamp()+interval '1 day',
+ unique(actor,request_id)
+);
+alter table app_mates.proposals enable row level security;
+revoke all on app_mates.proposals from public,anon,authenticated;
+
+create function app_mates.assert_grant(p_grant uuid,p_trip uuid,p_op text) returns void
+language plpgsql security definer set search_path='' as $$ begin
+ if p_grant is null then return; end if;
+ perform g.id from ai_connect.grants g join ai_connect.clients c on c.id=g.client_id
+ where g.id=p_grant and g.user_id=auth.uid() and g.member_id=public.app_current_member_id()
+ and g.revoked_at is null and g.expires_at>clock_timestamp() and c.enabled
+ and p_op=any(g.operations) and p_trip=any(public.ai_connect_effective_trips(g.id)) for share of g,c;
+ if not found then raise exception 'MATES_FORBIDDEN' using errcode='42501'; end if;
+end $$;
+create function public.app_mates_shared_summary(p_trip uuid,p_grant uuid default null) returns jsonb
+language plpgsql security definer set search_path='' as $$ declare s jsonb; begin
+ perform app_mates.assert_participant(p_trip,true);
+ perform app_mates.assert_grant(p_grant,p_trip,'get_shared_summary');
+ s:=public.app_mates_read(p_trip);
+ return jsonb_build_object('tripId',p_trip,'participants',s->'participants','planner',s->'planner','items',s->'items');
+end $$;
+create function public.app_mates_propose(p_trip uuid,p_id uuid,p_version integer,p_request uuid,p_patch jsonb,p_grant uuid default null) returns jsonb
+language plpgsql security definer set search_path='' as $$
+declare item app_mates.items; prior app_mates.proposals; next_value jsonb; req jsonb; begin
+ perform app_mates.assert_participant(p_trip,true);
+ perform app_mates.assert_grant(p_grant,p_trip,'propose_shared_update');
+ if p_id is null or p_request is null or p_version is null or p_version<1 or p_patch is null or jsonb_typeof(p_patch)<>'object' or p_patch='{}'::jsonb
+ or exists(select 1 from jsonb_object_keys(p_patch) k where k not in ('summary','status','assignee'))
+ or (p_patch ? 'summary' and jsonb_typeof(p_patch->'summary')<>'object') then raise exception 'MATES_INVALID'; end if;
+ req:=jsonb_build_object('trip',p_trip,'id',p_id,'version',p_version,'patch',p_patch,'grant',p_grant);
+ perform pg_advisory_xact_lock(hashtextextended(public.app_current_member_id()::text||p_request::text,607));
+ select * into prior from app_mates.proposals where actor=public.app_current_member_id() and request_id=p_request;
+ if found then
+  if prior.input<>req then raise exception 'MATES_REPLAY_MISMATCH'; end if;
+  return jsonb_build_object('id',prior.id,'status',prior.state,'result',prior.result);
+ end if;
+ select * into item from app_mates.items where trip_id=p_trip and id=p_id for share;
+ if not found or item.version<>p_version then raise exception 'MATES_CONFLICT' using errcode='40001'; end if;
+ next_value:=jsonb_build_object('kind',item.kind,'summary',item.summary||coalesce(p_patch->'summary','{}'),'status',item.status,'assignee',item.assignee)||(p_patch-'summary');
+ perform app_mates.validate(item.kind,next_value->'summary');
+ if coalesce(next_value#>>'{summary,website_url}','')<>'' then
+  next_value:=jsonb_set(next_value,'{summary,website_url}',to_jsonb(lower(rtrim(next_value#>>'{summary,website_url}','/'))||'/'));
+ end if;
+ if next_value->>'status' is null or next_value->>'status' not in ('pending','booked','cancelled')
+ or (next_value->'assignee'<>'null'::jsonb and jsonb_typeof(next_value->'assignee')<>'string') then raise exception 'MATES_INVALID'; end if;
+ if nullif(next_value->>'assignee','') is not null and not app_mates.participant(p_trip,(next_value->>'assignee')::uuid) then raise exception 'MATES_ASSIGNEE'; end if;
+ insert into app_mates.proposals(trip_id,actor,user_id,grant_id,request_id,item_id,expected_version,input,before_data,value)
+ values(p_trip,public.app_current_member_id(),auth.uid(),p_grant,p_request,p_id,p_version,req,to_jsonb(item),next_value) returning * into prior;
+ return jsonb_build_object('id',prior.id,'status','pending','result',null);
+end $$;
+create function public.app_mates_proposal(p_trip uuid,p_id uuid,p_action text default 'read') returns jsonb
+language plpgsql security definer set search_path='' as $$
+declare p app_mates.proposals; r jsonb; begin
+ perform app_mates.assert_participant(p_trip,true);
+ select * into p from app_mates.proposals where id=p_id and trip_id=p_trip and actor=public.app_current_member_id() and user_id=auth.uid() for update;
+ if not found then raise exception 'MATES_FORBIDDEN' using errcode='42501'; end if;
+ perform app_mates.assert_grant(p.grant_id,p_trip,'propose_shared_update');
+ if p_action is null or p_action not in ('read','confirm','cancel') then raise exception 'MATES_INVALID'; end if;
+ if p_action='cancel' and p.state='pending' then
+  update app_mates.proposals set state='cancelled' where id=p.id; p.state:='cancelled';
+ elsif p_action='confirm' then
+  if p.state='cancelled' or (p.state='pending' and p.expires_at<=clock_timestamp()) then raise exception 'MATES_PROPOSAL_EXPIRED'; end if;
+  if p.state='pending' then
+   r:=app_mates.apply_write(p_trip,p.item_id,p.expected_version,p.id,'ai',p.value,true);
+   update app_mates.proposals set state='applied',result=r where id=p.id; p.state:='applied';p.result:=r;
+  end if;
+ end if;
+ return jsonb_build_object('id',p.id,'tripId',p.trip_id,'status',p.state,'before',p.before_data,'value',p.value,'expiresAt',p.expires_at,'result',p.result,'participants',public.app_mates_shared_summary(p_trip)->'participants');
+end $$;
+
+-- Preserve the old routines exactly for local/operator rollback.
+create table app_mates.routine_baseline(signature text primary key,definition text not null);
+insert into app_mates.routine_baseline select p.oid::regprocedure::text,pg_get_functiondef(p.oid)
+ from pg_proc p where p.oid in ('public.ai_connect_activate(text)'::regprocedure,'public.ai_connect_proposals_supported()'::regprocedure);
+revoke all on app_mates.routine_baseline from public,anon,authenticated;
+alter table ai_connect.grants drop constraint ai_create_operations;
+alter table ai_connect.grants add constraint ai_create_operations check(cardinality(operations) between 1 and 15 and operations <@ array['list_trips','get_itinerary','list_candidates','get_vote_summary','list_drafts','list_activity','add_candidates','create_plan_draft','undo_action','create_trip','add_flight','add_lodging','add_expense','get_shared_summary','propose_shared_update']::text[]);
+-- New collaboration grants coexist with existing client grants. Old reconsent semantics stay intact.
+do $$ declare def text; begin
+ select definition into def from app_mates.routine_baseline where signature='ai_connect_activate(text)';
+ if def is null then select definition into def from app_mates.routine_baseline where signature='public.ai_connect_activate(text)'; end if;
+ def:=replace(def,'id<>g.id and revoked_at is null','id<>g.id and revoked_at is null and not (g.operations && array[''get_shared_summary'',''propose_shared_update'']::text[])');
+ execute def;
+end $$;
+-- Owner has no App-table privileges; discovery uses the presence of its own routine baseline.
+create or replace function public.ai_connect_proposals_supported() returns text[] language sql stable security definer set search_path='' as $$
+ select array['create_trip','add_flight','add_lodging','add_expense','propose_shared_update']::text[] || case when exists(select 1 from app_import.state where enabled) then array['add_candidates','create_plan_draft']::text[] else '{}'::text[] end
+$$;
 
 revoke all on all functions in schema app_mates from public,anon,authenticated;
 -- Only needed if authenticated RLS SELECT is granted in a future audited migration.

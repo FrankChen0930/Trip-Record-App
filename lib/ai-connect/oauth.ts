@@ -1,13 +1,13 @@
 import { validateResolverConfig } from './runtime.ts';
 import { createHash, randomBytes } from 'node:crypto';
-export const operations = ['list_trips','get_itinerary','list_candidates','get_vote_summary','list_drafts','list_activity','add_candidates','create_plan_draft','undo_action','create_trip','add_flight','add_lodging','add_expense'] as const;
+export const operations = ['list_trips','get_itinerary','list_candidates','get_vote_summary','list_drafts','list_activity','add_candidates','create_plan_draft','undo_action','create_trip','add_flight','add_lodging','add_expense','get_shared_summary','propose_shared_update'] as const;
 export const supportedScopes = operations;
-export const supportedProposals = ['create_trip','add_flight','add_lodging','add_expense','add_candidates','create_plan_draft'] as const;
+export const supportedProposals = ['create_trip','add_flight','add_lodging','add_expense','add_candidates','create_plan_draft','propose_shared_update'] as const;
 export const writeOperations = ['undo_action',...supportedProposals] as const;
 export function proposalsSupported(env: NodeJS.ProcessEnv = process.env) {
  if (env.AI_CONNECT_ENABLED!=='true' || env.AI_CONNECT_WRITES_ENABLED!=='true') return [];
  // Import-backed proposals also require database feature state; omit them from offline discovery.
- try {oauthConfig(env);validateResolverConfig(env);return supportedProposals.filter(op=>op!=='add_candidates' && op!=='create_plan_draft');} catch {return [];}
+ try {oauthConfig(env);validateResolverConfig(env);return supportedProposals.filter(op=>op!=='add_candidates' && op!=='create_plan_draft' && op!=='propose_shared_update');} catch {return [];}
 }
 export const hashToken = (value: string) => createHash('sha256').update(value).digest('hex');
 export const opaqueToken = () => randomBytes(32).toString('base64url');

@@ -43,11 +43,11 @@ test('date-only shared lodging excludes checkout; dateline flights remain on bot
 
 test('shared validation rejects separated phones, payments and secret origins; normalizes preview',async()=>{
  const {validateSummary,normalizePublicUrl}=await import('./model.ts');
- for(const description of ['付款 NT$ 5000，訂位 ABCDEF','(02) 1234-5678','confirmation ABCDEF','USD 500','ABC123456789XYZ']) {
+ for(const description of ['付款 NT$ 5000，訂位 ABCDEF','(02) 1234-5678','confirmation ABCDEF','USD 500','500 TWD','ABC123456789XYZ']) {
   assert.throws(()=>validateSummary('lodging',{name:'合成旅店',description}));
  }
  for(const dep_terminal of ['02 1234 5678','(02)1234','Terminal123'])assert.throws(()=>validateSummary('flight',{name:'DEMO101',dep_terminal}));
- for(const host of ['abcdef123456.example.test','deadbeef.example.test','123e4567-e89b-12d3-a456-426614174000.example.test','a.b.c.d.example.test','abcdefghijklmnopqrstuvwx.example.test'])assert.throws(()=>normalizePublicUrl('https://'+host));
+ for(const host of ['abcdef123456.example.test','aBcDeFgHiJkLmN.example.test','deadbeef.example.test','123e4567-e89b-12d3-a456-426614174000.example.test','a.b.c.d.example.test','abcdefghijklmnopqrstuvwx.example.test'])assert.throws(()=>normalizePublicUrl('https://'+host));
  assert.equal(normalizePublicUrl('https://WWW.example.test'),'https://www.example.test/');
  assert.equal(validateSummary('flight',{name:'DEMO101',dep_terminal:'T2',dep_airport:'TPE'}).dep_terminal,'T2');
 });

@@ -40,7 +40,7 @@ export function pgliteClient(db, actor) {
   auth: { async getUser(token) { return {data:{user:token===`offline-${actor.user}`?{id:actor.user}:null},error:null}; } },
  };
 }
-export async function pgliteFixture({ disposableReal = false, extras = true } = {}) {
+export async function pgliteFixture({ disposableReal = false, extras = true, mates = process.env.DB_TEST_TRAVEL_MATES === '1' } = {}) {
  // Only the existing DB test runner may opt into its guarded disposable PG17.
  if (process.env.DB_TEST_URL && !(disposableReal && process.env.DB_TEST_DISPOSABLE === '1')) throw new Error('AI_OPS_OFFLINE_ONLY');
  const db = await stagingDatabase();
@@ -59,7 +59,10 @@ export async function pgliteFixture({ disposableReal = false, extras = true } = 
   const fixture=scenarioIds({trip,group,actors});
   await db.exec(scenarioSql(fixture, {extras}));
   // Opt-in regression overlay: run existing read/proposal suites with Stage 1 installed.
-  if (process.env.DB_TEST_TRAVEL_MATES === '1') await db.exec(await (await import('node:fs/promises')).readFile(new URL('../../supabase/production/ai/06_travel_mates.sql',import.meta.url),'utf8'));
+  if (mates) {
+   for(const name of ['01_ai_connect','02_ai_confirmations','03_ai_drafts','04_ai_create','05_ai_expense']) await db.exec(await (await import('node:fs/promises')).readFile(new URL('../../supabase/production/ai/'+name+'.sql',import.meta.url),'utf8'));
+   await db.exec(await (await import('node:fs/promises')).readFile(new URL('../../supabase/production/ai/06_travel_mates.sql',import.meta.url),'utf8'));
+  }
   return { db, fixture, client:role=>pgliteClient(db,actors[['organizer','member','summary','uninvited','revoked'].indexOf(role)]), snapshot:async()=>(await db.query(snapshotSql(fixture))).rows[0].snapshot };
  } catch(e) { await db.close();throw e; }
 }

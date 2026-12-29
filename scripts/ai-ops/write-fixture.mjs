@@ -35,7 +35,9 @@ export function importTestClient(db,base,actor) {
  }};
 }
 export async function writeFixture(options) {
- const f=await pgliteFixture(options);
+ // Prototype confirmation migrations are tested in their original isolated schema.
+ // The production AI suites separately install 01–06 and exercise the same operations.
+ const f=await pgliteFixture({...options,mates:false});
  try {
   await installWriteFixture(f.db);
   const roleNames=['organizer','member','summary','uninvited','revoked'];
