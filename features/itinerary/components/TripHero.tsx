@@ -1,4 +1,6 @@
 'use client';
+import { experienceNow } from '@/lib/uiux-clock';
+
 import { useState } from 'react';
 import { useCoverUrl } from '@/features/trips/hooks/useCoverUrl';
 import { Landscape } from '@/components/scene/Landscape';
@@ -14,7 +16,7 @@ export default function TripHero({ trip, group, people = [], timeZone }: {
 }) {
   const coverUrl = useCoverUrl(trip?.cover_url);
   const [broken, setBroken] = useState<string | null>(null);
-  const progress = trip?.start_date ? tripProgress(trip.start_date, trip.end_date, new Date(), timeZone) : null;
+  const progress = trip?.start_date ? tripProgress(trip.start_date, trip.end_date, experienceNow(), timeZone) : null;
   return (
     <header className="detail-hero">
       <div className="trip-detail-cover">

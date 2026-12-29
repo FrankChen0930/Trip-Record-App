@@ -1,4 +1,5 @@
 'use client';
+import { experienceNow } from '@/lib/uiux-clock';
 import { useCallback, useSyncExternalStore } from 'react';
 import { onSessionReset } from '@/features/auth/sessionBoundary';
 import { localDate } from '../lib/album';
@@ -28,5 +29,5 @@ function subscribeDate(callback: () => void) {
   return () => { window.clearInterval(timer); window.removeEventListener('focus', callback); };
 }
 export function useLocalToday() {
-  return useSyncExternalStore(subscribeDate, () => localDate(new Date()), () => '');
+  return useSyncExternalStore(subscribeDate, () => localDate(experienceNow()), () => '');
 }

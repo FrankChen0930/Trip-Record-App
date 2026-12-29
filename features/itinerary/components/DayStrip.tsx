@@ -1,3 +1,4 @@
+import { experienceNow } from '@/lib/uiux-clock';
 import { BedDouble } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 import type { ItineraryItem, TripAccommodation } from '@/lib/types';
@@ -37,7 +38,7 @@ export default function DayStrip({ days, activeDay, startDate, dayZero, items, s
         站
         {stays.some(stay => stay.day === day) && <BedDouble size={13} aria-label="有住宿" />}
       </span>
-      {isToday(startDate, day, dayZero, new Date(), timeZone) && <em>今天</em>}
+      {isToday(startDate, day, dayZero, experienceNow(), timeZone) && <em>今天</em>}
     </button>)}</div>
   </div>;
 }

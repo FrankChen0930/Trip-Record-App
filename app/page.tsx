@@ -1,4 +1,6 @@
 'use client';
+import { experienceNow } from '@/lib/uiux-clock';
+
 import { Menu, Plus, Camera, ArrowUp } from 'lucide-react';
 import { Landscape } from '@/components/scene/Landscape';
 import { PlaceArt } from '@/components/scene/PlaceArt';
@@ -54,9 +56,9 @@ export default function HomePage() {
   const mounted = useSyncExternalStore(subscribeMounted, clientSnapshot, serverSnapshot);
   const { theme } = useAppTheme();
   const desktop = useDesktopHome();
-  const [today, setToday] = useState(() => new Date());
+  const [today, setToday] = useState(() => experienceNow());
   useEffect(() => {
-    const timer = setInterval(() => setToday(new Date()), 60_000);
+    const timer = setInterval(() => setToday(experienceNow()), 60_000);
     return () => clearInterval(timer);
   }, []);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -242,7 +244,7 @@ export default function HomePage() {
   </div>;
   const layoutProps = {
     trips: filteredTrips, groups, featured, today, totals, controls, emptyState, canCreateTrip,
-    greeting: mounted ? timeGreeting(new Date().getHours()) : '',
+    greeting: mounted ? timeGreeting(experienceNow().getHours()) : '',
     photos: visibleTripIds.length === 0 ? 0 : photoCount.isPending || photoCount.isError ? '—' as const : photoCount.data,
     points: (footprints.data ?? []).map((point, index) => ({
       id: `${point.trip_id}-${index}`, name: filteredTrips.find(trip => trip.id === point.trip_id)?.name ?? '旅程足跡', lat: point.lat, lng: point.lng,

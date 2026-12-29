@@ -1,3 +1,4 @@
+import { experienceNow } from '../../lib/uiux-clock.ts';
 import { fixedItineraryZone } from '../travel/today-status.ts';
 import { localDate } from '../travel/selection.ts';
 
@@ -10,7 +11,7 @@ function dayNumber(value: string) {
 }
 
 export function localToday() {
-  const date = new Date();
+  const date = experienceNow();
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 }
 

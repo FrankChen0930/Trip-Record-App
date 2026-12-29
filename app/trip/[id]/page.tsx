@@ -1,4 +1,6 @@
 'use client';
+import { experienceNow } from '@/lib/uiux-clock';
+
 import { useQuery } from '@tanstack/react-query';
 import { recordsApi } from '@/features/records/api';
 import { pretripEnabled } from '@/features/plan/pretripApi';
@@ -58,7 +60,7 @@ export default function TripMasterPage() {
   // 伺服器資料改由 feature hooks 提供（useItinerary 內含 Realtime 訂閱）
   const { data: tripInfo } = useTrip(tripId);
   const travel = useTravel(tripId ?? '');
-  const tripZone = fixedItineraryZone(tripInfo && 'start_timezone' in tripInfo ? tripInfo.start_timezone : undefined, new Date(), DESTINATIONS ? destinations.query.data?.segments : [], travel.data?.stays, travel.data?.flights);
+  const tripZone = fixedItineraryZone(tripInfo && 'start_timezone' in tripInfo ? tripInfo.start_timezone : undefined, experienceNow(), DESTINATIONS ? destinations.query.data?.segments : [], travel.data?.stays, travel.data?.flights);
   // p9：票券名單限定為旅程所屬身分組的成員
   const { data: members, error: rosterError, isLoading: rosterLoading } = useTripMembers(tripId);
   const { data: itineraryBundle, isLoading: loading, isPending: itineraryPending, isError: itineraryError, refetch: refetchItinerary } = useItinerary(tripId);
@@ -107,7 +109,7 @@ export default function TripMasterPage() {
       setShowDayZero(saved);
       const count = tripProgress(tripInfo.start_date, tripInfo.end_date).total;
       const validDays = Array.from({ length: count }, (_, index) => index + (saved ? 0 : 1));
-      const initial = initialItineraryDay(new URLSearchParams(window.location.search).get('day'), tripInfo.start_date, validDays, tripZone, new Date(), saved);
+      const initial = initialItineraryDay(new URLSearchParams(window.location.search).get('day'), tripInfo.start_date, validDays, tripZone, experienceNow(), saved);
       initializedTrip.current = tripId;
       setActiveDay(initial);
       setDay(initial);

@@ -1,4 +1,6 @@
 'use client';
+import { experienceNow } from '@/lib/uiux-clock';
+
 
 import { useState } from 'react';
 import { Clock, ChevronDown } from 'lucide-react';
@@ -12,7 +14,7 @@ export default function OpeningHours({ item }: { item: ItineraryItem }) {
   const hours = useOpeningHours(item);
   if (!hours || hours.length === 0) return null;
 
-  const todayIdx = (new Date().getDay() + 6) % 7; // Google 陣列從星期一開始，getDay() 從星期日
+  const todayIdx = (experienceNow().getDay() + 6) % 7; // Google 陣列從星期一開始，getDay() 從星期日
   const today = hours[todayIdx];
 
   return (

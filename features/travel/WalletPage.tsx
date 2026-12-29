@@ -1,4 +1,6 @@
 'use client';
+import { experienceNow } from '@/lib/uiux-clock';
+
 import { LodgingPanel } from './LodgingPanel';
 import { LODGING_ALLOCATION, RECYCLE_BIN } from '@/lib/featureFlags';
 import { recycleRemove } from '@/features/recycle/api';
@@ -47,8 +49,8 @@ function EnabledWallet() {
   }>(), { myId } = useCurrentMember();
   const trip = useTrip(tripId), destination = useDestinations(tripId);
   const { toast } = useToast();
-  const [now, setNow] = useState(() => new Date());
-  useEffect(() => { const timer = setInterval(() => setNow(new Date()), 60000); return () => clearInterval(timer); }, []);
+  const [now, setNow] = useState(() => experienceNow());
+  useEffect(() => { const timer = setInterval(() => setNow(experienceNow()), 60000); return () => clearInterval(timer); }, []);
   const query = useTravel(tripId), { data: members } = useTripMembers(tripId);
   const [date, setDate] = useState(''), [category, setCategory] = useState(''), [member, setMember] = useState(''), [status, setStatus] = useState('');
   const [form, setForm] = useState<{

@@ -1,3 +1,4 @@
+import { experienceNow } from '../../lib/uiux-clock.ts';
 import { localDate } from '../travel/selection.ts';
 // 以本地曆日計算，避免 UTC 轉換與日光節約時間影響天數。
 function calendarDate(value: string) {
@@ -18,10 +19,10 @@ export function dayDate(start: string | undefined, day: number, dayZero: boolean
     const date = dateForDay(start, day, dayZero);
     return `${date.getMonth() + 1}/${date.getDate()}（${'日一二三四五六'[date.getDay()]}）`;
 }
-export function isToday(start: string | undefined, day: number, dayZero: boolean, now = new Date(), timeZone?: string) {
+export function isToday(start: string | undefined, day: number, dayZero: boolean, now = experienceNow(), timeZone?: string) {
     return !!start && dayNumber(dateForDay(start, day, dayZero)) === (timeZone ? Date.parse(`${localDate(now, timeZone)}T00:00:00Z`) / 86400000 : dayNumber(now));
 }
-export function tripProgress(start: string, end: string | null, now = new Date(), timeZone?: string) {
+export function tripProgress(start: string, end: string | null, now = experienceNow(), timeZone?: string) {
     const total = Math.max(1, dayNumber(calendarDate(end || start)) - dayNumber(calendarDate(start)) + 1);
     const elapsed = (timeZone ? Date.parse(`${localDate(now, timeZone)}T00:00:00Z`) / 86400000 : dayNumber(now)) - dayNumber(calendarDate(start));
     const label = elapsed < 0 ? `${-elapsed} 天後出發` : end && elapsed >= total ? '已結束' : end ? `旅行中・Day ${elapsed + 1} / ${total}` : `旅行中・Day ${elapsed + 1}`;

@@ -22,16 +22,20 @@ export function options(args = process.argv.slice(2), allowed = []) {
     else if (allowed.includes(key)) result[key.slice(2)] = true;
     else throw new Error('LOCAL_ARGUMENTS');
   }
-  if (!['b', 'c', 'p'].includes(result.layer) || !Number.isInteger(result.port) || result.port < 1024 || result.port > 65535) throw new Error('LOCAL_ARGUMENTS');
+  if (!['b', 'c', 'p', 'u'].includes(result.layer) || !Number.isInteger(result.port) || result.port < 1024 || result.port > 65535) throw new Error('LOCAL_ARGUMENTS');
   if (result.layer === 'p') {
     if (!seen.has('--port')) result.port = 3200;
     if (result.port !== 3200) throw new Error('LOCAL_PERF_APP_PORT');
   }
+  if (result.layer === 'u') {
+    if (!seen.has('--port')) result.port = 3300;
+    if (result.port !== 3300) throw new Error('LOCAL_UIUX_APP_PORT');
+  }
   return result;
 }
 export function instance(layer) {
-  if (!['b', 'c', 'p'].includes(layer)) throw new Error('LOCAL_LAYER');
-  const base = { b: 55420, c: 55520, p: 55620 }[layer];
+  if (!['b', 'c', 'p', 'u'].includes(layer)) throw new Error('LOCAL_LAYER');
+  const base = { b: 55420, c: 55520, p: 55620, u: 55720 }[layer];
   return { layer, id: `trip-record-local-${layer}`, base, directory: join(root, '.local-supabase', layer), api: `http://127.0.0.1:${base + 1}` };
 }
 export function loopback(value, protocols = ['http:', 'https:']) {
@@ -64,8 +68,9 @@ export function assertSafeDirectory(directory) {
     if (entry.isDirectory()) assertSafeDirectory(join(directory, entry.name));
   }
 }
-export function configFor(layer, port = layer === 'p' ? 3200 : 3000) {
+export function configFor(layer, port = layer === 'u' ? 3300 : layer === 'p' ? 3200 : 3000) {
   if (layer === 'p' && port !== 3200) throw new Error('LOCAL_PERF_APP_PORT');
+  if (layer === 'u' && port !== 3300) throw new Error('LOCAL_UIUX_APP_PORT');
   const { id, base } = instance(layer);
   return `# Generated LOCAL ONLY. Never link this project. No automatic repository SQL.
 project_id = "${id}"

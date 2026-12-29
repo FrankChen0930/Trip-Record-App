@@ -1,4 +1,6 @@
 'use client';
+import { experienceNow } from '@/lib/uiux-clock';
+
 import { DESTINATIONS } from '@/lib/featureFlags';
 import { useDestinations } from '@/features/destinations/hooks';
 import { useEffect, useState } from 'react';
@@ -26,9 +28,9 @@ export function TodayCard({ trip, items, home = false, itemsState = 'ready', onS
   const query = useTravel(trip.id);
   const { myId } = useCurrentMember();
   const [opened, setOpened] = useState<Wallet | null>(null);
-  const [now, setNow] = useState(() => new Date());
+  const [now, setNow] = useState(() => experienceNow());
   useEffect(() => {
-    const timer = setInterval(() => setNow(new Date()), 60_000);
+    const timer = setInterval(() => setNow(experienceNow()), 60_000);
     return () => clearInterval(timer);
   }, []);
   const data = query.data;
