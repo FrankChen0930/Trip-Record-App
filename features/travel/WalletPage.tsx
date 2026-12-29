@@ -2,7 +2,7 @@
 import { experienceNow } from '@/lib/uiux-clock';
 
 import TripReturnLink from '@/features/itinerary/components/TripReturnLink';
-import { bookingSharedItem } from '@/features/travel-mates/booking-links';
+import { bookingSharedItem, walletBookingVisible } from '@/features/travel-mates/booking-links';
 import MatesPanel from '@/features/travel-mates/MatesPanel';
 import { useMates } from '@/features/travel-mates/MatesProvider';
 import { LodgingPanel } from './LodgingPanel';
@@ -94,7 +94,7 @@ function EnabledWallet() {
     }
   };
   const actions = (kind: Kind, row: Booking, title: string) => <div className="travel-booking-actions">
-    {data?.wallet.filter(w=>w.ref_id===row.id && w.ref_type===(kind==='flight'?'flight_segment':kind==='stay'?'lodging_stay':'transport_segment')).map(w=><Button key={w.id} variant="secondary" onClick={()=>setPrivateItem({kind:'wallet_item',id:w.id,title:w.title})}>{w.title} 查看詳情</Button>)}
+    {kind!=='wallet' && data?.wallet.filter(w=>w.ref_id===row.id && w.ref_type===(kind==='flight'?'flight_segment':kind==='stay'?'lodging_stay':'transport_segment')).map(w=><Button key={w.id} variant="secondary" onClick={()=>setPrivateItem({kind:'wallet_item',id:w.id,title:w.title})}>{w.title} 查看詳情</Button>)}
     <Button
       size="sm"
       variant="ghost"
@@ -121,7 +121,7 @@ function EnabledWallet() {
     </Disclosure>}
   </div>;
   const flights = [...(data?.flights ?? [])].sort((a, b) => instant(a.dep_local, a.dep_tz) - instant(b.dep_local, b.dep_tz));
-  const tickets = data?.wallet.filter(w => !(w.ref_id && ['flight_segment','lodging_stay'].includes(w.ref_type ?? '') && (data?.flights.some(f=>f.id===w.ref_id) || data?.stays.some(stay=>stay.id===w.ref_id))) && (!date || w.use_local?.slice(0, 10) === date) && (!category || w.category === category) && (!member || data.holders.some(h => h.wallet_item_id === w.id && h.member_id === member)) && (!status || [w.reservation_status, w.payment_status, w.ticket_status].includes(status as never))).sort((a, b) => a.use_local && a.tz && b.use_local && b.tz ? instant(a.use_local, a.tz) - instant(b.use_local, b.tz) : a.use_local ? -1 : b.use_local ? 1 : a.id.localeCompare(b.id)) ?? [];
+  const tickets = data?.wallet.filter(w => !walletBookingVisible(w,tripId,data) && (!date || w.use_local?.slice(0, 10) === date) && (!category || w.category === category) && (!member || data.holders.some(h => h.wallet_item_id === w.id && h.member_id === member)) && (!status || [w.reservation_status, w.payment_status, w.ticket_status].includes(status as never))).sort((a, b) => a.use_local && a.tz && b.use_local && b.tz ? instant(a.use_local, a.tz) - instant(b.use_local, b.tz) : a.use_local ? -1 : b.use_local ? 1 : a.id.localeCompare(b.id)) ?? [];
   return <main className="travel-page">
     <PageHead
       scene={sceneFor(destination.segment?.city, trip.data?.name)}

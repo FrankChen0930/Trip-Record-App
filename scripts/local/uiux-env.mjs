@@ -62,7 +62,7 @@ async function serve() {
     ...Object.fromEntries(Object.keys(defaultFeatureFlags).map(k=>[k,'1'])),
     ...(s.S3_PROTOCOL_ACCESS_KEY_ID ? {R2_ENDPOINT_OVERRIDE:s.API_URL+'/storage/v1/s3',R2_ACCESS_KEY_ID:s.S3_PROTOCOL_ACCESS_KEY_ID,R2_SECRET_ACCESS_KEY:s.S3_PROTOCOL_ACCESS_KEY_SECRET}:{}),
   };
-  try { process.exitCode=await runIsolated(['npm','run','dev','--','--hostname','0.0.0.0','--port','3300'], {watch:true,localIntegration}); }
+  try { process.exitCode=await runIsolated(['npm','run','dev','--','--hostname','0.0.0.0','--port','3300','--disable-source-maps'], {watch:true,localIntegration}); }
   finally { rmSync(pidfile,{force:true}); }
 }
 export async function uiuxEnv({command,today}) {

@@ -38,6 +38,7 @@ export function useDeleteTrip() {
     mutationFn: async (id: string) => {
       const operation = captureSessionOperation();
       const result = await operation.run(() => tripsApi.remove(id));
+      if (result.error?.code === '23503') throw new Error('此旅程仍有成員或關聯資料，目前無法刪除。資料已保留，請聯絡管理員。');
       requireMutationRows(result);
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['trips'] }),

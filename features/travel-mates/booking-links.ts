@@ -15,3 +15,14 @@ export function historyGroups(history: History[]) {
  }
  return [...groups.values()];
 }
+
+/** A ticket is folded into a visible source only for the same trip and reference type. */
+export function walletBookingVisible(
+ ref: { trip_id: string; ref_type: string | null; ref_id: string | null },
+ tripId: string,
+ data: { flights: {id:string;trip_id:string}[]; stays: {id:string;trip_id:string}[] },
+) {
+ if(ref.trip_id!==tripId || !ref.ref_id)return false;
+ const rows=ref.ref_type==='flight_segment'?data.flights:ref.ref_type==='lodging_stay'?data.stays:[];
+ return rows.some(row=>row.trip_id===tripId && row.id===ref.ref_id);
+}

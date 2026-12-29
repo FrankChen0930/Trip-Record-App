@@ -7,6 +7,10 @@ if (process.env.VERCEL_ENV || process.env.APP_ENV === 'production') assertDeploy
 
 const nextConfig: NextConfig = {
   devIndicators: false,
+  // The u experience walks every page in one session on a shared local host.
+  ...(process.env.NEXT_PUBLIC_LOCAL_UIUX_LAYER === 'u' ? {
+    onDemandEntries: { maxInactiveAge: 10_000, pagesBufferLength: 2 },
+  } : {}),
   // OAuth checks the exact issuer/Host. Preserve loopback IPs in NextRequest.url
   // instead of NextURL normalizing 127.0.0.1 to localhost.
   skipProxyUrlNormalize: true,

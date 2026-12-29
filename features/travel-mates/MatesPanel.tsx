@@ -26,7 +26,7 @@ export default function MatesPanel({tripId,mode,sourceContent}:Props) {
 function Panel({tripId,mode,sourceContent,account}:Props & {account:string}) {
  const query=useMates()!;
  const preview=useQuery({queryKey:['mates-tidy-preview',account,tripId],queryFn:()=>matesApi.tidyPreview(tripId,captureSessionOperation()),enabled:mode==='wallet',retry:false,gcTime:0});
- const [action,setAction]=useState<Action|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[token,setToken]=useState<string|null>(null);
+ const [action,setAction]=useState<Action|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[token,setToken]=useState<{id:string;value:string}|null>(null);
  const [edit,setEdit]=useState<{item:SharedItem|null;kind:'flight'|'lodging'}|null>(null);
  const [tidy,setTidy]=useState<{rows:TidyRow[];operation:SessionOperation;request:string}|null>(null);
  const focusedHash=useRef('');
@@ -94,11 +94,11 @@ function Panel({tripId,mode,sourceContent,account}:Props & {account:string}) {
    <p>每條連結只能加入一人，7 天後過期。請只傳給受邀朋友；朋友以自己的 Google 帳號登入後加入本趟旅程。</p>
    <Button disabled={busy} onClick={async()=>{
     const op=captureSessionOperation();setBusy(true);setError('');
-    try{const r=await matesApi.invite(tripId,op);setToken(r.token);await op.run(refresh);}
+    try{const r=await matesApi.invite(tripId,op);setToken({id:r.id,value:r.token});await op.run(refresh);}
     catch(e){if(!isSessionChangedError(e))setError((e as Error).message);}
     finally{if(!op.signal.aborted)setBusy(false);}
    }}>建立單次邀請連結</Button>
-   {token && <OneTimeLink token={token} onDismiss={()=>setToken(null)} />}
+   {token && !data.invites.some(i=>i.id===token.id && (i.revoked_at || i.used_count)) && <OneTimeLink token={token.value} onDismiss={()=>setToken(null)} />}
    {data.invites.filter(i=>!i.revoked_at && !i.used_count).map((i,n)=><div className="mates-actions" key={i.id}><span>未使用邀請 {n+1} · 有效至 {new Date(i.expires_at).toLocaleDateString('zh-TW')}</span><Button variant="ghost" onClick={()=>ask('撤銷此邀請連結？',op=>matesApi.revoke(i.id,op))}>撤銷邀請</Button></div>)}
   </Disclosure>}
   {mode==='activity' && !data.history.length && <Card><p>還沒有操作紀錄。更新分工或整理訂位後，會在這裡留下紀錄。</p></Card>}
