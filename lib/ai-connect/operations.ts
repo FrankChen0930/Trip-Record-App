@@ -14,7 +14,7 @@ const safeCodes=new Set(['WRITE_TOOLS_DISABLED','MATES_INVALID','MATES_FORBIDDEN
 export function operationError(error: unknown) {
  if(error instanceof OAuthError) return {code:error.code,status:error.status};
  const code=error instanceof Error?error.message:'';
- const matesStatus:Record<string,number>={MATES_CONFLICT:409,MATES_REPLAY_MISMATCH:409,MATES_PROPOSAL_EXPIRED:409,MATES_INVALID:400,MATES_PRIVATE_OR_INVALID:400,MATES_PUBLIC_URL_REQUIRED:400,MATES_ASSIGNEE:400,MATES_FORBIDDEN:403};
+ const matesStatus:Record<string,number>={MATES_CONFLICT:409,MATES_REPLAY_MISMATCH:409,MATES_PROPOSAL_EXPIRED:409,MATES_INVALID:400,MATES_PRIVATE_OR_INVALID:400,MATES_PUBLIC_URL_REQUIRED:400,MATES_ASSIGNEE:400,MATES_SOURCE_EDIT_REQUIRED:400,MATES_FORBIDDEN:403};
  if(['VERSION_CONFLICT','UNDO_CONFLICT','UNDO_REFUSED','TRAVEL_VERSION_CONFLICT','IDEMPOTENCY_CONTENT_CONFLICT'].includes(code))return {code,status:409};
  if(code==='CONNECTION_CHANGED' || code==='CONNECTION_REQUIRED')return {code:'invalid_token',status:401};
  if(code==='NOT_FOUND')return {code,status:404};
@@ -49,7 +49,10 @@ async function executeOperation(connection: ReadConnection,operation: unknown,in
    return {ok:true as const,data:await importRpc(connection.client,'ai_unified_activity',{p_grant:connection.grant.id,p_trip:tripId})};
   }
   if(process.env.AI_CONNECT_WRITES_ENABLED!=='true') throw new OAuthError('WRITE_TOOLS_DISABLED',403);
-  if(!creating && (operation!=='undo_operation' || connection.grant.trip_ids.includes(tripId as string))) await authorizeTripAction(connection.context,tripId as string,'ai_add');
+  if(!creating && (operation!=='undo_operation' || connection.grant.trip_ids.includes(tripId as string))) {
+   const collaboration=['assign_owner','claim_owner','set_planner','set_booking_status','undo_operation'].includes(operation);
+   await authorizeTripAction(connection.context,tripId as string,collaboration?'read_summary':'ai_add');
+  }
   const r=await importRpc<Record<string,unknown>>(connection.client,'ai_unified_operation',{p_action:'execute',p_grant:connection.grant.id,p_operation:operation,p_input:i});
   return {ok:true as const,data:{...r,...(r.status==='pending'?{confirmationUrl:creating?`${origin}/ai-confirm/${r.authorizationId}`:`${origin}/trip/${tripId}/ai-confirm/${r.authorizationId}`}:{})}};
  }

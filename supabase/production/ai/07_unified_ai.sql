@@ -147,7 +147,7 @@ insert into ai_unified.schemas values('undo_operation','{"type":"object","additi
 create function public.ai_unified_operation(p_action text,p_grant uuid default null,p_operation text default null,p_input jsonb default null,p_id uuid default null) returns jsonb
 language plpgsql security definer set search_path='' as $$
 declare g ai_connect.grants; c ai_connect.clients; o ai_unified.operations; original ai_unified.operations; ch record;
- tid uuid; rid uuid; pid uuid; rev bigint; req text; schema jsonb; v jsonb; b jsonb; f jsonb; l jsonb; r jsonb; old jsonb; fresh jsonb; cols text; settings jsonb; first_day int; stop jsonb; stops jsonb:='[]'; version bigint;
+ tid uuid; rid uuid; pid uuid; rev bigint; req text; schema jsonb; v jsonb; b jsonb; f jsonb; l jsonb; r jsonb; old jsonb; fresh jsonb; cols text; settings jsonb; first_day int; stop jsonb; stops jsonb:='[]'; version bigint; collaboration boolean;
 begin
  if not public.app_is_active_member() or not public.ai_unified_member_active(app_import.uid(),public.app_current_member_id()) then raise exception 'MEMBER_REQUIRED';end if;
  if p_action not in ('execute','read','confirm') or p_action is null then raise exception 'INVALID_INPUT';end if;
@@ -169,7 +169,11 @@ begin
  if tid is not null then
   perform pg_advisory_xact_lock(hashtextextended(tid::text,707));
   perform 1 from public.trips where id=tid for update;
-  if not tid=any(public.ai_connect_effective_trips(g.id)) or not public.travel_can_edit(tid) or not public.app_trip_writable(tid) then
+  collaboration:=p_operation in ('assign_owner','claim_owner','set_planner','set_booking_status')
+   or (p_operation='undo_operation' and exists(select 1 from ai_unified.operations x where x.id=(p_input->>'operationId')::uuid and x.trip_id=tid and x.actor=g.user_id and x.client_id=g.client_id and x.result ? 'history_id'));
+  -- Mates access is intentionally distinct from source/planning edit authority on legacy trips.
+  if collaboration and tid=any(public.ai_connect_effective_trips(g.id)) then perform public.app_mates_read(tid);end if;
+  if not tid=any(public.ai_connect_effective_trips(g.id)) or (not collaboration and (not public.travel_can_edit(tid) or not public.app_trip_writable(tid))) then
    -- Exact replay of this client's own completed create-trip undo is still a receipt lookup.
    if p_operation<>'undo_operation' or tid=any(g.excluded_trip_ids) or (g.grant_mode='trips' and not tid=any(g.trip_ids)) or exists(select 1 from public.trips where id=tid) or not exists(select 1 from ai_unified.operations x where x.grant_id=g.id and x.actor=g.user_id and x.client_id=g.client_id and x.request_id=req and x.operation=p_operation and x.input=p_input and x.status='applied' and x.result->'tripRemoved'='true'::jsonb) then raise exception 'NOT_FOUND';end if;
   end if;
@@ -314,6 +318,10 @@ begin
     execute format('select to_jsonb(t) from public.%I t where id=$1 for update',ch.table_name) into fresh using ch.row_id;
     if fresh is distinct from ch.after_data then raise exception 'UNDO_CONFLICT';end if;
    end loop;
+   -- 08 owns source-linked projections. Clean only after all revision/row guards passed.
+   if original.operation in ('create_trip','add_flight','add_lodging','update_flight','update_lodging') and to_regprocedure('app_mates.unified_undo_cleanup(uuid,uuid)') is not null then
+    execute 'select app_mates.unified_undo_cleanup($1,$2)' using tid,original.id;
+   end if;
    for ch in select * from ai_unified.changes where operation_id=original.id order by seq desc loop
     if ch.before_data is null then
      if ch.table_name='trips' and original.operation='create_trip' then delete from public.trip_participants where trip_id=tid and member_id=g.member_id;end if;
@@ -341,6 +349,19 @@ begin
  update ai_unified.operations set status='applied',trip_id=tid,result=r,shared_snapshot=fresh,trip_revision=coalesce(rev,0) where id=o.id;
  return r;
 end $$;
+-- Public activity must use the same privacy projection as source-linked summaries.
+create function ai_unified.public_row(p_table text,p_row jsonb) returns jsonb
+language plpgsql stable set search_path='' as $$ declare r jsonb;s jsonb;k text;begin
+ if p_row is null then return null;end if;
+ select jsonb_object_agg(key,value) into r from jsonb_each(p_row) where key=any(array['id','name','title','category','location','day','start_time','end_time','start_date','end_date','version','import_revision','flight_no','dep_airport','arr_airport','dep_local','arr_local','dep_tz','arr_tz','address','check_in_local','check_out_local','tz']);
+ if p_table in ('flight_segments','lodging_stays') and to_regprocedure('app_mates.source_summary(text,jsonb)') is not null then
+  execute 'select app_mates.source_summary($1,$2)' into s using case when p_table='flight_segments' then 'flight' else 'lodging' end,p_row;
+  for k in select jsonb_object_keys(r) loop
+   if s ? k then r:=jsonb_set(r,array[k],s->k);end if;
+  end loop;
+ end if;
+ return r;
+end $$;
 create function public.ai_unified_activity(p_grant uuid,p_trip uuid) returns jsonb language plpgsql security definer set search_path='' as $$
 declare g ai_connect.grants;begin
  select * into g from ai_connect.grants where id=p_grant and user_id=app_import.uid() and member_id=public.app_current_member_id() and revoked_at is null and expires_at>clock_timestamp();
@@ -349,7 +370,7 @@ declare g ai_connect.grants;begin
  return jsonb_build_object('tripVersion',coalesce((select revision from ai_unified.revisions where trip_id=p_trip),0),'items',coalesce((select jsonb_agg(x.item order by x.created_at desc) from (
  select o.created_at,jsonb_build_object('operationId',o.id,'operation',o.operation,'actor',jsonb_build_object('userId',o.actor,'clientId',o.client_id),'createdAt',o.created_at,'status',o.status,'undoOf',o.undo_of,
  'undoable',o.actor=g.user_id and o.client_id=g.client_id and o.operation<>'undo_operation' and not exists(select 1 from ai_unified.operations u where u.undo_of=o.id),
- 'changes',coalesce((select jsonb_agg(jsonb_build_object('table',ch.table_name,'id',ch.row_id,'before',(select jsonb_object_agg(key,value) from jsonb_each(ch.before_data) where key=any(array['id','name','title','category','location','day','start_time','end_time','start_date','end_date','version','import_revision','flight_no','dep_airport','arr_airport','dep_local','arr_local','dep_tz','arr_tz','address','check_in_local','check_out_local','tz'])),'after',(select jsonb_object_agg(key,value) from jsonb_each(ch.after_data) where key=any(array['id','name','title','category','location','day','start_time','end_time','start_date','end_date','version','import_revision','flight_no','dep_airport','arr_airport','dep_local','arr_local','dep_tz','arr_tz','address','check_in_local','check_out_local','tz']))) order by ch.seq) from ai_unified.changes ch where ch.operation_id=o.id and ch.table_name<>'wallet_items'),'[]'::jsonb),
+ 'changes',coalesce((select jsonb_agg(jsonb_build_object('table',ch.table_name,'id',ch.row_id,'before',ai_unified.public_row(ch.table_name,ch.before_data),'after',ai_unified.public_row(ch.table_name,ch.after_data)) order by ch.seq) from ai_unified.changes ch where ch.operation_id=o.id and ch.table_name<>'wallet_items'),'[]'::jsonb),
  'collaboration',case when o.result ? 'history_id' then jsonb_build_object('before',o.result->'before','after',o.result->'after') end) item
  from ai_unified.operations o where o.trip_id=p_trip and o.status='applied' order by o.created_at desc limit 100) x),'[]'::jsonb));
 end $$;

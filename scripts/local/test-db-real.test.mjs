@@ -38,3 +38,12 @@ test('travel-mates suite requires PG17 independent backend CAS proof and zero sk
  assert.equal(summarizeFileResult(file,false,{output:counts,code:0}).fail,1);
  assert.equal(summarizeFileResult(file,false,{output:proof+counts.replace('# skipped 0','# skipped 1'),code:0}).fail,1);
 });
+
+test('unified suite requires both independent-backend general and linked-item CAS proofs and zero skips',()=>{
+ const file='unified-ai.test.mjs',markers=['PG17_UNIFIED_TWO_BACKENDS_ONE_VERSION_CONFLICT','PG17_UNIFIED_LINKED_TWO_BACKENDS_ONE_VERSION_CONFLICT'];
+ const counts='# pass 31\n# fail 0\n# skipped 0\n';
+ const proof=markers.map(m=>'# '+m+'\n').join('');
+ assert.equal(summarizeFileResult(file,false,{output:proof+counts,code:0}).fail,0);
+ for(const marker of markers)assert.equal(summarizeFileResult(file,false,{output:proof.replace('# '+marker+'\n','')+counts,code:0}).fail,1);
+ assert.equal(summarizeFileResult(file,false,{output:proof+counts.replace('# skipped 0','# skipped 1'),code:0}).fail,1);
+});

@@ -83,3 +83,17 @@ test('completed create-trip undo can replay its own receipt after the trip disap
  f.c.recheck=async()=>{throw new Error('CONNECTION_CHANGED');};
  await assert.rejects(runOperation(f.c,'undo_operation',{scope:{tripId:trip,requestId:'synthetic-undo-replay'},operationId:id(91)},config.issuer),/CONNECTION_CHANGED/);
 }));
+
+test('legacy spectator collaboration reaches the mates SQL guard over HTTP and MCP, while source writes require App edit rights',()=>configured(async()=>{
+ for(const operation of ['assign_owner','claim_owner','set_planner','set_booking_status','undo_operation']){
+  const f=connection();f.c.context=mockFixture().context('summary');
+  const args={scope:{tripId:trip,requestId:'synthetic-legacy'},...(operation==='undo_operation'?{operationId:id(91)}:{expectedVersion:1,...(operation==='set_planner'?{memberId:id(11)}:{itemId:id(90)}),...(operation==='assign_owner'?{memberId:id(11)}:{}),...(operation==='set_booking_status'?{status:'booked'}:{})})};
+  const http=await operationsHandler({async resolve(){return f.c;}})(new Request(config.issuer+'/api/ai/v1/operations',{method:'POST',headers,body:JSON.stringify({operation,input:args})}));
+  assert.equal(http.status,200);assert.equal((await http.json()).data.operation,operation);
+  const mcp=await mcpHandler({async resolve(){return f.c;}})(new Request(config.issuer+'/api/mcp',{method:'POST',headers,body:JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/call',params:{name:operation,arguments:args}})}));
+  assert.equal(JSON.parse((await mcp.json()).result.content[0].text).ok,true);
+  assert.deepEqual(f.calls,['ai_unified_operation','ai_unified_operation']);
+ }
+ const f=connection();f.c.context=mockFixture().context('summary');
+ await assert.rejects(runOperation(f.c,'add_candidates',input,config.issuer));assert.deepEqual(f.calls,[]);
+}));

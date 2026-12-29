@@ -1,6 +1,9 @@
 begin;
 drop trigger if exists shared_booking_sync on public.flight_segments;
 drop trigger if exists shared_booking_sync on public.lodging_stays;
+drop function if exists app_mates.unified_undo_cleanup(uuid,uuid);
+drop function if exists app_mates.unified_undo_source(uuid,text,uuid);
+
 drop function if exists public.app_mates_tidy(uuid,jsonb,uuid);
 drop function if exists public.app_mates_tidy_preview(uuid);
 create or replace function app_mates.participant(p_trip uuid,p_member uuid) returns boolean

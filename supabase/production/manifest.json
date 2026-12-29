@@ -227,14 +227,14 @@
       "path": "supabase/production/ai/07_unified_ai.sql",
       "rollback": "supabase/production/ai/07_unified_ai.rollback.sql",
       "dependsOn": "06_travel_mates",
-      "sha256": "9c58cd4270b206ff4b71b4689669a3feeb37d54100598e2159603ad5db7feb68"
+      "sha256": "dbe4d323325fc41ebc22401acb3ad4a9d284f1eca08e8e67eae6f82917430c92"
     },
     {
       "id": "08_shared_bookings",
       "path": "supabase/production/ai/08_shared_bookings.sql",
       "rollback": "supabase/production/ai/08_shared_bookings.rollback.sql",
       "dependsOn": "06_travel_mates",
-      "sha256": "5bd97bd6a1993d7be7bacc820dd7ee64f6a8bb394f126d34887d8f25b8424136"
+      "sha256": "1ace1b3490de84830400bb7a82aef24ec21c17c4115c95858dfb2b74157a0770"
     }
   ]
 }

@@ -102,11 +102,11 @@ language sql immutable set search_path='' as $$
  select case when coalesce(v,'') ~* '(@|https?://|www[.]|[[:cntrl:]]|([0-9][ ()+./-]*){7}|passport|護照|booking|order|confirmation|PNR|訂位|訂單|確認碼|付款|刷卡|信用卡|[$€£¥₩]|[A-Za-z0-9_-]{16,})' or coalesce(v,'') ~* '(USD|TWD|NTD|JPY|KRW|EUR|GBP)[[:space:]]*[0-9]|[0-9][[:space:]]*(元|圓|USD|TWD|NTD|JPY|KRW|EUR|GBP)' or exists(select 1 from regexp_split_to_table(coalesce(v,''),'[^A-Za-z0-9]') word where length(word)>=10 and word ~ '[A-Za-z]' and word ~ '[0-9]') then '' else left(coalesce(v,''),100) end
 $$;
 create or replace function app_mates.source_summary(p_kind text,r jsonb) returns jsonb
-language plpgsql immutable set search_path='' as $$ declare s jsonb; k text; begin
+language plpgsql immutable security definer set search_path='' as $$ declare s jsonb; k text; begin
  if p_kind='flight' then
  s:=jsonb_build_object('name',coalesce(nullif(app_mates.safe_text(r->>'flight_no'),''),'航班'));
  foreach k in array array['flight_no','dep_airport','arr_airport','dep_terminal','arr_terminal','dep_local','arr_local','dep_tz','arr_tz'] loop
- s:=s||jsonb_build_object(k,case when k in ('dep_local','arr_local') then replace(left(r->>k,19),' ','T') else app_mates.safe_text(r->>k) end);
+ s:=s||jsonb_build_object(k,coalesce(case when k in ('dep_local','arr_local') then replace(left(r->>k,19),' ','T') else app_mates.safe_text(r->>k) end,''));
  end loop;
  else
  s:=jsonb_build_object('name',coalesce(nullif(app_mates.safe_text(r->>'name'),''),'住宿'),'address',app_mates.safe_text(r->>'address'),
@@ -135,8 +135,45 @@ language plpgsql security definer set search_path='' as $$ declare result uuid; 
  if result is null then select id into result from app_mates.items where kind=p_kind and source_id=(r->>'id')::uuid; end if;
  return result;
 end $$;
+-- Optional 07 integration: source rollback must not leave cancelled orphan projections.
+-- No caller-controlled bypass: the current ledger row must be a running undo by this actor.
+create or replace function app_mates.unified_undo_source(p_trip uuid,p_kind text,p_source uuid) returns boolean
+language plpgsql stable security definer set search_path='' as $$ begin
+ if to_regclass('ai_unified.operations') is null then return false;end if;
+ return exists(select 1 from ai_unified.operations u join ai_unified.operations o on o.id=(u.input->>'operationId')::uuid
+ join ai_unified.changes c on c.operation_id=o.id
+ where u.id=nullif(current_setting('ai_unified.operation',true),'')::uuid and u.operation='undo_operation' and u.status='running'
+ and u.actor=app_import.uid() and o.actor=u.actor and o.client_id=u.client_id and o.trip_id=p_trip and o.status='applied'
+ and c.table_name=case when p_kind='flight' then 'flight_segments' else 'lodging_stays' end
+ and c.row_id=p_source and c.before_data is null and c.after_data is not null);
+end $$;
+create or replace function app_mates.unified_undo_cleanup(p_trip uuid,p_operation uuid) returns void
+language plpgsql security definer set search_path='' as $$ declare o record;i record;v jsonb;begin
+ select original.* into o from ai_unified.operations u join ai_unified.operations original on original.id=p_operation
+ where u.id=nullif(current_setting('ai_unified.operation',true),'')::uuid and u.operation='undo_operation' and u.status='running'
+ and u.input->>'operationId'=p_operation::text and u.actor=app_import.uid() and original.actor=u.actor
+ and original.client_id=u.client_id and original.trip_id=p_trip and original.status='applied';
+ if not found then raise exception 'UNDO_REFUSED';end if;
+ -- Recheck the public snapshot inside the privileged helper; later mate work is never removed.
+ v:=public.app_mates_read(p_trip);
+ if o.shared_snapshot is distinct from jsonb_build_object('items',v->'items','planner',v->'planner') then raise exception 'UNDO_CONFLICT';end if;
+ for i in select id from app_mates.items where trip_id=p_trip and
+ app_mates.unified_undo_source(p_trip,kind,source_id) for update loop
+  delete from app_mates.history where trip_id=p_trip and entity_kind='item' and entity_id=i.id;
+  delete from app_mates.items where id=i.id;
+ end loop;
+ if o.operation='create_trip' then
+  -- Any extra shared item, proposal, invite, planner or tidy receipt keeps its FK protection.
+  -- A newly created trip has only its automatically linked source items and their history.
+  if exists(select 1 from app_mates.items where trip_id=p_trip)
+    or exists(select 1 from app_mates.history where trip_id=p_trip)
+    or exists(select 1 from app_mates.planners where trip_id=p_trip)
+    or exists(select 1 from app_mates.tidy_receipts where trip_id=p_trip) then raise exception 'UNDO_CONFLICT';end if;
+ end if;
+end $$;
 create or replace function app_mates.source_trigger() returns trigger
 language plpgsql security definer set search_path='' as $$ begin
+ if tg_op='DELETE' and app_mates.unified_undo_source(old.trip_id,case when tg_table_name='flight_segments' then 'flight' else 'lodging' end,old.id) then return null;end if;
  perform app_mates.sync_source(case when tg_table_name='flight_segments' then 'flight' else 'lodging' end,case when tg_op='DELETE' then to_jsonb(old) else to_jsonb(new) end,tg_op='DELETE');
  return null;
 end $$;
@@ -424,6 +461,12 @@ update app_mates.items i set status='cancelled',version=version+1
  or (kind='lodging' and not exists(select 1 from public.lodging_stays l where l.id=i.source_id)));
 
 revoke all on all functions in schema app_mates from public,anon,authenticated;
+do $$ begin
+ if exists(select 1 from pg_roles where rolname='ai_unified_writer') then
+  grant usage on schema app_mates to ai_unified_writer;
+  grant execute on function app_mates.unified_undo_cleanup(uuid,uuid),app_mates.source_summary(text,jsonb) to ai_unified_writer;
+ end if;
+end $$;
 revoke all on function public.app_mates_tidy_preview(uuid),public.app_mates_tidy(uuid,jsonb,uuid) from public,anon;
 grant execute on function public.app_mates_tidy_preview(uuid),public.app_mates_tidy(uuid,jsonb,uuid) to authenticated;
 commit;

@@ -175,7 +175,7 @@ test('HTTP OAuth consent with test issuer and official MCP SDK client use the de
  let sdk;
  try {
   const preview=await consentPreview(new Request(config.issuer+'/api/ai/connect/consent?'+query,{headers:appHeaders}),deps);assert.equal(preview.status,200);assert.ok((await preview.json()).trips.some(t=>t.id===f.fixture.trip));
-  const consent=await oauthEndpoint(new Request(config.issuer+'/api/ai/connect/consent',{method:'POST',headers:appHeaders,body:JSON.stringify({query:query.toString(),tripIds:[f.fixture.trip],operations:['list_trips','list_drafts']})}),'consent',deps);
+  const consent=await oauthEndpoint(new Request(config.issuer+'/api/ai/connect/consent',{method:'POST',headers:appHeaders,body:JSON.stringify({query:query.toString(),tripIds:[f.fixture.trip],grantMode:'trips',operations:['list_trips','list_drafts']})}),'consent',deps);
   assert.equal(consent.status,200);const redirect=new URL((await consent.json()).redirect);assert.equal(redirect.searchParams.get('state'),'synthetic-state');assert.equal(redirect.searchParams.get('iss'),config.issuer);
   const tokenResponse=await oauthEndpoint(new Request(config.issuer+'/oauth/token',{method:'POST',headers:{'content-type':'application/x-www-form-urlencoded'},body:new URLSearchParams({client_id:registered.client_id,resource:config.resource,redirect_uri:config.redirects[0],grant_type:'authorization_code',code:redirect.searchParams.get('code'),code_verifier:verifier})}),'token',deps);
   assert.equal(tokenResponse.status,200);const token=await tokenResponse.json();

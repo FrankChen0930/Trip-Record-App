@@ -62,6 +62,7 @@ test('shared conflict and rejected input are stable errors with no provider deta
  const {operationError}=await import('./operations.ts');
  assert.deepEqual(operationError(new Error('WRITE_TOOLS_DISABLED')),{code:'WRITE_TOOLS_DISABLED',status:403});
  assert.deepEqual(operationError(new Error('MATES_CONFLICT')),{code:'MATES_CONFLICT',status:409});
+ assert.deepEqual(operationError(new Error('MATES_SOURCE_EDIT_REQUIRED')),{code:'MATES_SOURCE_EDIT_REQUIRED',status:400});
  assert.deepEqual(operationError(new Error('MATES_PRIVATE_OR_INVALID')),{code:'MATES_PRIVATE_OR_INVALID',status:400});
  assert.deepEqual(operationError(new Error('synthetic database internal detail')),{code:'OPERATION_REFUSED',status:503});
 });

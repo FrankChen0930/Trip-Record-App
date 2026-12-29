@@ -61,7 +61,7 @@ export async function oauthEndpoint(request: Request, action: 'metadata'|'resour
   for (const tripId of body.tripIds as string[]) await authorizeTripAction(ctx,tripId,'read_summary');
   for(const tripId of excluded as string[]) await authorizeTripAction(ctx,tripId,'read_summary');
   const code = opaqueToken();
-  const r = await auth.client.rpc('ai_connect_authorize',{p_client:input.clientId,p_trips:body.tripIds,p_operations:body.operations,p_resource:input.resource,p_hash:hashToken(code),p_redirect:input.redirect,p_challenge:input.challenge,p_mode:mode,p_excluded:excluded,p_write_mode:writeMode});
+  const r = await auth.client.rpc('ai_connect_authorize',{p_client:input.clientId,p_trips:body.tripIds,p_operations:body.operations,p_resource:input.resource,p_hash:hashToken(code),p_redirect:input.redirect,p_challenge:input.challenge,p_mode:mode,p_excluded:excluded,...(Array.isArray(readiness.data) && readiness.data.includes('undo_operation')?{p_write_mode:writeMode}:{})});
   if (r.error) throw new OAuthError('access_denied',403);
   const redirect = new URL(input.redirect);redirect.searchParams.set('code',code);redirect.searchParams.set('iss',config.issuer);if(input.state) redirect.searchParams.set('state',input.state);
   return json({redirect:redirect.href});
