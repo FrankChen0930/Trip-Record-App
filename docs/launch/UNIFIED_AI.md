@@ -25,3 +25,42 @@ Local only, branch `feat/unified-ai`, baseline `53a145d`. No push, deployment, p
 ## Verification
 
 Required: affected unit tests, disposable PG17 unified suite plus relevant old suites, `npm run typecheck`, `npm test`, production build where environment permits. No browser e2e (coordinator owns it). Exact results and limitations will be recorded after execution.
+
+## Implemented behavior
+
+- 07 adds `write_mode` (existing grants default to `propose`) and infinite expiry for newly minted grants, without rewriting any existing ops/trips/exclusions/modes/expiry. OAuth accepts omitted/umbrella/explicit scopes; metadata, consent and MCP use the same DB capability intersection. Refresh is rotating 90-day sliding idle, always capped by a finite old grant expiry; spent-token reuse revokes the grant. Membership status is locked/revalidated during exchange and writes.
+- Unified tier2 operations share strict SQL/MCP schemas, user+client request idempotency, trip/entity CAS, a persistent before/after ledger and undo. Normal rows use App guards; collaboration calls only existing public mates RPCs. Activity hides private wallet snapshots and refuses planning snapshots to summary-only observers. The whole-trip undo revision guard is deliberately conservative and can reject an unrelated later edit as well.
+- Candidate/draft operations use narrow App-authorized inserts and existing row revision triggers, independently of ImportService's global feature switch. PG17 verifies normal App candidate/draft read visibility while `app_import.state.enabled=false`. Existing paste/WebMCP/ImportService entry points remain unchanged.
+- Booking undo cleans up only its own newly created source/wallet/timeline rows. Created-trip undo removes its creator participant only after all snapshot/reference guards pass. The original live grant can replay that exact successful undo receipt and read its own removed-trip audit events, subject to current explicit trip restrictions/exclusions; final checks still enforce active member/client/grant. Other lost-access cases remain refused.
+- Consent initializes all enabled ops, accessible future-trip mode and checked direct-write permission on load. No apply-default step remains. Advanced choices update submitted state immediately; disabled consent/proposal controls have visible reasons. Settings show mode, infinite expiry/idle behavior and independent revocation.
+
+## Verification results
+
+All local, synthetic, no browser e2e, no push/deploy/production access.
+
+| Command | Exact result |
+| --- | --- |
+| `sg docker -c 'node scripts/local/test-db-real.mjs unified-ai ai-create'` | **44 pass, 0 fail, 0 skip**: unified 23, old create 21. Both independent-backend proof markers emitted. Includes apply/reapply/rollback, old grant expiry, sliding refresh/reuse, new/joined/lost trips, direct/propose/read-only, every tier2 family, source/shared undo, bundled trip undo, retry, CAS, tier3 and legacy trips. |
+| `node --experimental-strip-types --test --test-isolation=none --test-reporter=tap lib/ai-connect/*.test.ts scripts/local/test-db-real.test.mjs` | **71 pass, 0 fail, 0 skip**. Includes first-click defaults, scope compatibility, HTTP/MCP equality, strict shared schemas and removed-trip final recheck safety. |
+| `npm run typecheck` | Exit 0. |
+| `npm test` | **113 pass, 0 fail, 0 skip** (default runner reports test files; focused command above reports individual cases). |
+| ESLint on changed AI/server/generator/DB-runner/test files | Exit 0, no diagnostics. |
+| `git diff --check` | Exit 0. |
+| Schema generation / consistency | 24 recognized operations; generated input schemas match MCP, tier2 SQL schemas match MCP. |
+| `npm run build` | **Blocked by local dependency layout**: `node_modules` symlinks to another worktree; Turbopack cannot resolve `next/package.json` inside this root. |
+| `npm run build -- --webpack` | **Also blocked** before compilation: Next cannot parse TypeScript `--showConfig` output in this shared dependency layout. Build is not claimed passing. No dependency/config workaround committed. |
+
+The coordinator owns mobile/desktop browser and live OAuth end-to-end checks. The 08 branch is not present here: combined source-linked auto-summary/undo, legacy fallback, tidy-up and private-wallet behavior must be verified after merging both branches. In particular, created-trip undo with 08's linked summary foreign keys must be verified together; this branch only proves the 01–07 schema. See the clearly reserved section of [SITES_V5_SPEC.md](SITES_V5_SPEC.md).
+
+## Commits and files
+
+Implementation commits: `1d70c13` inventory/design; `9128be0` SQL/PG17; `42b8927` server/OAuth; `2c8d464` consent UI; `06c5022` undo/activity safety. The final documentation commit contains this report, the Sites spec, complete JSON Schemas and deterministic generator.
+
+Changed files (no `08_*`, app_mates internals, travel-mates UI or wallet UI):
+
+- `app/api/ai/connect/proposals/[id]/route.ts`
+- `lib/ai-connect/ConnectionPage.tsx`, `consent-options.ts`, `handler.ts`, `http.ts`, `labels.ts`, `mcp.ts`, `oauth.ts`, `operations.ts`, `runtime.ts`, `unified-input.ts`
+- `lib/ai-connect/oauth.test.ts`, `runtime.test.ts`, `shared-operations.test.ts`, `unified.test.ts`
+- `supabase/production/ai/07_unified_ai.sql`, `07_unified_ai.rollback.sql`, `supabase/production/manifest.json`
+- `scripts/local/test-db-real.mjs`, `tests/db/unified-ai.test.mjs`, `scripts/ai-ops/unified-schema.mjs`
+- `docs/launch/UNIFIED_AI.md`, `SITES_V5_SPEC.md`, `SITES_V5_SCHEMAS.json`
