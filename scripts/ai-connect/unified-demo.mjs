@@ -28,7 +28,7 @@ async function main(){
  const safeSql=(text,readonly=false)=>{const r=spawnSync('psql',['-X','--no-password','-qAt','-v','ON_ERROR_STOP=1','-f','-'],{input:text,encoding:'utf8',timeout:60000,maxBuffer:4*1024*1024,env:{...toolEnv(),...pgEnv(s.DB_URL),PGSSLMODE:'disable',PGOPTIONS:'-c statement_timeout=60000'+(readonly?' -c default_transaction_read_only=on':'')}});if(r.status!==0)throw new Error('SQL: '+sanitizeDemoError(new Error(r.stderr),secrets));return r.stdout;};
  const db=text=>safeSql(text),read=text=>JSON.parse(safeSql(text,true));
  const disabled=()=>assert.equal(sql(s.DB_URL,'select enabled from app_import.state',{readonly:true}).trim(),'f');
- await check('AI Import disabled before production SQL 01..08',()=>{db('update app_import.state set enabled=false');disabled();});
+ await check('AI Import disabled before production SQL 01..09',()=>{db('update app_import.state set enabled=false');disabled();});
  const f=await fixture(s,'p'),owner=f.owner,a=f.member;
  const b=await newActor(s,'unified-friend-b',{google:true,layer:'p'}),stranger=await newActor(s,'unified-stranger',{layer:'p'}),spectator=await newActor(s,'unified-spectator',{layer:'p'});
  db(`update trips set name='合成原有旅程',start_date='2035-01-16',end_date='2035-01-20' where id=${q(f.trip)};update groups set name='合成旅遊群組' where id=${q(f.group)}`);
@@ -52,8 +52,8 @@ async function main(){
   const grant=asActor(s,owner,`select public.ai_connect_authorize(${q(client.client_id)}::uuid,array[${q(f.trip)}]::uuid[],array[${operations.map(q).join(',')}]::text[],${q(origin+'/api/mcp')},${q(hash(code))},${q(callback)},${q(setup.query.get('code_challenge'))},'trips','{}'::uuid[]);`);
   olds.push({client,...setup,code,operations,grant,before:read(`select jsonb_build_object('operations',operations,'trips',trip_ids,'expiry',expires_at,'mode',grant_mode) from ai_connect.grants where id=${q(grant)}`)});
  }
- for(const name of ['07_unified_ai','08_shared_bookings'])db(readFileSync(new URL('../../supabase/production/ai/'+name+'.sql',import.meta.url),'utf8'));
- disabled();pass('install production SQL 01..08; real local Supabase Auth (owner/A/B/stranger)');
+ for(const name of ['07_unified_ai','08_shared_bookings','09_mates_tidy_fix'])db(readFileSync(new URL('../../supabase/production/ai/'+name+'.sql',import.meta.url),'utf8'));
+ disabled();pass('install production SQL 01..09; real local Supabase Auth (owner/A/B/stranger)');
  const password=randomBytes(32).toString('base64url');secrets.add(password);const broker=new URL(s.DB_URL);broker.username='ai_connect_unified_demo';broker.password=password;
  db(`create role ai_connect_unified_demo login inherit nosuperuser nobypassrls nocreatedb nocreaterole password ${q(password)};grant ai_connect_broker to ai_connect_unified_demo;notify pgrst,'reload schema';`);
  writeFileSync(join(instance('p').directory,'unified-demo-app.json'),JSON.stringify({broker:broker.href}),{mode:0o600});
@@ -144,8 +144,20 @@ async function main(){
  const seedHistorical=()=>{const id=randomUUID();db(`begin;insert into trips(id,name,group_id,organizer_member_id,start_date,end_date,legacy_eligible,legacy_group_edit,visibility) values(${q(id)},'合成既有預訂整理',${q(f.group)},${q(owner.member)},'2035-01-16','2035-01-20',true,true,'group_shared');delete from trip_participants where trip_id=${q(id)};alter table flight_segments disable trigger user;alter table lodging_stays disable trigger user;
  insert into flight_segments(trip_id,flight_no,dep_airport,arr_airport,dep_local,arr_local,dep_tz,arr_tz,notes,created_by) values(${q(id)},'ZZ303','TPE','ICN','2035-01-16 09:00','2035-01-16 12:00','Asia/Taipei','Asia/Seoul','PRIVATE_ORDER_SENTINEL',${q(owner.member)});
  insert into lodging_stays(trip_id,name,check_in_local,check_out_local,tz,notes) values(${q(id)},'合成歷史旅店','2035-01-16 15:00','2035-01-20 11:00','Asia/Seoul','PRIVATE_ORDER_SENTINEL');alter table flight_segments enable trigger user;alter table lodging_stays enable trigger user;commit;`);return id;};
- await check('09 existing bookings tidy: preview no writes -> one App confirm -> exact replay; no private data',async()=>{
-  tidyTrip=seedHistorical();const source=()=>read(`select jsonb_build_object('flights',(select jsonb_agg(to_jsonb(t)) from flight_segments t where trip_id=${q(tidyTrip)}),'lodgings',(select jsonb_agg(to_jsonb(t)) from lodging_stays t where trip_id=${q(tidyTrip)}))`),before=source();const preview=await rpcOk(owner,'app_mates_tidy_preview',{p_trip:tidyTrip});assert.equal(preview.length,2);assert.doesNotMatch(JSON.stringify(preview),/PRIVATE_|notes|booking_code/);assert.equal((await summary(c1,tidyTrip)).items.length,0);const args={p_trip:tidyTrip,p_preview:preview,p_request:randomUUID()};const r=await rpcOk(owner,'app_mates_tidy',args);assert.equal(r.item_ids.length,2);assert.deepEqual(await rpcOk(owner,'app_mates_tidy',args),r);assert.deepEqual(source(),before);assert.deepEqual(await rpcOk(owner,'app_mates_tidy_preview',{p_trip:tidyTrip}),[]);
+ await check('09 existing bookings tidy: legacy array + snapshot token; exact replay; stale token refused; no private data',async()=>{
+  tidyTrip=seedHistorical();const source=(trip=tidyTrip)=>read(`select jsonb_build_object('flights',(select jsonb_agg(to_jsonb(t)) from flight_segments t where trip_id=${q(trip)}),'lodgings',(select jsonb_agg(to_jsonb(t)) from lodging_stays t where trip_id=${q(trip)}))`),before=source();const preview=await rpcOk(owner,'app_mates_tidy_preview',{p_trip:tidyTrip});assert.equal(preview.length,2);assert.doesNotMatch(JSON.stringify(preview),/PRIVATE_|notes|booking_code/);assert.equal((await summary(c1,tidyTrip)).items.length,0);const args={p_trip:tidyTrip,p_preview:preview,p_request:randomUUID()};const r=await rpcOk(owner,'app_mates_tidy',args);assert.equal(r.item_ids.length,2);assert.deepEqual(await rpcOk(owner,'app_mates_tidy',args),r);assert.deepEqual(source(),before);assert.deepEqual(await rpcOk(owner,'app_mates_tidy_preview',{p_trip:tidyTrip}),[]);
+  const tokenTrip=seedHistorical(),tokenSource=source(tokenTrip),snapshot=await rpcOk(owner,'app_mates_tidy_preview_v2',{p_trip:tokenTrip});
+  assert.equal(snapshot.rows.length,2);assert.match(snapshot.token,/^[a-f0-9]{64}$/);assert.doesNotMatch(JSON.stringify(snapshot),/PRIVATE_|notes|booking_code/);
+  assert.equal((await summary(c1,tokenTrip)).items.length,0);
+  const tokenArgs={p_trip:tokenTrip,p_preview:{token:snapshot.token},p_request:randomUUID()};
+  const tokenResult=await rpcOk(owner,'app_mates_tidy',tokenArgs);assert.equal(tokenResult.item_ids.length,2);assert.equal(new Set(tokenResult.item_ids).size,2);
+  assert.deepEqual(await rpcOk(owner,'app_mates_tidy',tokenArgs),tokenResult);assert.deepEqual(source(tokenTrip),tokenSource);
+  assert.deepEqual((await rpcOk(owner,'app_mates_tidy_preview_v2',{p_trip:tokenTrip})).rows,[]);
+  const staleTrip=seedHistorical(),stale=await rpcOk(owner,'app_mates_tidy_preview_v2',{p_trip:staleTrip});assert.equal(stale.rows.length,2);
+  db(`begin;alter table flight_segments disable trigger user;update flight_segments set version=version+1 where trip_id=${q(staleTrip)};alter table flight_segments enable trigger user;commit;`);
+  const counts=()=>read(`select jsonb_build_object('items',(select count(*) from app_mates.items where trip_id=${q(staleTrip)}),'history',(select count(*) from app_mates.history where trip_id=${q(staleTrip)}),'receipts',(select count(*) from app_mates.tidy_receipts where trip_id=${q(staleTrip)}))`),beforeRefusal=counts();assert.deepEqual(beforeRefusal,{items:0,history:0,receipts:0});
+  const refused=await rpc(s,owner,'app_mates_tidy',{p_trip:staleTrip,p_preview:{token:stale.token},p_request:randomUUID()});
+  assert.ok(refused.status>=400,'stale snapshot must refuse');const failure=await refused.json();assert.equal(failure.code,'40001');assert.equal(failure.message,'MATES_CONFLICT');assert.deepEqual(counts(),beforeRefusal);
  });
  await check('10 propose grant writes pending; read_only grant writes refused',async()=>{
   const proposed=await connect('合成提案模式',owner,{writeMode:'propose'}),ro=await connect('合成唯讀模式',owner,{writeMode:'read_only'});const input={scope:scope(),candidates:[{clientRef:'proposal',name:'合成提案景點',category:'attraction'}],selectedRefs:['proposal']};assert.equal((await call(proposed,'add_candidates',input)).status,'pending');await denied(ro,'add_candidates',{...input,scope:scope()});await call(ro,'list_trips');
