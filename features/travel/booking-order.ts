@@ -15,9 +15,11 @@ function startKey(item: BookingStart): string {
       return new Date(toEpoch({ date: local.slice(0, 10), time: local.slice(11, 19), timeZone: item.summary.dep_tz })).toISOString();
     } catch { /* Unresolved/invalid zones and DST times retain their local ordering. */ }
   }
-  // Date-only stays start at midnight. Unzoned values retain lexical local order;
+  // Date-only stays follow same-day departures. Timed stays keep their check-in time.
+  // Unzoned values retain lexical local order;
   // use the same fixed-width key as instants so mixed comparisons stay transitive.
-  return `${local.slice(0, 10)}T${(local.slice(11, 19) || '00:00:00').padEnd(8, ':00')}.000Z`;
+  const time = local.slice(11, 19) || (item.kind === 'lodging' ? '23:59:59' : '00:00:00');
+  return `${local.slice(0, 10)}T${time.padEnd(8, ':00')}.000Z`;
 }
 
 /** Pure client display order; never changes the supplied items or server order. */

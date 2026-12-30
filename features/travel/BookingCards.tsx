@@ -24,7 +24,7 @@ export function BookingCards({ flights, data, tripId, actions }: {
   ));
   const bookings = [
     ...orderedFlights.map(f => ({ id: f.id, kind: 'flight' as const, summary: { name: f.flight_no ?? '', dep_local: f.dep_local, dep_tz: f.dep_tz }, flight: f })),
-    ...(data?.stays ?? []).map(s => ({ id: s.id, kind: 'lodging' as const, summary: { name: s.name, check_in: s.check_in_local.slice(0, 10) }, stay: s })),
+    ...(data?.stays ?? []).map(s => ({ id: s.id, kind: 'lodging' as const, summary: { name: s.name, check_in: s.check_in_local }, stay: s })),
   ].sort(compareBookingStarts);
   return <div className="travel-booking-list">
     <div className="travel-booking-grid">

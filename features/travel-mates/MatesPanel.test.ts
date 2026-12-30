@@ -137,7 +137,7 @@ test('wallet has one add menu after bookings and retains all booking and standal
 test('wallet sorts rendered shared cards by start without mutating query items',()=>{
  const items=[{...item,id:'return',summary:{...item.summary,name:'ZZ102',dep_local:'2035-01-20T17:00:00'}},{...item,id:'hotel',kind:'lodging' as const,summary:{name:'Hotel',check_in:'2035-01-16',check_out:'2035-01-20'}},{...item,id:'outbound'}];
  const html=renderPanel(null,'wallet',{...snapshot,items});
- assert.ok(html.indexOf('id="shared-hotel"')<html.indexOf('id="shared-outbound"'));
- assert.ok(html.indexOf('id="shared-outbound"')<html.indexOf('id="shared-return"'));
+ assert.ok(html.indexOf('id="shared-outbound"')<html.indexOf('id="shared-hotel"'));
+ assert.ok(html.indexOf('id="shared-hotel"')<html.indexOf('id="shared-return"'));
  assert.deepEqual(items.map(i=>i.id),['return','hotel','outbound']);
 });

@@ -87,7 +87,7 @@ if(args.includes('--serve-root')) {
       const contentWidth=el=>{const c=getComputedStyle(el);return el.clientWidth-parseFloat(c.paddingLeft)-parseFloat(c.paddingRight);};
       const cards=[...document.querySelectorAll('.travel-booking-grid > .ui-panel')];add('three-booking-cards',cards.length===3,String(cards.length));
       const order=cards.map(card=>card.querySelector('h3')?.textContent.trim());
-      add('chronological-card-order',JSON.stringify(order)===JSON.stringify([hotel,'ZZ101','ZZ102']),JSON.stringify(order));
+      add('chronological-card-order',JSON.stringify(order)===JSON.stringify(['ZZ101',hotel,'ZZ102']),JSON.stringify(order));
       cards.forEach((card,i)=>{
        const shared=card.closest('.mates-card'),grid=card.parentElement,columns=getComputedStyle(grid).gridTemplateColumns.split(' ').length;
        const available=shared?contentWidth(shared):(contentWidth(grid)-(columns-1)*parseFloat(getComputedStyle(grid).columnGap))/columns;
