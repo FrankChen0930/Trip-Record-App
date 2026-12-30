@@ -73,7 +73,7 @@ async function main(){
  const page=await context.newPage();
  await page.route('**/*',route=>{const u=new URL(route.request().url());return [origin,s.API_URL].includes(u.origin)||['data:','blob:'].includes(u.protocol)?route.continue():route.abort();});
  const rows=[];
- page.on('response',async r=>{if(r.url().includes('/rest/v1/rpc/app_mates_')) {let b;try{b=await r.json();}catch{} rows.push({rpc:r.url().split('/').at(-1),status:r.status(),count:Array.isArray(b)?b.length:b?.items?.length??b?.item_ids?.length,code:b?.code});}});
+ page.on('response',async r=>{if(r.url().includes('/rest/v1/rpc/app_mates_')) {let body;try{body=await r.json();}catch{} rows.push({rpc:r.url().split('/').at(-1),status:r.status(),count:Array.isArray(body)?body.length:body?.items?.length??body?.item_ids?.length,code:body?.code});}});
  const flight=(number,date,from,to,time,end)=>({flightNumber:number,departure:{airport:from,date,time,timezone:from==='TPE'?'Asia/Taipei':'Asia/Seoul'},arrival:{airport:to,date,time:end,timezone:to==='TPE'?'Asia/Taipei':'Asia/Seoul'},status:'tentative'});
  const flights=[flight('ZZ101','2035-01-16','TPE','ICN','09:00','12:00'),flight('ZZ202','2035-01-20','ICN','TPE','19:00','21:00')];
  const lodging={name:'合成首爾旅店',checkIn:'2035-01-16',checkOut:'2035-01-20',timezone:'Asia/Seoul',status:'tentative',url:'https://www.booking.com/hotel/kr/synthetic-seoul.html'};
@@ -136,7 +136,7 @@ async function main(){
   assert.deepEqual(summary.items.map(x=>x.id).sort(),snap.items.map(x=>x.id).sort());
   const {SharedOperations}=await import('../../lib/ai-ops/shared.ts');
   const grant=read(`select to_jsonb(id) from ai_connect.grants where client_id=${q(c1.client.client_id)} and user_id=${q(owner.user)} and revoked_at is null`);
-  const sharedOps=new SharedOperations({rpc:async(name,args)=>{const r=await rpc(s,owner,name,args),v=await r.json();return r.ok?{data:v,error:null}:{data:null,error:v};}},grant);
+  const sharedOps=new SharedOperations({rpc:async(name,args)=>{const rpcResponse=await rpc(s,owner,name,args),v=await rpcResponse.json();return rpcResponse.ok?{data:v,error:null}:{data:null,error:v};}},grant);
   assert.deepEqual((await sharedOps.read({tripId})).items,summary.items);console.log('EVIDENCE SharedOperations / HTTP / MCP same IDs, versions, status and assignments count=3');
   await page.reload();await expect(page.locator('section[aria-label="共同行程"] .mates-card')).toHaveCount(3,{timeout:30000});
   const fresh=await browser.newContext();await fresh.addInitScript(({key,session})=>localStorage.setItem(key,JSON.stringify(session)),{key:storageKey(s.API_URL),session:await owner.freshSession()});await fresh.route('**/*',route=>[origin,s.API_URL].includes(new URL(route.request().url()).origin)?route.continue():route.abort());const p=await fresh.newPage();await p.goto(origin+'/trip/'+tripId);await expect(p.locator('section[aria-label="共同行程"] .mates-card')).toHaveCount(3,{timeout:60000});await fresh.close();
@@ -197,7 +197,7 @@ async function main(){
  if(process.env.SUMMARY_ZERO_ORIGINAL!=='1'){
  await refreshAI(c1);
  await check('upgrade data matrix and post-08 control; no source rewrites',async()=>{
-  for(const c of upgradeCases.filter(c=>['blank-optionals','unshareable-url','same-name','zero-participants','partial'].includes(c.tag))){
+  for(const c of upgradeCases.filter(upgradeCase=>['blank-optionals','unshareable-url','same-name','zero-participants','partial'].includes(upgradeCase.tag))){
    if(c.tag==='zero-participants')db(`delete from trip_participants where trip_id=${q(c.trip)}`);
    let preview=await rpcOk(owner,'app_mates_tidy_preview',{p_trip:c.trip});assert.equal(preview.length,3);
    if(c.tag==='partial'){const r=preview[0];await rpcOk(owner,'app_mates_share',{p_trip:c.trip,p_kind:r.kind,p_source:r.source_id,p_request:randomUUID(),p_summary:r.summary});preview=await rpcOk(owner,'app_mates_tidy_preview',{p_trip:c.trip});assert.equal(preview.length,2);}

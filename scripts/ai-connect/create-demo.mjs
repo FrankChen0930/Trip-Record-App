@@ -98,7 +98,7 @@ async function main() {
    const applied=await getJson('/api/ai/connect/proposals/'+id,{method:'POST',headers:appHeaders,body:JSON.stringify({hash:preview.hash,version:preview.version,groupId:fixture.group})});assert.ok(applied.result.tripId);assert.equal(applied.result.createdIds.length,6);return applied.result;
   });
   const tripId=receipt.tripId;
-  const previewFor=id=>getJson('/api/ai/connect/proposals/'+id,{headers:appHeaders});
+  const previewFor=proposalId=>getJson('/api/ai/connect/proposals/'+proposalId,{headers:appHeaders});
   const confirmPreview=(p,extra={})=>getJson('/api/ai/connect/proposals/'+p.id,{method:'POST',headers:appHeaders,body:JSON.stringify({hash:p.hash,version:p.version,...extra})});
   const refused=async(path,headers,body,status=403)=>{const r=await fetch(origin+path,{method:body?'POST':'GET',headers,...(body?{body:JSON.stringify(body)}:{})});assert.equal(r.status,status);};
   await check('partial authorization: nested flights and lodging require their own scopes',async()=>{
@@ -122,7 +122,7 @@ async function main() {
   });
   await check('list_trips: auto-include sees new trip; explicit client does not',async()=>{assert.ok((await call(auto,'list_trips')).data.items.some(t=>t.id===tripId));assert.ok(!(await call(explicit,'list_trips')).data.items.some(t=>t.id===tripId));});
   await check('get_itinerary: Day 1 + Day 5 local flight times and IANA timezones',async()=>{
-   for(const day of [1,5]) {const itinerary=await call(auto,'get_itinerary',{tripId,day});assert.equal(itinerary.ok,true);const f=itinerary.data.fixed.find(f=>f.type==='flight');assert.ok(f);assert.equal(f.startTimezone,day===1?'Asia/Taipei':'Asia/Seoul');assert.equal(f.endTimezone,day===1?'Asia/Seoul':'Asia/Taipei');assert.ok(f.startLocal.includes(day===1?'09:00':'19:00'));assert.ok(f.endLocal.includes(day===1?'12:00':'21:00'));}
+   for(const day of [1,5]) {const itinerary=await call(auto,'get_itinerary',{tripId,day});assert.equal(itinerary.ok,true);const f=itinerary.data.fixed.find(item=>item.type==='flight');assert.ok(f);assert.equal(f.startTimezone,day===1?'Asia/Taipei':'Asia/Seoul');assert.equal(f.endTimezone,day===1?'Asia/Seoul':'Asia/Taipei');assert.ok(f.startLocal.includes(day===1?'09:00':'19:00'));assert.ok(f.endLocal.includes(day===1?'12:00':'21:00'));}
   });
   await check('4 nights tentative; travelers did not become members; zero expenses',async()=>{
    const stats=JSON.parse(sql(s.DB_URL,`select jsonb_build_object('members',(select count(*) from trip_participants where trip_id=${q(tripId)}),'expenses',(select count(*) from trip_expenses where trip_id=${q(tripId)}),'nights',(select check_out_local::date-check_in_local::date from lodging_stays where trip_id=${q(tripId)}),'tentative',(select count(*) from wallet_items where trip_id=${q(tripId)} and reservation_status='draft'));`,{readonly:true}));assert.deepEqual(stats,{members:1,expenses:0,nights:4,tentative:3});
@@ -137,14 +137,14 @@ async function main() {
    ['add_expense',{expense:{name:'合成午餐',amount:1234,currency:'KRW',date:'2035-01-17'}},'trip_expenses']
   ]) await check(operation+': Import disabled; pending, App confirm, exact replay, one write',async()=>{
    const count=()=>Number(sql(s.DB_URL,`select count(*) from ${table} where trip_id=${q(tripId)};`,{readonly:true}).trim());const before=count();
-   const input={scope:{tripId,requestId:'standalone-'+operation},...payload};const pending=await call(auto,operation,input);assert.equal(pending.data.status,'pending');assert.equal(count(),before);
+   const operationInput={scope:{tripId,requestId:'standalone-'+operation},...payload};const pending=await call(auto,operation,operationInput);assert.equal(pending.data.status,'pending');assert.equal(count(),before);
    const p=await previewFor(pending.data.authorizationId);let extra={};
    if(operation==='add_expense') {
     await refused('/api/ai/connect/proposals/'+p.id,appHeaders,{hash:p.hash,version:p.version});
     assert.ok(p.members.length);const payer=p.members[0].name;extra={expenseConfirmation:{payer,splits:{[payer]:1234}}};
    }
    const a=await confirmPreview(p,extra),b=await confirmPreview(p,extra);assert.deepEqual(a.result,b.result);assert.equal(count(),before+1);
-   const replay=await call(auto,operation,input);assert.equal(replay.data.authorizationId,p.id);assert.deepEqual(replay.data.receipt,a.result);
+   const replay=await call(auto,operation,operationInput);assert.equal(replay.data.authorizationId,p.id);assert.deepEqual(replay.data.receipt,a.result);
    if(operation==='add_expense') {const expense=JSON.parse(sql(s.DB_URL,`select jsonb_build_object('amount',amount,'date',expense_date,'splits',split_details) from trip_expenses where id=${q(a.result.createdIds[0])};`,{readonly:true}));assert.deepEqual(expense,{amount:1234,date:'2035-01-17',splits:extra.expenseConfirmation.splits});}
    assert.equal(sql(s.DB_URL,'select enabled from app_import.state;', {readonly:true}).trim(),'f');
   });

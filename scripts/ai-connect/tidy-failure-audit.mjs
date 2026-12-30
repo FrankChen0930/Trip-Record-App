@@ -12,7 +12,7 @@ const compiled=ts.transpileModule(get('features/travel-mates/api.ts'),{compilerO
 const operation={run:fn=>fn()};
 const exports={};
 new Function('require','exports',compiled)(name=>name.includes('sessionBoundary')?{captureSessionOperation:()=>operation}:{defaultMembershipClient:{}},exports);
-for(const [message,code] of [['MATES_FORBIDDEN','42501'],['MATES_CONFLICT','40001'],['MATES_INVALID','P0001'],['MATES_REPLAY_MISMATCH','P0001'],['MATES_PRIVATE_OR_INVALID','P0001'],['MATES_PUBLIC_URL_REQUIRED','P0001'],...['23503','23505','23514','42501','55P03','57014','40P01','40001','42883','PGRST202'].map(code=>['redacted database failure',code])]){
+for(const [message,code] of [['MATES_FORBIDDEN','42501'],['MATES_CONFLICT','40001'],['MATES_INVALID','P0001'],['MATES_REPLAY_MISMATCH','P0001'],['MATES_PRIVATE_OR_INVALID','P0001'],['MATES_PUBLIC_URL_REQUIRED','P0001'],...['23503','23505','23514','42501','55P03','57014','40P01','40001','42883','PGRST202'].map(sqlState=>['redacted database failure',sqlState])]){
  const api=exports.createMatesApi({rpc:async()=>({data:null,error:{message,code}})});
  let display='';
  const h=tidyHarness(false,false,{preview:async()=>[{kind:'flight',source_id:'f1'}],submit:async()=>{try{await api.tidy('trip',[],'req',operation);}catch(e){display=e.message;throw e;}},reload:async()=>{}},panel);
