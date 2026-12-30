@@ -1,3 +1,4 @@
+import { compareBookingStarts } from '../../features/travel/booking-order.ts';
 import {tidyHarness} from '../../tests/helpers/mates-panel-harness.ts';
 import { historyGroups } from './booking-links.ts';
 import * as presentation from './presentation.ts';
@@ -28,6 +29,7 @@ function renderPanel(error: Error|null, mode: 'wallet'|'mates'|'activity', data:
   '@/features/management/OneTimeLink': {},
   '@/components/ui': { Card: 'div', Button: 'button', Disclosure: 'div' },
   '@/components/Modal': {default:()=>null},
+  '../travel/booking-order':{compareBookingStarts},
   './booking-links':{historyGroups},
   './MatesProvider':{useMates:()=>({isPending:false,isError:!!error,error,data,refetch:()=>{retries++;}})},
   'next/link':{},
@@ -130,4 +132,12 @@ test('wallet has one add menu after bookings and retains all booking and standal
  for(const name of ['航班','住宿','交通','票券','共享航班','共享住宿'])assert.match(html,new RegExp('新增'+name));
  assert.doesNotMatch(html,/新增獨立共同項目/);
  assert.match(html,/ZZ101 負責人/);assert.match(html,/ZZ101 預訂狀態/);assert.match(html,/編輯摘要/);
+});
+
+test('wallet sorts rendered shared cards by start without mutating query items',()=>{
+ const items=[{...item,id:'return',summary:{...item.summary,name:'ZZ102',dep_local:'2035-01-20T17:00:00'}},{...item,id:'hotel',kind:'lodging' as const,summary:{name:'Hotel',check_in:'2035-01-16',check_out:'2035-01-20'}},{...item,id:'outbound'}];
+ const html=renderPanel(null,'wallet',{...snapshot,items});
+ assert.ok(html.indexOf('id="shared-hotel"')<html.indexOf('id="shared-outbound"'));
+ assert.ok(html.indexOf('id="shared-outbound"')<html.indexOf('id="shared-return"'));
+ assert.deepEqual(items.map(i=>i.id),['return','hotel','outbound']);
 });

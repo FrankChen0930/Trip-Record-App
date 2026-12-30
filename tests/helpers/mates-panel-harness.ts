@@ -1,3 +1,4 @@
+import { compareBookingStarts } from '../../features/travel/booking-order.ts';
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import {readFileSync} from 'node:fs';
@@ -15,6 +16,7 @@ export function tidyHarness(reloadFails=false,uncertain=false,transport?:{previe
   react:{useState:(value:unknown)=>{const i=cursor++;if(!(i in state))state[i]=value;return [state[i],(v:unknown)=>{state[i]=v;}];},useRef:(value:unknown)=>{const i=cursor++;if(!(i in state))state[i]={current:value};return state[i];},useEffect:()=>{}},
   'react/jsx-runtime':require('react/jsx-runtime'),
   '@tanstack/react-query':{useQuery:()=>({isPending:false,isError:false,data:{rows:pending,token:'synthetic'},refetch:async()=>{pending=[];return {data:{rows:pending,token:'empty'}};}})},
+  '../travel/booking-order':{compareBookingStarts},
   './booking-links':{},'next/link':{},
   './MatesProvider':{useMates:()=>({isPending:false,isError:readError,error:new Error('read failed'),data:{participants:[],items:[],history:[],invites:[],planner:{version:0}},refetch:async()=>{reads++;try{if(transport)await transport.reload();else if(reloadFails)throw new Error('read failed');readError=false;}catch(e){readError=true;throw e;}}})},
   '@/features/auth/hooks/useSession':{useSession:()=>({session:{user:{id:'synthetic'}}})},

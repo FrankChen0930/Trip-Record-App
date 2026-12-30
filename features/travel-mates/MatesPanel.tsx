@@ -14,6 +14,7 @@ import Modal from '@/components/Modal';
 import { matesApi, type TidyPreview } from './api';
 import { itemValue, statuses, summaryLabels, type SharedItem } from './model';
 import SummaryForm, { emptyValue } from './SummaryForm';
+import { compareBookingStarts } from '../travel/booking-order';
 import './mates.css';
 interface Action {label:string;operation:SessionOperation;request:string;run:(op:SessionOperation,request:string)=>Promise<unknown>}
 type Mode = 'wallet' | 'mates' | 'activity';
@@ -67,7 +68,7 @@ function Panel({tripId,mode,sourceContent,bookings,hasBookings,addEntries,accoun
  if(query.isPending)return <section className="mates" aria-label="共同行程"><p role="status">載入共同行程…</p><BookingSection visible={!!hasBookings}>{bookings}</BookingSection>{addEntries && <Disclosure summary="新增">{addEntries}</Disclosure>}</section>;
  if(query.isError)return <section className="mates" aria-label="共同行程"><Card>{savedTidy?tidyResult:<><p role="alert">{query.error.message}</p><Button onClick={()=>void query.refetch()}>重新確認旅程資格</Button></>}</Card><BookingSection visible={!!hasBookings}>{bookings}</BookingSection>{addEntries && <Disclosure summary="新增">{addEntries}</Disclosure>}</section>;
  const data=query.data,person=(id:string|null)=>data.participants.find(p=>p.id===id)?.nickname??'未指派';
- const visibleItems=mode==='wallet'?data.items:[];
+ const visibleItems=mode==='wallet'?[...data.items].sort(compareBookingStarts):[];
  const operations=mode==='activity'?historyGroups(data.history):[];
  return <section className="mates" aria-label={mode==='mates'?'旅伴管理':mode==='activity'?'操作紀錄':'共同訂位'}>
   {mode==='mates' && <>

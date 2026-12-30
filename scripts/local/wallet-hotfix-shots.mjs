@@ -82,10 +82,12 @@ if(args.includes('--serve-root')) {
      disk();await page.setViewportSize({width:Math.floor(width/zoom),height:Math.floor(1000/zoom)});
      await page.evaluate(t=>{document.documentElement.dataset.appTheme=t;localStorage.setItem('app-theme',t);window.dispatchEvent(new Event('app-theme-change'));},theme);
      await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
-     const checks=await page.evaluate(()=>{
+     const checks=await page.evaluate(({hotel})=>{
       const checks=[];const add=(name,ok,detail='')=>checks.push({name,ok,...(!ok?{detail}: {})});
       const contentWidth=el=>{const c=getComputedStyle(el);return el.clientWidth-parseFloat(c.paddingLeft)-parseFloat(c.paddingRight);};
       const cards=[...document.querySelectorAll('.travel-booking-grid > .ui-panel')];add('three-booking-cards',cards.length===3,String(cards.length));
+      const order=cards.map(card=>card.querySelector('h3')?.textContent.trim());
+      add('chronological-card-order',JSON.stringify(order)===JSON.stringify([hotel,'ZZ101','ZZ102']),JSON.stringify(order));
       cards.forEach((card,i)=>{
        const shared=card.closest('.mates-card'),grid=card.parentElement,columns=getComputedStyle(grid).gridTemplateColumns.split(' ').length;
        const available=shared?contentWidth(shared):(contentWidth(grid)-(columns-1)*parseFloat(getComputedStyle(grid).columnGap))/columns;
@@ -106,7 +108,7 @@ if(args.includes('--serve-root')) {
       add('single-add-menu',[...document.querySelectorAll('summary')].filter(el=>el.textContent.trim().startsWith('新增')).length===1);
       const booking=document.querySelector('.travel-bookings'),entry=document.querySelector('.travel-add');add('bookings-before-add',!!booking&&!!entry&&!!(booking.compareDocumentPosition(entry)&Node.DOCUMENT_POSITION_FOLLOWING));
       return checks;
-     });
+     },{hotel});
      results.push({state,width,zoom,theme,checks});
      const shot=(zoom===1&&[390,1440].includes(width))||(theme==='sky'&&((width===1280&&zoom===1.5)||(width===360&&zoom===1.25)));
      if(shot)await page.screenshot({path:join(output,stage,`${state}-${theme}-${width}-zoom${zoom*100}.png`),fullPage:true,animations:'disabled',style:'.btm-tabs{position:static!important;margin-top:24px!important}'});
