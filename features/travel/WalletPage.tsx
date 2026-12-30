@@ -122,19 +122,7 @@ function EnabledWallet() {
   </div>;
   const flights = [...(data?.flights ?? [])].sort((a, b) => instant(a.dep_local, a.dep_tz) - instant(b.dep_local, b.dep_tz));
   const tickets = data?.wallet.filter(w => !walletBookingVisible(w,tripId,data) && (!date || w.use_local?.slice(0, 10) === date) && (!category || w.category === category) && (!member || data.holders.some(h => h.wallet_item_id === w.id && h.member_id === member)) && (!status || [w.reservation_status, w.payment_status, w.ticket_status].includes(status as never))).sort((a, b) => a.use_local && a.tz && b.use_local && b.tz ? instant(a.use_local, a.tz) - instant(b.use_local, b.tz) : a.use_local ? -1 : b.use_local ? 1 : a.id.localeCompare(b.id)) ?? [];
-  return <main className="travel-page">
-    <PageHead
-      scene={sceneFor(destination.segment?.city, trip.data?.name)}
-      title="旅行票夾"
-      actions={<TripReturnLink tripId={tripId} className="ui-glass" />}
-    >
-      {trip.data?.name ?? '當地時間 · 票券隨身帶著走'}
-    </PageHead>
-    {remove.isError && <p role="alert">無法刪除票券，請確認目前權限、付款與引用狀態。</p>}
-    {memberError && <p role="alert">
-      {memberError}
-    </p>}
-    <Disclosure summary="新增訂單">
+  const addEntries = <>
     <section aria-label="新增訂單">
       <div className="ui-tiles travel-add">
         {(Object.keys(kindLabels) as Kind[]).map((kind, i) => {
@@ -155,8 +143,34 @@ function EnabledWallet() {
           </button>;
         })}
       </div>
-    </section></Disclosure>
+    </section>
+  </>;
+  return <main className="travel-page">
+    <PageHead
+      scene={sceneFor(destination.segment?.city, trip.data?.name)}
+      title="旅行票夾"
+      actions={<TripReturnLink tripId={tripId} className="ui-glass" />}
+    >
+      {trip.data?.name ?? '當地時間 · 票券隨身帶著走'}
+    </PageHead>
+    {remove.isError && <p role="alert">無法刪除票券，請確認目前權限、付款與引用狀態。</p>}
+    {memberError && <p role="alert">
+      {memberError}
+    </p>}
     {query.isPending ? <p role="status">載入旅行資料中…</p> : query.isError ? <Card role="alert">旅行資料載入失敗，請確認權限與連線。<Button onClick={() => query.refetch()}>重試</Button></Card> : <>
+      <MatesPanel tripId={tripId} mode="wallet" addEntries={addEntries} sourceContent={item=>{
+        const flight=item.kind==='flight'?data?.flights.find(f=>f.id===item.source_id):undefined;
+        const stay=item.kind==='lodging'?data?.stays.find(s=>s.id===item.source_id):undefined;
+        if(!flight && !stay)return null;
+        return <BookingCards flights={flight?[flight]:[]} data={data?{...data,stays:stay?[stay]:[],transports:[]}:undefined} tripId={tripId} actions={actions} />;
+      }} hasBookings={!!(flights.length || data?.stays.length || data?.transports.length)} bookings={
+        <BookingCards
+          flights={flights.filter(f=>!bookingSharedItem(shared,tripId,'flight',f.id))}
+          data={data?{...data,stays:data.stays.filter(s=>!bookingSharedItem(shared,tripId,'lodging',s.id))}:undefined}
+          tripId={tripId}
+          actions={actions}
+        />
+      } />
       <Disclosure
         summary={`篩選${[date, category, member, status].filter(Boolean).length ? ` · ${[date, category, member, status].filter(Boolean).length}` : ''}`}
         icon={<SlidersHorizontal aria-hidden="true" />}
@@ -205,7 +219,7 @@ function EnabledWallet() {
           </select></label>
         </section>
       </Disclosure>
-      <section aria-label="我的票券" data-testid="travel-wallet" className="space-y-3">
+      {(tickets.length > 0 || [date, category, member, status].some(Boolean)) && <section aria-label="我的票券" data-testid="travel-wallet" className="space-y-3">
         <h2 className="text-lg font-bold">我的票券</h2>
         {!tickets.length && <Card>沒有符合條件的票券</Card>}
         {groupWallet(tickets, now).map(group => group.items.length > 0 && <div key={group.label} className="travel-ticket-group">
@@ -276,20 +290,7 @@ function EnabledWallet() {
             })}
           </div>
         </div>)}
-      </section>
-      <MatesPanel tripId={tripId} mode="wallet" sourceContent={item=>{
-        const flight=item.kind==='flight'?data?.flights.find(f=>f.id===item.source_id):undefined;
-        const stay=item.kind==='lodging'?data?.stays.find(s=>s.id===item.source_id):undefined;
-        if(!flight && !stay)return null;
-        return <BookingCards flights={flight?[flight]:[]} data={data?{...data,stays:stay?[stay]:[],transports:[]}:undefined} tripId={tripId} actions={actions} />;
-      }} hasBookings={!!(flights.length || data?.stays.length || data?.transports.length)} bookings={
-        <BookingCards
-          flights={flights.filter(f=>!bookingSharedItem(shared,tripId,'flight',f.id))}
-          data={data?{...data,stays:data.stays.filter(s=>!bookingSharedItem(shared,tripId,'lodging',s.id))}:undefined}
-          tripId={tripId}
-          actions={actions}
-        />
-      } />
+      </section>}
       {LODGING_ALLOCATION && data && <Disclosure summary="入住分配與費用"><LodgingPanel tripId={tripId} data={data} /></Disclosure>}
       {!LODGING_ALLOCATION && hotelChanges(data?.stays ?? [], data?.guests ?? []).map(c => <p role="status" key={c.key}>{c.date} 換宿提醒：{c.from} → {c.to}，請安排交通與行李寄放。</p>)}
       {!!data?.preparation.length && <section className="mt-6 space-y-2">
@@ -315,6 +316,7 @@ function EnabledWallet() {
         </Card>
       </section>}
     </>}
+    {(query.isPending || query.isError) && <Disclosure summary="新增">{addEntries}</Disclosure>}
     {form && <Modal
       isOpen
       onClose={() => setForm(null)}

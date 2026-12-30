@@ -15,7 +15,7 @@ const source = ts.transpileModule(readFileSync(new URL('./MatesPanel.tsx', impor
  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
 }).outputText;
 
-function renderPanel(error: Error|null, mode: 'wallet'|'mates'|'activity', data: unknown = {}, preview: unknown = {isLoading:false,isError:false,data:{rows:[]}}, bookings = false) {
+function renderPanel(error: Error|null, mode: 'wallet'|'mates'|'activity', data: unknown = {}, preview: unknown = {isLoading:false,isError:false,data:{rows:[]}}, bookings = false, addEntries: unknown = null) {
  let retries = 0;
  const effects: (() => unknown)[] = [];
  const dependencies: Record<string, unknown> = {
@@ -38,7 +38,7 @@ function renderPanel(error: Error|null, mode: 'wallet'|'mates'|'activity', data:
   assert.ok(name in dependencies, `Unexpected dependency ${name}`);
   return dependencies[name];
  }, exports);
- const html = renderToStaticMarkup(createElement(exports.default, { tripId: 'demo-trip', mode, hasBookings:bookings, bookings:bookings?createElement('h3',null,'原訂位'):null } as never));
+ const html = renderToStaticMarkup(createElement(exports.default, { tripId: 'demo-trip', mode, hasBookings:bookings, bookings:bookings?createElement('h3',null,'原訂位'):null, addEntries } as never));
  if(error)effects.forEach(effect => effect());
  assert.equal(retries, 0, 'rendering must not retry');
  return html;
@@ -120,4 +120,14 @@ test('wallet zero preview removes loading/tidy entry; failed preview offers retr
  assert.match(failed,/重試讀取待整理項目/);assert.doesNotMatch(failed,/確認待整理項目中/);
  const loading=renderPanel(null,'wallet',empty,{isLoading:true,isError:false});assert.match(loading,/確認待整理項目中/);
  const withBookings=renderPanel(null,'wallet',empty,undefined,true);assert.match(withBookings,/<summary>航班、住宿與交通<\/summary>.*<h3>原訂位<\/h3>/);
+});
+
+test('wallet has one add menu after bookings and retains all booking and standalone summary entries',()=>{
+ const entries=createElement('section',null,...['航班','住宿','交通','票券'].map(kind=>createElement('button',{key:kind},'新增'+kind)));
+ const html=renderPanel(null,'wallet',snapshot,undefined,true,entries);
+ assert.equal((html.match(/summary="新增"/g)||[]).length,1);
+ assert.ok(html.indexOf('原訂位')<html.indexOf('summary="新增"'));
+ for(const name of ['航班','住宿','交通','票券','共享航班','共享住宿'])assert.match(html,new RegExp('新增'+name));
+ assert.doesNotMatch(html,/新增獨立共同項目/);
+ assert.match(html,/ZZ101 負責人/);assert.match(html,/ZZ101 預訂狀態/);assert.match(html,/編輯摘要/);
 });

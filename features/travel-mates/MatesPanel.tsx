@@ -17,16 +17,16 @@ import SummaryForm, { emptyValue } from './SummaryForm';
 import './mates.css';
 interface Action {label:string;operation:SessionOperation;request:string;run:(op:SessionOperation,request:string)=>Promise<unknown>}
 type Mode = 'wallet' | 'mates' | 'activity';
-interface Props { tripId: string; mode: Mode; sourceContent?: (item: SharedItem) => ReactNode; bookings?: ReactNode; hasBookings?: boolean }
-export default function MatesPanel({tripId,mode,sourceContent,bookings,hasBookings}:Props) {
+interface Props { tripId: string; mode: Mode; sourceContent?: (item: SharedItem) => ReactNode; bookings?: ReactNode; hasBookings?: boolean; addEntries?: ReactNode }
+export default function MatesPanel({tripId,mode,sourceContent,bookings,hasBookings,addEntries}:Props) {
  const {session}=useSession();
- if(!membershipEnabled || !session)return <BookingSection visible={!!hasBookings}>{bookings}</BookingSection>;
- return <Panel key={`${session.user.id}:${tripId}:${mode}`} tripId={tripId} mode={mode} sourceContent={sourceContent} bookings={bookings} hasBookings={hasBookings} account={session.user.id} />;
+ if(!membershipEnabled || !session)return <><BookingSection visible={!!hasBookings}>{bookings}</BookingSection>{addEntries && <Disclosure summary="新增">{addEntries}</Disclosure>}</>;
+ return <Panel key={`${session.user.id}:${tripId}:${mode}`} tripId={tripId} mode={mode} sourceContent={sourceContent} bookings={bookings} hasBookings={hasBookings} addEntries={addEntries} account={session.user.id} />;
 }
 function BookingSection({visible,children}:{visible:boolean;children:ReactNode}) {
  return visible?<details className="ui-disclosure travel-bookings" open><summary>航班、住宿與交通</summary>{children}</details>:null;
 }
-function Panel({tripId,mode,sourceContent,bookings,hasBookings,account}:Props & {account:string}) {
+function Panel({tripId,mode,sourceContent,bookings,hasBookings,addEntries,account}:Props & {account:string}) {
  const query=useMates()!;
  const preview=useQuery({queryKey:['mates-tidy-preview',account,tripId],queryFn:()=>matesApi.tidyPreview(tripId,captureSessionOperation()),enabled:mode==='wallet',retry:false,gcTime:0});
  const [action,setAction]=useState<Action|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[token,setToken]=useState<{id:string;value:string}|null>(null);
@@ -64,8 +64,8 @@ function Panel({tripId,mode,sourceContent,bookings,hasBookings,account}:Props & 
   catch(e) {if(!isSessionChangedError(e))setError((e as Error).message);}
   finally {if(!action.operation.signal.aborted)setBusy(false);}
  }
- if(query.isPending)return <section className="mates" aria-label="共同行程"><p role="status">載入共同行程…</p><BookingSection visible={!!hasBookings}>{bookings}</BookingSection></section>;
- if(query.isError)return <section className="mates" aria-label="共同行程"><Card>{savedTidy?tidyResult:<><p role="alert">{query.error.message}</p><Button onClick={()=>void query.refetch()}>重新確認旅程資格</Button></>}</Card><BookingSection visible={!!hasBookings}>{bookings}</BookingSection></section>;
+ if(query.isPending)return <section className="mates" aria-label="共同行程"><p role="status">載入共同行程…</p><BookingSection visible={!!hasBookings}>{bookings}</BookingSection>{addEntries && <Disclosure summary="新增">{addEntries}</Disclosure>}</section>;
+ if(query.isError)return <section className="mates" aria-label="共同行程"><Card>{savedTidy?tidyResult:<><p role="alert">{query.error.message}</p><Button onClick={()=>void query.refetch()}>重新確認旅程資格</Button></>}</Card><BookingSection visible={!!hasBookings}>{bookings}</BookingSection>{addEntries && <Disclosure summary="新增">{addEntries}</Disclosure>}</section>;
  const data=query.data,person=(id:string|null)=>data.participants.find(p=>p.id===id)?.nickname??'未指派';
  const visibleItems=mode==='wallet'?data.items:[];
  const operations=mode==='activity'?historyGroups(data.history):[];
@@ -75,7 +75,6 @@ function Panel({tripId,mode,sourceContent,bookings,hasBookings,account}:Props & 
    <Card><label>主要安排者<select value={data.planner.member_id??''} onChange={e=>{const member=e.target.value||null;ask(`主要安排者：${person(data.planner.member_id)} → ${person(member)}。這不會更改管理權。`,(op,request)=>matesApi.planner(tripId,member,data.planner.version,request,op));}}><option value="">未指派</option>{data.participants.map(p=><option key={p.id} value={p.id}>{p.nickname}{p.id===data.me?'（我）':''}</option>)}</select></label><p className="mates-muted">只標示分工，不變更管理權、乘客、入住者或付款人。</p></Card>
    <Card><h2>分工</h2>{data.items.length?data.items.map(item=><p key={item.id}><Link className="ui-btn ui-btn-ghost" href={`/trip/${tripId}/wallet#shared-${item.id}`}>{item.summary.name} · {person(item.assignee)} · {statuses[item.status]}</Link></p>):<p>新增航班或住宿後，可在票夾指派負責人。</p>}</Card>
   </>}
-  {mode==='wallet' && <Disclosure summary="新增獨立共同項目"><p>僅供分工；實際訂位請使用票夾的新增訂單。</p><div className="mates-actions"><Button variant="secondary" onClick={()=>setEdit({item:null,kind:'flight'})}>新增共享航班</Button><Button variant="secondary" onClick={()=>setEdit({item:null,kind:'lodging'})}>新增共享住宿</Button></div></Disclosure>}
   {mode==='wallet' && !savedTidy && preview.isLoading && <p role="status">確認待整理項目中…</p>}
   {mode==='wallet' && !savedTidy && preview.isError && <Card><p role="alert">無法讀取待整理項目。</p><Button variant="secondary" onClick={()=>void preview.refetch()}>重試讀取待整理項目</Button></Card>}
   {mode==='wallet' && !savedTidy && !!preview.data?.rows.length && <Card><Button variant="secondary" disabled={busy || tidyUncertain || tidyReloadFailed} onClick={async()=>{
@@ -87,9 +86,9 @@ function Panel({tripId,mode,sourceContent,bookings,hasBookings,account}:Props & 
 
 
   <BookingSection visible={mode==='wallet' && (!!hasBookings || visibleItems.length>0)}>
-  <div className="mates-grid">{visibleItems.map(item=><Card key={item.id} id={`shared-${item.id}`} tabIndex={-1} className="mates-card">
+  <div className="mates-grid">{visibleItems.map(item=><Card key={item.id} id={`shared-${item.id}`} tabIndex={-1} className="mates-card" style={{overflow:'visible'}}>
    {sourceContent?.(item) || <><header><h3>{item.summary.name}</h3></header>
-   {item.kind==='flight'?<div className="mates-route"><div><strong>{item.summary.dep_airport} {item.summary.dep_terminal && `T${item.summary.dep_terminal}`}</strong><p title={item.summary.dep_tz} aria-label={`${localTime(item.summary.dep_local)} ${item.summary.dep_tz}`}>{localTime(item.summary.dep_local)} {zoneCity(item.summary.dep_tz)}</p></div><span aria-hidden="true">→</span><div><strong>{item.summary.arr_airport} {item.summary.arr_terminal && `T${item.summary.arr_terminal}`}</strong><p title={item.summary.arr_tz} aria-label={`${localTime(item.summary.arr_local)} ${item.summary.arr_tz}`}>{localTime(item.summary.arr_local,item.summary.dep_local.slice(0,10)!==item.summary.arr_local.slice(0,10))} {zoneCity(item.summary.arr_tz)}</p></div></div>:<><p>{localDate(item.summary.check_in)} 入住 ～ {localDate(item.summary.check_out)} 退房</p>{item.summary.address && <p>{item.summary.address}</p>}{item.summary.description && <p>{item.summary.description}</p>}</>}
+   {item.kind==='flight'?<div className="mates-route"><div><strong><span className="travel-token">{item.summary.dep_airport}</span>{item.summary.dep_terminal && <span className="travel-token">T{item.summary.dep_terminal}</span>}</strong><p title={item.summary.dep_tz} aria-label={`${localTime(item.summary.dep_local)} ${item.summary.dep_tz}`}><span className="travel-token">{localTime(item.summary.dep_local)}</span><span>{zoneCity(item.summary.dep_tz)}</span></p></div><span aria-hidden="true">→</span><div><strong><span className="travel-token">{item.summary.arr_airport}</span>{item.summary.arr_terminal && <span className="travel-token">T{item.summary.arr_terminal}</span>}</strong><p title={item.summary.arr_tz} aria-label={`${localTime(item.summary.arr_local)} ${item.summary.arr_tz}`}><span className="travel-token">{localTime(item.summary.arr_local,item.summary.dep_local.slice(0,10)!==item.summary.arr_local.slice(0,10))}</span><span>{zoneCity(item.summary.arr_tz)}</span></p></div></div>:<><p>{localDate(item.summary.check_in)} 入住 ～ {localDate(item.summary.check_out)} 退房</p>{item.summary.address && <p>{item.summary.address}</p>}{item.summary.description && <p>{item.summary.description}</p>}</>}
    </>}
    <label className="mates-assignee"><span>負責人：</span><select aria-label={`${item.summary.name} 負責人`} value={item.assignee??''} onChange={e=>{const member=e.target.value||null;ask(`「${item.summary.name}」負責人：${person(item.assignee)} → ${person(member)}`,(op,request)=>matesApi.write(tripId,item.id,item.version,request,'manual',{...itemValue(item),assignee:member},op));}}><option value="">未指派</option>{data.participants.map(p=><option key={p.id} value={p.id}>{p.nickname}{p.id===data.me?'（我）':''}</option>)}</select></label>
    <div className="ui-segment mates-status" role="group" aria-label={`${item.summary.name} 預訂狀態`}>{Object.entries(statuses).map(([k,v])=><button type="button" key={k} aria-pressed={item.status===k} onClick={()=>{if(item.status===k)return;const status=k as SharedItem['status'];ask(`「${item.summary.name}」：${statuses[item.status]} → ${statuses[status]}`,(op,request)=>matesApi.write(tripId,item.id,item.version,request,'manual',{...itemValue(item),status},op));}}>{v}</button>)}</div>
@@ -97,6 +96,11 @@ function Panel({tripId,mode,sourceContent,bookings,hasBookings,account}:Props & 
   </Card>)}</div>
   {bookings}
   </BookingSection>
+  {mode==='wallet' && <Disclosure summary="新增">
+   {addEntries}
+   <p className="mates-muted">只需分工、不建立訂單？新增獨立共同摘要。</p>
+   <div className="mates-actions"><Button variant="secondary" onClick={()=>setEdit({item:null,kind:'flight'})}>新增共享航班</Button><Button variant="secondary" onClick={()=>setEdit({item:null,kind:'lodging'})}>新增共享住宿</Button></div>
+  </Disclosure>}
   <Modal isOpen={!!tidy} title="整理既有航班與住宿" onClose={()=>{if(!busy && !tidyUncertain)setTidy(null);}}>{tidy && <div className="mates">
    <p>以下 {tidy.rows.length} 筆公開資訊將讓本趟旅伴看見；全部先標為待確認、未指派。</p>
    {!tidy.rows.length && <p role="status">目前沒有待整理的航班或住宿。</p>}

@@ -22,7 +22,7 @@
 .plan-candidate { position: relative; padding: 10px; display: grid; gap: 4px; border-radius: 20px; box-shadow: var(--shadow-panel); }
 .plan-candidate-head { display: flex; gap: 10px; align-items: center; padding-right: 12px; min-width: 0; }
 .plan-candidate-head > .place-art { width: 72px; height: 72px; flex-shrink: 0; }
-.plan-candidate-head > div { display: grid; gap: 2px; }
+.plan-candidate-head > div { display: grid; gap: 2px; min-width: 0; }
 .plan-candidate-head .plan-category { justify-self: start; line-height: 14px; }
 .plan-candidate-head h4 { font-size: 16px; font-weight: 800; margin: 0; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-height: 20px; }
 .plan-candidate-head p { font-size: 12px; line-height: 16px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }

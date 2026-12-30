@@ -31,7 +31,7 @@ export function BookingCards({ flights, data, tripId, actions }: {
           hints = ['時間資料需核對'];
         }
         const days = dateDifference(f.dep_local.slice(0, 10), f.arr_local.slice(0, 10));
-        return <Card key={f.id} id={`booking-flight-${f.id}`} tabIndex={-1} className="travel-boarding">
+        return <Card key={f.id} id={`booking-flight-${f.id}`} tabIndex={-1} className="travel-boarding" style={{overflow:'visible'}}>
           <div className="travel-booking-head">
             <h3 aria-label={`${f.flight_no ?? '航班'} ${f.dep_airport ?? ''} → ${f.arr_airport ?? ''}`}>
               {f.flight_no ?? '航班'}
@@ -43,6 +43,7 @@ export function BookingCards({ flights, data, tripId, actions }: {
               <strong>
                 {f.dep_airport ?? '出發'}
               </strong>
+              {f.dep_terminal && <small className="travel-terminal">T{f.dep_terminal}</small>}
               <b>
                 {walletTime(f.dep_local)}
               </b>
@@ -57,6 +58,7 @@ export function BookingCards({ flights, data, tripId, actions }: {
               <strong>
                 {f.arr_airport ?? '抵達'}
               </strong>
+              {f.arr_terminal && <small className="travel-terminal">T{f.arr_terminal}</small>}
               <b>
                 {walletTime(f.arr_local)}
                 {days > 0 && <small>+{days} 天</small>}
@@ -74,7 +76,7 @@ export function BookingCards({ flights, data, tripId, actions }: {
       })}
     </div>
     <div className="travel-booking-grid">
-      {data?.stays.map(s => <Card key={s.id} id={`booking-lodging-${s.id}`} tabIndex={-1} className="travel-stay">
+      {data?.stays.map(s => <Card key={s.id} id={`booking-lodging-${s.id}`} tabIndex={-1} className="travel-stay" style={{overflow:'visible'}}>
         <div className="travel-stay-head">
           <PlaceArt place="stay" />
           <div>
@@ -124,7 +126,7 @@ export function BookingCards({ flights, data, tripId, actions }: {
       </Card>)}
     </div>
     <div className="travel-booking-grid">
-      {data?.transports.map(t => <Card key={t.id}>
+      {data?.transports.map(t => <Card key={t.id} style={{overflow:'visible'}}>
         <h3 className="travel-route-title"><TrainFront aria-hidden="true" />{transportLabel(t.mode)} {t.from_station} → {t.to_station}</h3>
         <div className="travel-route">
           <span>

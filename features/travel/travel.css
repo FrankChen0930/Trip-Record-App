@@ -1,4 +1,5 @@
 .travel-page {
+  container: wallet / inline-size;
   max-width: 1040px;
   margin: auto;
   padding: 16px 16px calc(110px + env(safe-area-inset-bottom));
@@ -142,6 +143,7 @@
   justify-content: space-between;
   align-items: center;
   gap: 14px;
+  flex-wrap: wrap;
   margin-block: 20px;
 }
 .travel-airports > div {
@@ -155,7 +157,12 @@
 .travel-airports strong {
   font-size: clamp(24px,6vw,36px);
   line-height: 1.2;
-  overflow-wrap: anywhere;
+  white-space: nowrap;
+  overflow-wrap: normal;
+}
+.travel-airports b, .travel-terminal {
+  white-space: nowrap;
+  overflow-wrap: normal;
 }
 .travel-airports b {
   font-size: 22px;
@@ -181,6 +188,20 @@
   gap: 14px;
   align-items: center;
 }
+.travel-stay-head > div {
+  flex: 1;
+  min-width: 0;
+}
+.travel-stay-head h3 {
+  display: block;
+  line-height: 1.45;
+  word-break: normal;
+  overflow-wrap: anywhere;
+}
+.travel-stay-head p {
+  word-break: normal;
+  overflow-wrap: anywhere;
+}
 .travel-stay-head .place-art {
   flex: none;
   width: 72px;
@@ -191,6 +212,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 10px;
+  flex-wrap: wrap;
   margin-block: 20px;
 }
 .travel-date-blocks > div {
@@ -460,16 +482,20 @@
   align-items: center;
   gap: 4px;
 }
+/* A track needs 340px; the percentage floor caps the grid at two columns. */
 .travel-booking-grid {
   display: grid;
+  min-width: 0;
   gap: 16px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, max(340px, (100% - 16px) / 2)), 1fr));
 }
 .travel-booking-grid:empty {
   display: none;
 }
 .travel-booking-grid > .ui-panel {
   width: 100%;
-  max-width: 520px;
+  max-width: none;
+  container: booking-card / inline-size;
 }
 .travel-booking-head {
   display: flex;
@@ -612,10 +638,16 @@
   padding: 0;
   color: var(--color-warning-ink);
 }
-@media (min-width: 720px) {
-  .travel-booking-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
+/* Full text width matters more than side-by-side artwork in narrow cards. */
+@container booking-card (max-width: 340px) {
+  .travel-stay-head { flex-direction: column; align-items: stretch; }
+  .travel-stay-head .place-art { width: 48px; height: 48px; }
+}
+@container booking-card (max-width: 240px) {
+  .travel-stay-head h3 { font-size: 16px; }
+}
+.travel-booking-list, .travel-booking-list > *, .travel-booking-grid > .ui-panel > * {
+  min-width: 0;
 }
 
 .travel-hint-notice {
@@ -624,4 +656,9 @@
 }
 .travel-hint-notice > svg {
   margin-top: 12px;
+}
+
+@container wallet (max-width: 400px) {
+  .travel-bookings > .mates-grid, .travel-bookings > .travel-booking-list { margin-inline: 0; }
+  .travel-page .mates-card, .travel-booking-grid > .ui-panel { padding: 12px; }
 }
