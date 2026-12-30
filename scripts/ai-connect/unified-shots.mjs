@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import {mkdirSync} from 'node:fs';
 import {chromium,expect} from '@playwright/test';
 import {storageKey} from '../local/verify-support.mjs';
+// Next's route announcer is framework infrastructure; all app alerts still fail the checks.
+const appAlerts=page=>page.getByRole('alert').and(page.locator(':not([id="__next-route-announcer__"])'));
 export async function unifiedScreenshots({s,owner,a,origin,tripId,legacy,tidyTrip,consentQuery,proposal}){
  const browser=await chromium.launch({headless:true}),errors=[];
  // Full-page evidence lays the fixed tabs out at the end; viewport shots retain actual fixed navigation.
@@ -33,7 +35,7 @@ export async function unifiedScreenshots({s,owner,a,origin,tripId,legacy,tidyTri
    const shot=async(name,fullPage=true)=>{
     await page.evaluate(()=>document.fonts.ready);
     await simplified(page);
-    await expect(page.getByRole('alert')).toHaveCount(0);
+    await expect(appAlerts(page)).toHaveCount(0);
     const text=await page.locator('body').innerText();assert.doesNotMatch(text,/PRIVATE_|eyJ[A-Za-z0-9_-]{20}|postgresql:\/\//);
     await page.screenshot({path:`${directory}/${name}-${viewport.width}x${viewport.height}.png`,fullPage,animations:'disabled',style:fullPage?fullPageStyle:undefined});
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),name+' horizontal overflow');
@@ -108,7 +110,7 @@ export async function unifiedScreenshots({s,owner,a,origin,tripId,legacy,tidyTri
    await noTidy();await shot('owner-shared-planner-flight-focus',false);
 
    await home(legacy);await expect(page.getByRole('heading',{name:'合成舊旅程',exact:true})).toBeVisible();
-   await expect(page.getByRole('alert')).toHaveCount(0);await shot('owner-legacy-trip');
+   await expect(appAlerts(page)).toHaveCount(0);await shot('owner-legacy-trip');
    await page.getByRole('link',{name:/^旅伴管理 · \d+ 位旅伴$/}).click();
    await expect(page.getByRole('heading',{name:'本趟旅伴（0）',exact:true})).toBeVisible({timeout:60000});await shot('owner-legacy-mates');
    await wallet(legacy);await expect(page.getByRole('heading',{name:'🏨 合成舊旅店',exact:true})).toHaveCount(1);await noTidy();await shot('owner-legacy-summary-focus',false);
@@ -117,7 +119,7 @@ export async function unifiedScreenshots({s,owner,a,origin,tripId,legacy,tidyTri
    await expect(tidy).toBeVisible({timeout:60000});await tidy.click();await expect(page.getByRole('dialog').getByText('合成歷史旅店',{exact:true})).toBeVisible();await expect(page.getByRole('dialog')).toHaveClass(/modal-content-visible/);assert.doesNotMatch(await page.getByRole('dialog').innerText(),/2035-|Asia\/|dep_local|check_in/);await shot('owner-tidy-preview',false);await page.getByRole('dialog').getByRole('button',{name:'取消',exact:true}).click();
    await navigate(origin+`/trip/${tripId}/ai-confirm/${proposal}`);await expect(page.getByText('新增支出：合成待確認晚餐',{exact:true})).toBeVisible({timeout:60000});await expect(page.getByRole('button',{name:'確認並執行',exact:true})).toBeDisabled();await shot('owner-tier3-confirm');
    await context.close();
-   const mate=await browser.newContext({viewport,reducedMotion:'reduce'});await mate.addInitScript(({key,session})=>{localStorage.setItem(key,JSON.stringify(session));localStorage.setItem('app-theme','sky');},{key:storageKey(s.API_URL),session:a.session});await mate.route('**/*',route=>[origin,s.API_URL].includes(new URL(route.request().url()).origin)?route.continue():route.abort());const friend=await mate.newPage();friend.on('pageerror',e=>errors.push(e.message));await friend.goto(origin+'/trip/'+tripId,{waitUntil:'domcontentloaded',timeout:60000});await expect(friend.getByRole('heading',{name:'合成共享韓國行',exact:true})).toBeVisible({timeout:60000});await tripReady(friend);await expect(friend.getByText('固定航班 · ZZ101 TPE → ICN',{exact:true})).toHaveCount(1);await expect(friend.getByText('固定住宿 · 合成首爾旅店',{exact:true})).toHaveCount(1);await expect(friend.getByRole('alert')).toHaveCount(0);assert.doesNotMatch(await friend.locator('body').innerText(),/PRIVATE_|eyJ[A-Za-z0-9_-]{20}|postgresql:\/\//);assert.ok(await friend.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));await friend.screenshot({path:`${directory}/friend-a-shared-${viewport.width}x${viewport.height}.png`,fullPage:true,style:fullPageStyle});await mate.close();
+   const mate=await browser.newContext({viewport,reducedMotion:'reduce'});await mate.addInitScript(({key,session})=>{localStorage.setItem(key,JSON.stringify(session));localStorage.setItem('app-theme','sky');},{key:storageKey(s.API_URL),session:a.session});await mate.route('**/*',route=>[origin,s.API_URL].includes(new URL(route.request().url()).origin)?route.continue():route.abort());const friend=await mate.newPage();friend.on('pageerror',e=>errors.push(e.message));await friend.goto(origin+'/trip/'+tripId,{waitUntil:'domcontentloaded',timeout:60000});await expect(friend.getByRole('heading',{name:'合成共享韓國行',exact:true})).toBeVisible({timeout:60000});await tripReady(friend);await expect(friend.getByText('固定航班 · ZZ101 TPE → ICN',{exact:true})).toHaveCount(1);await expect(friend.getByText('固定住宿 · 合成首爾旅店',{exact:true})).toHaveCount(1);await expect(appAlerts(friend)).toHaveCount(0);assert.doesNotMatch(await friend.locator('body').innerText(),/PRIVATE_|eyJ[A-Za-z0-9_-]{20}|postgresql:\/\//);assert.ok(await friend.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));await friend.screenshot({path:`${directory}/friend-a-shared-${viewport.width}x${viewport.height}.png`,fullPage:true,style:fullPageStyle});await mate.close();
   }
   assert.deepEqual(errors,[],'browser runtime errors');
  }finally{await browser.close();}
