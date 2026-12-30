@@ -45,9 +45,14 @@ export async function unifiedScreenshots({s,owner,a,origin,tripId,legacy,tidyTri
    await page.getByText('進階設定',{exact:true}).click();await page.getByRole('radio',{name:'僅指定旅程',exact:true}).check();await expect(page.getByRole('button',{name:'連接旅行紀錄',exact:true})).toBeDisabled();await expect(page.getByRole('status').filter({hasText:'請選擇至少一趟旅程'})).toBeVisible();await shot('owner-consent-advanced-disabled');
    await navigate(origin+'/oauth/authorize?'+consentQuery);
    const consentResponse=page.waitForResponse(response=>response.url()===origin+'/api/ai/connect/consent' && response.request().method()==='POST');
+   const consentCallback=page.waitForURL(u=>u.origin===origin && u.pathname==='/synthetic-callback' && !!u.searchParams.get('code'),{timeout:60000});
    await page.getByRole('button',{name:'連接旅行紀錄',exact:true}).click();
    const consentResult=await consentResponse;assert.equal(consentResult.status(),200);
-   const consentBody=await consentResult.json();assert.ok(new URL(consentBody.redirect).searchParams.get('code'),'one click issues authorization code');
+   await consentCallback;
+   const callbackURL=new URL(page.url()),authorizeQuery=new URLSearchParams(consentQuery);
+   assert.ok(callbackURL.searchParams.get('code'),'one click issues authorization code');
+   assert.equal(callbackURL.searchParams.has('error'),false,'authorization callback has no error');
+   if(authorizeQuery.has('state'))assert.equal(callbackURL.searchParams.get('state'),authorizeQuery.get('state'),'authorization state round-trips');
    await navigate(origin+'/settings/connections');await expect(page.getByText('合成 Claude',{exact:true})).toBeVisible({timeout:60000});await expect(page.getByText('指定旅程：無',{exact:true})).toHaveCount(0);await expect(page.getByText('排除旅程：無',{exact:true})).toHaveCount(0);await expect(page.getByText('重新連線即可改為長期連線',{exact:true})).toHaveCount(2);await shot('owner-connections');
    const home=async(id=tripId)=>{await navigate(origin+'/trip/'+id+'?day=1');await tripReady(page);};
    const wallet=async(id=tripId)=>{await navigate(origin+'/trip/'+id+'/wallet');await expect(page.getByRole('region',{name:'共同訂位',exact:true})).toBeVisible({timeout:60000});await expect(page.getByText('確認待整理項目中…',{exact:true})).toHaveCount(0);};
