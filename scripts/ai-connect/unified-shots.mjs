@@ -117,12 +117,30 @@ export async function unifiedScreenshots({s,owner,a,origin,tripId,legacy,tidyTri
    await home(legacy);await expect(page.getByRole('heading',{name:'合成舊旅程',exact:true})).toBeVisible();
    await expect(appAlerts(page)).toHaveCount(0);await shot('owner-legacy-trip');
    await page.getByRole('link',{name:/^旅伴管理 · \d+ 位旅伴$/}).click();
-   await expect(page.getByRole('heading',{name:'本趟旅伴（0）',exact:true})).toBeVisible({timeout:60000});await shot('owner-legacy-mates');
-   await wallet(legacy);await expect(page.getByRole('heading',{name:'🏨 合成舊旅店',exact:true})).toHaveCount(1);await noTidy();await shot('owner-legacy-summary-focus',false);
+   // SQL 08 participant/read includes active group members when no trip_participants exist.
+   // fixture() groups owner/A; demo step 08 adds spectator. B's invite joins only the new trip.
+   const legacyHeading=page.getByRole('heading',{name:'本趟旅伴（3）',exact:true});
+   await expect(legacyHeading).toBeVisible({timeout:60000});
+   const legacyRoster=legacyHeading.locator('..').getByRole('listitem');
+   await expect(legacyRoster).toHaveCount(3);
+   // SQL orders by random member UUID, so assert exact labels without assuming roster order.
+   for(const name of ['合成旅主（我）','合成旅伴甲','合成旁觀者'])await expect(legacyRoster.and(page.getByText(name,{exact:true}))).toHaveCount(1);
+   await shot('owner-legacy-mates');
+   await wallet(legacy);
+   // WalletPage sourceContent uses BookingCards' accessible lodging heading; step 08 A claims it.
+   const legacyCard=page.getByRole('region',{name:'共同訂位',exact:true}).locator('.mates-card').filter({has:page.getByRole('heading',{name:'🏨 合成舊旅店',exact:true})});
+   await expect(legacyCard).toHaveCount(1);
+   await expect(legacyCard.getByRole('combobox',{name:'合成舊旅店 負責人',exact:true}).locator('option:checked')).toHaveText('合成旅伴甲');
+   await noTidy();await legacyCard.scrollIntoViewIfNeeded();await shot('owner-legacy-summary-focus',false);
    await home(tidyTrip);await noTidy();await wallet(tidyTrip);
    const tidy=page.getByRole('button',{name:'整理既有航班與住宿（2 筆）',exact:true});
-   await expect(tidy).toBeVisible({timeout:60000});await tidy.click();await expect(page.getByRole('dialog').getByText('合成歷史旅店',{exact:true})).toBeVisible();await expect(page.getByRole('dialog')).toHaveClass(/modal-content-visible/);assert.doesNotMatch(await page.getByRole('dialog').innerText(),/2035-|Asia\/|dep_local|check_in/);await shot('owner-tidy-preview',false);await page.getByRole('dialog').getByRole('button',{name:'取消',exact:true}).click();
-   await navigate(origin+`/trip/${tripId}/ai-confirm/${proposal}`);await expect(page.getByText('新增支出：合成待確認晚餐',{exact:true})).toBeVisible({timeout:60000});await expect(page.getByRole('button',{name:'確認並執行',exact:true})).toBeDisabled();await shot('owner-tier3-confirm');
+   // seedHistorical() has one flight and one stay; MatesPanel + presentation format the public rows.
+   await expect(tidy).toBeVisible({timeout:60000});await tidy.click();
+   const tidyDialog=page.getByRole('dialog',{name:'整理既有航班與住宿',exact:true});
+   await expect(tidyDialog.getByRole('listitem')).toHaveText(['航班 ZZ303 TPE→ICN 1/16 09:00→12:00','住宿 合成歷史旅店 1/16–1/20']);
+   await expect(tidyDialog).toHaveClass(/modal-content-visible/);assert.doesNotMatch(await tidyDialog.innerText(),/2035-|Asia\/|dep_local|check_in/);await shot('owner-tidy-preview',false);await tidyDialog.getByRole('button',{name:'取消',exact:true}).click();
+   // CreatePreview renders the step 07 expense name; ConnectionPage requires payer/splits first.
+   await navigate(origin+`/trip/${tripId}/ai-confirm/${proposal}`);await expect(page.getByRole('heading',{name:'新增支出：合成待確認晚餐',exact:true})).toBeVisible({timeout:60000});await expect(page.getByRole('combobox',{name:'付款人',exact:true})).toHaveValue('');await expect(page.getByRole('button',{name:'確認並執行',exact:true})).toBeDisabled();await shot('owner-tier3-confirm');
    await context.close();
    const mate=await browser.newContext({viewport,reducedMotion:'reduce'});await mate.addInitScript(({key,session})=>{localStorage.setItem(key,JSON.stringify(session));localStorage.setItem('app-theme','sky');},{key:storageKey(s.API_URL),session:a.session});await mate.route('**/*',route=>[origin,s.API_URL].includes(new URL(route.request().url()).origin)?route.continue():route.abort());const friend=await mate.newPage();friend.on('pageerror',e=>errors.push(e.message));await friend.goto(origin+'/trip/'+tripId,{waitUntil:'domcontentloaded',timeout:60000});await expect(friend.getByRole('heading',{name:'合成共享韓國行',exact:true})).toBeVisible({timeout:60000});await tripReady(friend);await expect(friend.getByText('固定航班 · ZZ101 TPE → ICN',{exact:true})).toHaveCount(1);await expect(friend.getByText('固定住宿 · 合成首爾旅店',{exact:true})).toHaveCount(1);await expect(appAlerts(friend)).toHaveCount(0);assert.doesNotMatch(await friend.locator('body').innerText(),/PRIVATE_|eyJ[A-Za-z0-9_-]{20}|postgresql:\/\//);assert.ok(await friend.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));await friend.screenshot({path:`${directory}/friend-a-shared-${viewport.width}x${viewport.height}.png`,fullPage:true,style:fullPageStyle});await mate.close();
   }
