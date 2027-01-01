@@ -141,3 +141,14 @@ test('wallet sorts rendered shared cards by start without mutating query items',
  assert.ok(html.indexOf('id="shared-hotel"')<html.indexOf('id="shared-return"'));
  assert.deepEqual(items.map(i=>i.id),['return','hotel','outbound']);
 });
+
+test('shared airport city labels never inherit Asia/Seoul geography', () => {
+ for (const [code, city] of [['CJU','濟州'], ['PUS','釜山'], ['ZZZ','']]) {
+  const flight={...item,summary:{...item.summary,dep_airport:code,arr_airport:code,dep_tz:'Asia/Seoul',arr_tz:'Asia/Seoul'}};
+  const html=renderPanel(null,'wallet',{...snapshot,items:[flight]});
+  assert.doesNotMatch(html,/首爾/);
+  if(city)assert.ok(html.includes(`<span>${city}</span>`));
+  else assert.equal((html.match(/<span><\/span>/g)??[]).length,2);
+  assert.match(html,/title="Asia\/Seoul"/);
+ }
+});

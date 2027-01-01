@@ -1,7 +1,8 @@
+import { airportCity } from './airports.ts';
 import type { ItineraryItem } from '../../lib/types.ts';
 import { isTimeZone, tripDay } from '../../lib/domain/time.ts';
 import { localDate } from './selection.ts';
-import { timeLabel, zoneCity } from './time-label.ts';
+import { timeLabel } from './time-label.ts';
 
 type Stop = Pick<ItineraryItem, 'id' | 'day' | 'start_time' | 'end_time' | 'item_type'>;
 export type TodayStatus<T> = {
@@ -59,12 +60,11 @@ export function todayStatus<T extends Stop>(items: readonly T[], startDate: stri
   return { ...base, label: '今天的行程已結束', laterDay };
 }
 
-/** These are clock zones, never airport or station names. Preserve supplied clocks. */
-export function todayTransportLabel(dep: string, depZone: string, arr: string | null, arrZone: string | null, today: string) {
+/** Flight cities come only from airport codes; other supplied clocks are local time. */
+export function todayTransportLabel(dep: string, depZone: string, arr: string | null, arrZone: string | null, today: string, airports?: { departure?: string | null; arrival?: string | null }) {
   const tomorrow = new Date(Date.parse(`${today}T00:00:00Z`) + 86400000).toISOString().slice(0, 10);
   const prefix = dep.slice(0, 10) === today ? '今天' : dep.slice(0, 10) === tomorrow ? '明天' : timeLabel(dep, null).split(' ')[0];
-  const zoneLabel = (zone: string | null) => zone === 'Asia/Seoul' ? '韓國時間' : zone === 'Asia/Taipei' ? '台灣時間' : zone === 'UTC' ? '世界標準時間' : zone ? `${zoneCity(zone)}時間` : '';
-  const departure = `${timeLabel(dep, null, false)} ${zoneLabel(depZone)}`;
-  const arrival = `${timeLabel(arr, null, dep.slice(0, 10) !== arr?.slice(0, 10))} ${zoneLabel(arrZone)}`;
+  const departure = [timeLabel(dep, airports ? null : depZone, false), airports ? airportCity(airports.departure) : ''].filter(Boolean).join(' ');
+  const arrival = [timeLabel(arr, airports ? null : arrZone, dep.slice(0, 10) !== arr?.slice(0, 10)), airports ? airportCity(airports.arrival) : ''].filter(Boolean).join(' ');
   return `${prefix} · ${departure} → ${arrival}`.trim();
 }

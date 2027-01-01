@@ -1,3 +1,4 @@
+import { airportCity } from './airports';
 import type { ReactNode } from 'react';
 import { Coffee, MapPin, Plane, TrainFront } from 'lucide-react';
 import { Card } from '@/components/ui/Card';
@@ -5,7 +6,7 @@ import { PlaceArt } from '@/components/scene/PlaceArt';
 import { LODGING_ALLOCATION, DETAILED_TRANSPORT } from '@/lib/featureFlags';
 import { durationMinutes, nights, dateDifference } from '@/lib/domain/time';
 import { localTime, segmentHints, safeTravelUrl } from './selection';
-import { walletCity, walletDate, walletDateTime, walletDuration, walletShortDate, walletTime } from './wallet-time';
+import { walletDate, walletDateTime, walletDuration, walletShortDate, walletTime } from './wallet-time';
 import { LodgingSplit } from './LodgingPanel';
 import { TransportRoute } from './TransportRoute';
 import { transportLabel } from './transport';
@@ -59,7 +60,7 @@ export function BookingCards({ flights, data, tripId, actions }: {
                   {walletTime(f.dep_local)}
                 </b>
                 <small>
-                  {walletCity(f.dep_tz)}
+                  {airportCity(f.dep_airport)}
                 </small>
               </div>
               <span className="travel-flight-path">
@@ -75,7 +76,7 @@ export function BookingCards({ flights, data, tripId, actions }: {
                   {days > 0 && <small>+{days} 天</small>}
                 </b>
                 <small>
-                  {walletCity(f.arr_tz)}
+                  {airportCity(f.arr_airport)}
                 </small>
               </div>
             </div>
@@ -105,7 +106,7 @@ export function BookingCards({ flights, data, tripId, actions }: {
               {walletShortDate(s.check_in_local)}
             </b>
             <span>
-              {`${walletDate(s.check_in_local).slice(5)} ${walletTime(s.check_in_local)} ${walletCity(s.tz)}`}
+              {`${walletDate(s.check_in_local).slice(5)} ${walletTime(s.check_in_local)} 當地時間`}
             </span>
           </div>
           <span className="ui-chip">{nights(s.check_in_local.slice(0, 10), s.check_out_local.slice(0, 10))} 晚</span>
@@ -115,7 +116,7 @@ export function BookingCards({ flights, data, tripId, actions }: {
               {walletShortDate(s.check_out_local)}
             </b>
             <span>
-              {`${walletDate(s.check_out_local).slice(5)} ${walletTime(s.check_out_local)} ${walletCity(s.tz)}`}
+              {`${walletDate(s.check_out_local).slice(5)} ${walletTime(s.check_out_local)} 當地時間`}
             </span>
           </div>
         </div>

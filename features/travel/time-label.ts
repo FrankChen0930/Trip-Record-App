@@ -1,3 +1,4 @@
+import { airportCity } from './airports.ts';
 const cities: Record<string, string> = {
   'Asia/Taipei': '台北',
   'Asia/Seoul': '首爾',
@@ -24,6 +25,7 @@ const cities: Record<string, string> = {
   UTC: '世界標準時間',
 };
 
+/** Only for explicit timezone labels, never airport geography. */
 export function zoneCity(zone?: string | null): string {
   if (!zone) return '';
   return Object.hasOwn(cities, zone) ? cities[zone] : zone.split('/').at(-1)!.replaceAll('_', ' ');
@@ -35,7 +37,7 @@ export function timeLabel(local?: string | null, zone?: string | null, includeDa
   if (!parts || (!includeDate && !parts[4])) return '時間未定';
   const date = includeDate ? `${parts[2]}/${parts[3]}` : '';
   const time = parts[4] ? `${parts[4]}:${parts[5]}` : '';
-  return [date, time, zoneCity(zone)].filter(Boolean).join(' ');
+  return [date, time, zone ? '當地時間' : ''].filter(Boolean).join(' ');
 }
 
 export function travelTimeLabel(
@@ -43,7 +45,10 @@ export function travelTimeLabel(
   departureZone?: string | null,
   arrival?: string | null,
   arrivalZone?: string | null,
+  airports?: { departure?: string | null; arrival?: string | null },
 ): string {
   const sameDate = !!departure && !!arrival && departure.slice(0, 10) === arrival.slice(0, 10);
-  return `${timeLabel(departure, departureZone)} → ${timeLabel(arrival, arrivalZone, !sameDate)}`;
+  const label = (local: string | null | undefined, zone: string | null | undefined, code: string | null | undefined, includeDate = true) =>
+    [timeLabel(local, airports ? null : zone, includeDate), airports ? airportCity(code) : ''].filter(Boolean).join(' ');
+  return `${label(departure, departureZone, airports?.departure)} → ${label(arrival, arrivalZone, airports?.arrival, !sameDate)}`;
 }

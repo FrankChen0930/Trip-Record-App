@@ -42,7 +42,7 @@ export function FixedTimeline({ tripId, date, items, slot }: { tripId: string; d
               <Bubble tint="a"><Plane /></Bubble>
               <div><span className="detail-fixed-badge"><LockKeyhole size={13} aria-hidden="true" />固定</span><p className="detail-fixed-route" title={`${f.flight_no} ${f.dep_airport} → ${f.arr_airport}`}>{f.title}</p></div>
             </div>
-            <p className="ui-num detail-fixed-time" title={`${f.dep_local} ${f.dep_tz} → ${f.arr_local} ${f.arr_tz}`}>{travelTimeLabel(f.dep_local, f.dep_tz, f.arr_local, f.arr_tz)}</p>
+            <p className="ui-num detail-fixed-time" title={`${f.dep_local} ${f.dep_tz} → ${f.arr_local} ${f.arr_tz}`}>{travelTimeLabel(f.dep_local, f.dep_tz, f.arr_local, f.arr_tz, { departure: f.dep_airport, arrival: f.arr_airport })}</p>
             <p className="detail-fixed-assignment">{f.assignment}</p>
             <div className="detail-fixed-footer"><span>{f.dep_tz && f.arr_tz ? `飛行 ${(instant(f.arr_local, f.arr_tz) - instant(f.dep_local, f.dep_tz)) / 60000} 分鐘` : '時間未定'}</span><Link className="ui-btn ui-btn-soft" aria-label="查看原訂單 · 開啟票夾" href={f.href}>開啟票夾</Link></div>
             {f.dep_tz && f.arr_tz && items.some(i => i.start_time && instant(`${date}T${i.start_time}`, f.dep_tz) < instant(f.arr_local, f.arr_tz) && (!i.end_time || instant(`${date}T${i.end_time}`, f.dep_tz) > instant(f.dep_local, f.dep_tz))) && <p role="status" className="detail-fixed-warning">時間可能衝突，請核對同行者與行程時區；固定航班不會自動移動。</p>}

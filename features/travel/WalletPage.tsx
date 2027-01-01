@@ -1,4 +1,5 @@
 'use client';
+import { airportCity } from './airports';
 import { experienceNow } from '@/lib/uiux-clock';
 
 import TripReturnLink from '@/features/itinerary/components/TripReturnLink';
@@ -34,7 +35,7 @@ import { useTrip } from '@/features/trips/hooks/useTrip';
 import { useDestinations } from '@/features/destinations/hooks';
 import { useToast } from '@/components/Toast';
 import { groupWallet } from './selection';
-import { walletCity, walletDate, walletDateTime, walletTime } from './wallet-time';
+import { walletDate, walletDateTime, walletTime } from './wallet-time';
 import { BookingStatus } from './BookingStatus';
 import { BookingCards } from './BookingCards';
 import './travel.css';
@@ -249,7 +250,7 @@ function EnabledWallet() {
                           {walletTime(flight.dep_local)}
                         </b>
                         <small>
-                          {walletCity(flight.dep_tz)}
+                          {airportCity(flight.dep_airport)}
                         </small>
                       </div>
                       <span className="travel-flight-path">
@@ -263,7 +264,7 @@ function EnabledWallet() {
                           {walletTime(flight.arr_local)}
                         </b>
                         <small>
-                          {walletCity(flight.arr_tz)}
+                          {airportCity(flight.arr_airport)}
                         </small>
                       </div>
                     </div>

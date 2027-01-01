@@ -1,14 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { localDate, localTime, zoneCity, sharedTitle, sharedWhen, sharedZoneTitle } from './presentation.ts';
+import { localDate, localTime, airportCity, sharedTitle, sharedWhen, sharedZoneTitle } from './presentation.ts';
 const flight = {kind:'flight' as const, summary:{name:'航班',flight_no:'ZZ303',dep_airport:'TPE',arr_airport:'ICN',dep_local:'2035-01-16 09:00:00',arr_local:'2035-01-16T12:00:00',dep_tz:'Asia/Taipei',arr_tz:'Asia/Seoul'}};
 test('shared display preserves source local wall time, omits seconds, and retains IANA metadata',()=>{
  assert.equal(sharedTitle(flight),'ZZ303 TPE→ICN');
  assert.equal(sharedWhen(flight),'1/16 09:00→12:00');
  assert.equal(sharedWhen(flight,true),'09:00→12:00');
  assert.equal(sharedZoneTitle(flight),'Asia/Taipei → Asia/Seoul（當地時間）');
- assert.equal(zoneCity(flight.summary.dep_tz),'台北');
- assert.equal(zoneCity('Australia/Sydney'),'Sydney');
+ assert.equal(airportCity(flight.summary.dep_airport),'台北／桃園');
+ assert.equal(airportCity('ZZZ'),'');
  assert.equal(localTime(flight.summary.dep_local),'1/16 09:00');
 });
 test('overnight and date-line flights retain both distinct local dates',()=>{

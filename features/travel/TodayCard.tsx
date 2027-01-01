@@ -20,7 +20,7 @@ import { useTravel } from './hooks';
 import { isTimeZone } from '@/lib/domain/time';
 import { categories, type Wallet } from './types';
 import { TravelDetails } from './TravelDetails';
-import { timeLabel, zoneCity } from './time-label';
+import { timeLabel } from './time-label';
 import './travel.css';
 export const categoryIcons = { flight: '✈️', lodging: '🏨', transport: '🚆', ticket: '🎟️', experience: '✨', restaurant: '🍴', rental: '🚗', internet: '📶', insurance: '🛡️', other: '📎' };
 export function TodayCard({ trip, items, home = false, itemsState = 'ready', onSelectDay }: { trip: Trip; items: ItineraryItem[]; home?: boolean; itemsState?: 'loading' | 'error' | 'ready'; onSelectDay?: (day: number) => void }) {
@@ -56,8 +56,8 @@ export function TodayCard({ trip, items, home = false, itemsState = 'ready', onS
   const stays = data ? tonightStays(data.stays, now).filter(s => data.guests.some(g => g.stay_id === s.id && g.member_id === myId)) : [];
   const zone = fixedItineraryZone(declaredStart, now, DESTINATIONS ? destination.query.data?.segments : [], data?.stays, data?.flights);
   const date = localDate(now, zone);
-  const todayZoneLabel = zone === 'UTC' ? zoneCity(zone) : `${zoneCity(zone)}時間`;
-  const segments = [...(data?.flights ?? []).filter(f => data?.passengers.some(p => p.segment_id === f.id && p.member_id === myId)).map(f => ({ id: f.id, label: `${f.flight_no ?? '航班'} ${f.dep_airport ?? ''} → ${f.arr_airport ?? ''}`, dep: f.dep_local, arr: f.arr_local, depTz: f.dep_tz, arrTz: f.arr_tz })), ...(data?.transports ?? []).filter(t => t.dep_local && t.dep_tz).map(t => ({ id: t.id, label: `${t.from_station ?? ''} → ${t.to_station ?? ''}`, dep: t.dep_local!, arr: t.arr_local, depTz: t.dep_tz!, arrTz: t.arr_tz }))].filter(s => instant(s.dep, s.depTz) >= now.getTime()).sort((a, b) => instant(a.dep, a.depTz) - instant(b.dep, b.depTz));
+  const todayZoneLabel = '當地時間';
+  const segments = [...(data?.flights ?? []).filter(f => data?.passengers.some(p => p.segment_id === f.id && p.member_id === myId)).map(f => ({ id: f.id, label: `${f.flight_no ?? '航班'} ${f.dep_airport ?? ''} → ${f.arr_airport ?? ''}`, dep: f.dep_local, arr: f.arr_local, depTz: f.dep_tz, arrTz: f.arr_tz, airports: { departure: f.dep_airport, arrival: f.arr_airport } })), ...(data?.transports ?? []).filter(t => t.dep_local && t.dep_tz).map(t => ({ id: t.id, label: `${t.from_station ?? ''} → ${t.to_station ?? ''}`, dep: t.dep_local!, arr: t.arr_local, depTz: t.dep_tz!, arrTz: t.arr_tz, airports: undefined }))].filter(s => instant(s.dep, s.depTz) >= now.getTime()).sort((a, b) => instant(a.dep, a.depTz) - instant(b.dep, b.depTz));
   const status = todayStatus(items, trip.start_date, zone, now, DESTINATIONS && (destination.query.data?.day_zero ?? false));
   const todayDay = itineraryTodayDay(trip.start_date, zone, now, DESTINATIONS && (destination.query.data?.day_zero ?? false));
   const itineraryReady = itemsState === 'ready' && (!DESTINATIONS || destination.query.isSuccess);
@@ -80,7 +80,7 @@ export function TodayCard({ trip, items, home = false, itemsState = 'ready', onS
   />;
   const segment = segments[0];
   const fullSegmentTime = segment ? `${segment.dep} ${segment.depTz} → ${segment.arr ?? '時間未定'} ${segment.arrTz ?? ''}` : '';
-  const segmentLabel = segment ? todayTransportLabel(segment.dep, segment.depTz, segment.arr, segment.arrTz, date) : '';
+  const segmentLabel = segment ? todayTransportLabel(segment.dep, segment.depTz, segment.arr, segment.arrTz, date, segment.airports) : '';
   // Keep each supplied local clock and its zone together; break at date/route separators.
   const segmentTime = segmentLabel.split(/( · | → )/).map((part, index) => index % 2
     ? part : <span className="today-time-segment" key={index}>{part}</span>);
@@ -161,7 +161,7 @@ export function TodayCard({ trip, items, home = false, itemsState = 'ready', onS
         </section>
       </>}
       {deviceTz !== zone && <Disclosure summary="時區說明" className="today-zone">
-        <p>{date} · {zoneCity(zone)}（{zone}）</p>
+        <p>{date} · 當地時間（{zone}）</p>
         <p>行程使用旅程固定時區；多城市旅程使用當日目的地時區。未設定時沿用首晚住宿或首段抵達時區，舊旅程預設台灣時間。</p>
       </Disclosure>}
       {detail}

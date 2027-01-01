@@ -18,9 +18,9 @@ test.describe('travel flag on',()=>{
   await expect(page.getByText(/飛行 2 小時 30 分/)).toBeVisible();
   const flightCard=page.locator('.travel-boarding').filter({hasText:'DEMO101'});
   await expect(flightCard.locator('.travel-airports > div').first()).toContainText('10:00');
-  await expect(flightCard.locator('.travel-airports > div').first()).toContainText('台北');
+  await expect(flightCard.locator('.travel-airports > div').first()).toContainText('台北／桃園');
   await expect(flightCard.locator('.travel-airports > div').last()).toContainText('13:30');
-  await expect(flightCard.locator('.travel-airports > div').last()).toContainText('首爾');
+  await expect(flightCard.locator('.travel-airports > div').last()).toContainText('首爾／仁川');
   await expect(flightCard.locator('.travel-airports')).toHaveAttribute('title',/2027-01-16T10:00.*Asia\/Taipei.*2027-01-16T13:30.*Asia\/Seoul/);
   await page.getByRole('button',{name:'新增住宿',exact:true}).click();
   await page.getByLabel('住宿名稱').fill('範例河畔旅店');await page.getByLabel('當地地址').fill('合成路 18 號');
@@ -32,8 +32,8 @@ test.describe('travel flag on',()=>{
   await expect(stayDates).toHaveAttribute('title',/2027-01-16T15:00.*2027-01-18T11:00.*Asia\/Seoul/);
   await expect(stayDates).toContainText('01/16');
   await expect(stayDates).toContainText('01/18');
-  await expect(stayDates).toContainText('15:00 首爾');
-  await expect(stayDates).toContainText('11:00 首爾');
+  await expect(stayDates).toContainText('15:00 當地時間');
+  await expect(stayDates).toContainText('11:00 當地時間');
   await page.getByRole('button',{name:'新增交通',exact:true}).click();
   await page.getByLabel('交通方式').selectOption('walk');
   await page.getByRole('button',{name:'儲存交通',exact:true}).click();
@@ -44,7 +44,7 @@ test.describe('travel flag on',()=>{
   await page.getByLabel('連結既有預訂').selectOption({label:'航班 · DEMO101'});
   await page.getByLabel('領取／使用狀態').selectOption('received');
   await page.getByRole('button',{name:'儲存票券',exact:true}).click();
-  await expect(page.getByText('01/16（六） 14:00 首爾',{exact:true})).toBeVisible();
+  await expect(page.getByText('01/16（六） 14:00 當地時間',{exact:true})).toBeVisible();
   await page.getByRole('button',{name:/合成展館入場券.*查看詳情/}).click();
   await page.getByRole('button',{name:'編輯自己的私人資料'}).click();
   await page.getByLabel('訂位代碼').fill('DEMO-ONLY-ME');await page.getByLabel('座位',{exact:true}).fill('12A');

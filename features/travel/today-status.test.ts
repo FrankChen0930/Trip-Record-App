@@ -72,9 +72,9 @@ test('fixed trip zone crosses midnight independently of browser TZ; Day 0 mappin
   } finally { if (previous === undefined) delete process.env.TZ; else process.env.TZ = previous; }
 });
 test('cross-day transport names the day and explicitly labels clock zones', () => {
-  assert.equal(todayTransportLabel('2026-12-30T18:00', 'Asia/Seoul', '2026-12-30T19:40', 'Asia/Taipei', '2026-12-26'), '12/30 · 18:00 韓國時間 → 19:40 台灣時間');
+  assert.equal(todayTransportLabel('2026-12-30T18:00', 'Asia/Seoul', '2026-12-30T19:40', 'Asia/Taipei', '2026-12-26'), '12/30 · 18:00 當地時間 → 19:40 當地時間');
   assert.match(todayTransportLabel('2026-12-27T18:00', 'Asia/Seoul', null, null, '2026-12-26'), /^明天 ·/);
-  assert.match(todayTransportLabel('2026-12-26T18:00', 'Asia/Seoul', '2026-12-27T01:00', 'Asia/Taipei', '2026-12-26'), /^今天 ·.*12\/27 01:00 台灣時間$/);
+  assert.match(todayTransportLabel('2026-12-26T18:00', 'Asia/Seoul', '2026-12-27T01:00', 'Asia/Taipei', '2026-12-26'), /^今天 ·.*12\/27 01:00 當地時間$/);
 });
 
 test('persisted itinerary zone and stable legacy fallback never follow browser or current stay', () => {
@@ -119,4 +119,12 @@ test('first day selection retains before/after defaults and valid Day 0 links', 
   const now = new Date('2026-12-26T16:00Z');
   assert.equal(initialItineraryDay(null, '2026-12-26', [0, 1, 2], 'Asia/Taipei', now, true), 1);
   assert.equal(initialItineraryDay('0', '2026-12-26', [0, 1, 2], 'Asia/Taipei', now, true), 0);
+});
+
+test('today flights label CJU and PUS by airport; unknown airports have no city', () => {
+  for (const [code, city] of [['CJU', '濟州'], ['PUS', '釜山'], ['ZZZ', '']]) {
+    const label = todayTransportLabel('2027-01-16T08:00', 'Asia/Seoul', '2027-01-16T09:00', 'Asia/Seoul', '2027-01-16', { departure: code, arrival: code });
+    assert.equal(label, `今天 · 08:00${city ? ` ${city}` : ''} → 09:00${city ? ` ${city}` : ''}`);
+    assert.doesNotMatch(label, /首爾/);
+  }
 });

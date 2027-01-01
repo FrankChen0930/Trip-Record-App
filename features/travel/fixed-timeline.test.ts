@@ -155,3 +155,28 @@ test('actual timeline JSX retains refs error alert only for unslotted or first s
   assert.doesNotMatch(renderTimeline(false, true, slot('09:00', '24:00', true)), /role="alert"/);
   assert.doesNotMatch(renderTimeline(false), /role="alert"/);
 });
+
+test('rendered timeline flight cities follow CJU/PUS codes and stay clocks never guess Seoul', () => {
+  const original = { dep: flight.dep_airport, arr: flight.arr_airport };
+  try {
+    for (const [code, city] of [['CJU', '濟州'], ['PUS', '釜山'], ['ZZZ', '']]) {
+      flight.dep_airport = code;
+      flight.arr_airport = code;
+      sharedFlight.summary.dep_airport = code;
+      sharedFlight.summary.arr_airport = code;
+      for (const owner of [true, false]) {
+        const html = renderTimeline(owner);
+        const times = [...html.matchAll(/<p class="[^"]*detail-fixed-time[^"]*"[^>]*>(.*?)<\/p>/g)].map(match => match[1]);
+        assert.equal(times.length, 2);
+        assert.doesNotMatch(times.join(' '), /首爾/);
+        assert.equal(times[0], `01/16 09:00${city ? ` ${city}` : ''} → 12:00${city ? ` ${city}` : ''}`);
+        if (owner) assert.match(times[1], /15:00 當地時間.*11:00 當地時間/);
+      }
+    }
+  } finally {
+    flight.dep_airport = original.dep;
+    flight.arr_airport = original.arr;
+    sharedFlight.summary.dep_airport = original.dep;
+    sharedFlight.summary.arr_airport = original.arr;
+  }
+});
